@@ -672,6 +672,55 @@ describe("executeRefund submission and outcome", () => {
   })
 })
 
+describe("IR-W2-131 M2: refund held while shipment_after_cancel is open", () => {
+  const base = { refund_request_id: "ref_1", store_id: STORE, actor: ADMIN }
+  const held = () => jest.fn(async () => [{ id: "exc_9" }])
+
+  it("refuses with 409 refund_held and sends nothing while the exception is open", async () => {
+    const listOpenForOrder = held()
+    const s = setup({ exceptions: { listOpenForOrder } })
+    const e = (await fail(executeRefund(s.container, base))) as any
+    expect(e).toMatchObject({
+      code: "refund_held",
+      status: 409,
+      details: { exception_id: "exc_9" },
+    })
+    expect(listOpenForOrder).toHaveBeenCalledWith("order_1", {
+      kind: "cancellation_conflict",
+      reason_code: "shipment_after_cancel",
+    })
+    expect(s.governance.authorize).not.toHaveBeenCalled()
+    expect(s.service.submitRefundForApproval).not.toHaveBeenCalled()
+    expect(s.executor.create).not.toHaveBeenCalled()
+  })
+
+  it("also holds a retry of a failed refund", async () => {
+    const s = setup({ exceptions: { listOpenForOrder: held() } })
+    const e = await fail(retryRefund(s.container, base))
+    expect(e).toMatchObject({ code: "refund_held", status: 409 })
+    expect(s.executor.create).not.toHaveBeenCalled()
+  })
+
+  it("sends once no such exception is open (resolved or dismissed)", async () => {
+    const s = setup({
+      exceptions: { listOpenForOrder: jest.fn(async () => []) },
+    })
+    s.executor.create.mockResolvedValue({ kind: "unknown", code: "timeout" })
+    s.service.recordRefundOutcome.mockResolvedValue(outcome())
+    await executeRefund(s.container, base)
+    expect(s.executor.create).toHaveBeenCalledTimes(1)
+  })
+
+  it("fails closed when the exception queue cannot be read", async () => {
+    const listOpenForOrder = jest.fn(async () => {
+      throw new Error("db down")
+    })
+    const s = setup({ exceptions: { listOpenForOrder } })
+    await expect(executeRefund(s.container, base)).rejects.toThrow("db down")
+    expect(s.executor.create).not.toHaveBeenCalled()
+  })
+})
+
 describe("retry guard and reconcile", () => {
   const base = { refund_request_id: "ref_1", store_id: STORE, actor: ADMIN }
   const failedRow = refundRow({

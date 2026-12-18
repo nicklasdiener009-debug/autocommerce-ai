@@ -2110,7 +2110,17 @@ class SupplierOrderModuleService extends MedusaService({
           created: false,
           order,
           events: [],
-          exceptions: [],
+          // IR-W2-131 M1: the exception opens after commit, so a crash or a
+          // failed port can lose it; a replay re-raises it (deduped while open).
+          exceptions: shipmentCancelConflict(order.status)
+            ? [
+                exceptionFor(
+                  order,
+                  "cancellation_conflict",
+                  "shipment_after_cancel"
+                ),
+              ]
+            : [],
         }
     }
     const carrier = input.carrier_code ?? null
@@ -2267,9 +2277,18 @@ class SupplierOrderModuleService extends MedusaService({
       ),
     ]
     const exceptions: ExceptionRequest[] = []
+    // A parcel for a supplier order that is being or was cancelled (B133-06):
+    // the goods left anyway, and a cancelled supplier order no longer counts
+    // for fulfilment, so the shipment would vanish from the order's progress
+    // while the customer may be refunded. Never silent: an owner exception.
+    if (shipmentCancelConflict(order.status))
+      exceptions.push(
+        exceptionFor(next, "cancellation_conflict", "shipment_after_cancel")
+      )
     // IR-W2-99 M1: the supplier confirmed a cancel (and the ledger shows the
     // cost refunded) but a parcel turns up: keep the evidence and escalate.
-    if (
+    // One parcel opens one exception: else-if after the B133-06 check.
+    else if (
       next.status === "cancelled" &&
       LIVE_CANCELLABLE.includes((await priorStatus(sql, next.id)) ?? "draft")
     )
@@ -2838,6 +2857,18 @@ function buildRequest(
       expected_cost_minor: i.expected_cost_minor,
     })),
   }
+}
+
+/**
+ * True when a parcel arrives for a supplier order in cancellation_requested
+ * or cancelled (B133-06). Such a supplier order cannot move to shipped, and a
+ * cancelled one is excluded from fulfilment progress, so the shipment needs
+ * an owner decision (refund vs. delivery).
+ */
+export function shipmentCancelConflict(
+  status: SupplierOrderRow["status"]
+): boolean {
+  return status === "cancellation_requested" || status === "cancelled"
 }
 
 function exceptionFor(
