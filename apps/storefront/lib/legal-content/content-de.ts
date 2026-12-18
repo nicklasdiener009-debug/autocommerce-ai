@@ -196,9 +196,9 @@ export function deDoc(slug: LegalPage, s: Seller): LegalDoc {
             ],
             items: [
               "ac_cart: merkt sich deinen Warenkorb (30 Tage).",
-              "ac_locale: merkt sich deine Sprach- und Marktwahl.",
-              "ac_orders: merkt sich, welche Bestellungen du in diesem Browser aufgegeben hast.",
-              "ac_order_…: zeigt dir den Status deiner eigenen Bestellung.",
+              "ac_locale: merkt sich deine Sprach- und Marktwahl (1 Jahr).",
+              "ac_orders: merkt sich, welche Bestellungen du in diesem Browser aufgegeben hast (30 Tage).",
+              "ac_order_…: zeigt dir den Status deiner eigenen Bestellung (30 Tage).",
             ],
           },
           {
