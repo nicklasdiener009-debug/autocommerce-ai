@@ -1,7 +1,5 @@
 {
-  "namespaces": [
-    "public"
-  ],
+  "namespaces": ["public"],
   "name": "public",
   "tables": [
     {
@@ -51,10 +49,7 @@
           "scale": null,
           "default": null,
           "comment": null,
-          "enumItems": [
-            "preview",
-            "apply"
-          ],
+          "enumItems": ["preview", "apply"],
           "mappedType": "enum"
         },
         "status": {
@@ -70,11 +65,7 @@
           "scale": null,
           "default": null,
           "comment": null,
-          "enumItems": [
-            "completed",
-            "partial",
-            "failed"
-          ],
+          "enumItems": ["completed", "partial", "failed"],
           "mappedType": "enum"
         },
         "started_at": {
@@ -229,9 +220,7 @@
         },
         {
           "keyName": "catalogue_import_run_pkey",
-          "columnNames": [
-            "id"
-          ],
+          "columnNames": ["id"],
           "composite": false,
           "constraint": true,
           "primary": true,
@@ -405,9 +394,7 @@
         },
         {
           "keyName": "product_handle_redirect_pkey",
-          "columnNames": [
-            "id"
-          ],
+          "columnNames": ["id"],
           "composite": false,
           "constraint": true,
           "primary": true,
