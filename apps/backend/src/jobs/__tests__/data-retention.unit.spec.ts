@@ -209,4 +209,16 @@ describe("data retention job", () => {
   it("default export is a no-op without the switch", async () => {
     await expect(dataRetention(container)).resolves.toBeUndefined()
   })
+
+  it("B156-09: an order e-mail step failing with a non-Error is logged as unknown and counted", async () => {
+    orders.listAndCountOrders.mockRejectedValue("boom")
+    const counts = await runRetention(container, new Date(), ON)
+    expect(counts?.order_emails_anonymised).toBe(0)
+    expect(logger.warn).toHaveBeenCalledWith(
+      expect.stringMatching(/order_email_failed.*error=unknown/)
+    )
+    expect(privacy.recordRetentionRun).toHaveBeenCalledWith(
+      expect.objectContaining({ failed_steps: 1 })
+    )
+  })
 })

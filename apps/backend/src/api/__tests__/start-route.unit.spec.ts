@@ -164,6 +164,7 @@ type World = {
   record: any
   logger: Record<string, jest.Mock>
   orderAccess: Record<string, jest.Mock>
+  promotion?: Record<string, jest.Mock>
 }
 
 let world: World
@@ -214,6 +215,7 @@ function req(cartId = CART, ip = "203.0.113.9") {
       execute: async (_k: string, fn: () => Promise<unknown>) => fn(),
     },
     [ORDER_ACCESS_MODULE]: world.orderAccess,
+    [Modules.PROMOTION]: world.promotion,
   }
   return {
     params: { cart_id: cartId },
@@ -1285,6 +1287,60 @@ describe("start: Stripe and workflow failures", () => {
     const r = await start()
     expect(r.code).toBe(400)
     expect(world.orderAccess.rotateToken).not.toHaveBeenCalled()
+  })
+})
+
+// B156-09: the B126-02 promotion pre-check and the B135-03 buyer limit.
+describe("start: promotion limit and buyer velocity", () => {
+  const promoCart = () =>
+    validCart({
+      items: [
+        {
+          id: "item_1",
+          quantity: 1,
+          variant_id: "variant_1",
+          unit_price: 12.95,
+          adjustments: [{ code: "TENOFF", amount: 1.3 }],
+        },
+      ],
+    })
+  const promotionAt = (used: number) => ({
+    listPromotions: jest.fn(async () => [
+      { id: "promo_1", code: "TENOFF", limit: 2, used },
+    ]),
+    listCampaignBudgetUsages: jest.fn(async () => []),
+  })
+
+  it("a promotion with no use left is refused before payment (409)", async () => {
+    setup([promoCart()])
+    world.promotion = promotionAt(2)
+    const r = await start()
+    expect(r.code).toBe(409)
+    expect(r.body.code).toBe("promotion_limit_reached")
+    expect(logs()).toContain("start.promotion_limit_reached")
+    expect(logs()).not.toContain("TENOFF")
+    expect(mockFlows.createSessions).not.toHaveBeenCalled()
+  })
+
+  it("a promotion with a use left starts checkout", async () => {
+    setup([promoCart()])
+    world.promotion = promotionAt(1)
+    expect((await start()).code).toBe(200)
+    expect(mockFlows.createSessions).toHaveBeenCalledTimes(1)
+  })
+
+  it("one buyer e-mail over its start limit: 429 with Retry-After, address never logged", async () => {
+    process.env.START_EMAIL_RATE_LIMIT = "1"
+    try {
+      expect((await start()).code).toBe(200)
+      const r = await start()
+      expect(r.code).toBe(429)
+      expect(r.headers["Retry-After"]).toBeDefined()
+      expect(logs()).toContain("start.buyer_velocity")
+      expect(logs()).not.toContain("buyer@example.com")
+    } finally {
+      delete process.env.START_EMAIL_RATE_LIMIT
+    }
   })
 })
 
