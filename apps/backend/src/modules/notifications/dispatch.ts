@@ -106,6 +106,12 @@ export type DispatchDeps = {
    * it is never dropped silently.
    */
   onPauseExpired?(row: DispatchRow, subject: PauseSubject): Promise<void>
+  /**
+   * Called once after a row ends `failed` (permanent error or retries used
+   * up), so the owner sees a visible exception. Best effort: a throw is
+   * logged and never changes the outcome or reaches the caller.
+   */
+  onFailed?(row: DispatchRow, reason: string): Promise<void>
   logger: {
     info(m: string): void
     warn(m: string): void
@@ -190,6 +196,13 @@ export async function attemptDispatch(
         return "busy"
       }
       log(deps, "error", "notification.failed", { ...fields, reason })
+      if (deps.onFailed) {
+        try {
+          await deps.onFailed(row, reason)
+        } catch {
+          log(deps, "error", "notification.failed_exception_error", fields)
+        }
+      }
       return "failed"
     }
     const at = new Date(now() + backoffSeconds(attempt) * 1000)
