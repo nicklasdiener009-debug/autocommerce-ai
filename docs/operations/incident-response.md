@@ -70,6 +70,8 @@ curl -s -X POST localhost:9000/admin/ac/governance/pauses -H "authorization: Bea
 8. **Review**: section 6.
 
 ## 5. Procedures by type
+Command-level playbooks for a failed deploy, a bad migration, a Stripe webhook outage and a supplier feed outage: [rollback-playbooks.md](rollback-playbooks.md).
+
 ### 5.1 Payment webhook failures (SEV2; SEV1 if captures without orders pile up)
 - **Detect:** `[stripe-webhook] webhook.rejected reason=invalid_signature`, `webhook.dedupe_unavailable`, `webhook.lookup_failed`, `payment.amount_mismatch`, `payment.orphaned` log lines ([stripe-webhook.ts](../../apps/backend/src/api/guards/stripe-webhook.ts)); `[notifications] payment.unreconciled` and the operator e-mail from `ac-detect-unreconciled-payments` (every 5 min) or the `ac.payment.unreconciled` subscriber; Stripe dashboard showing failed deliveries; exceptions of kind `payment_uncertain`.
 - **Contain:** nothing to pause: the webhook only records payments. If signatures fail for every event, check `STRIPE_WEBHOOK_SECRET` before anything else. Never mark a payment paid by hand.
@@ -125,3 +127,4 @@ curl -s -X POST localhost:9000/admin/ac/governance/pauses -H "authorization: Bea
 ## Change log
 - 2026-12-11 PROMPT-015 AG-015-03a: created; severities, roles, real and planned controls, procedures for the five brief types and the remaining PROMPT-015 section 97 types.
 - 2026-12-11 AG-015-03a review fixes (IR-W2-04): restore re-activates the `global` pause before the worker starts (H1); code references moved to `main` 4076b02 (L4).
+- 2026-12-12 B124-06: link to the rollback playbooks.

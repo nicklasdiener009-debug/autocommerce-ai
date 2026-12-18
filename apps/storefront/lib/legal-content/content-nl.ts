@@ -201,13 +201,13 @@ export function nlDoc(slug: LegalPage, s: Seller): LegalDoc {
           {
             heading: "Welke cookies gebruiken wij",
             paragraphs: [
-              "Deze winkel gebruikt alleen strikt noodzakelijke cookies. Er zijn geen tracking-, analyse- of advertentiecookies, dus er is geen toestemming nodig en geen cookiebanner.",
+              "Deze winkel gebruikt alleen strikt noodzakelijke cookies (artikel 11.7a Telecommunicatiewet). Er zijn geen tracking-, analyse- of advertentiecookies, dus er is geen toestemming nodig en geen cookiebanner.",
             ],
             items: [
               "ac_cart: onthoudt je winkelwagen (30 dagen).",
-              "ac_locale: onthoudt je taal- en marktkeuze.",
-              "ac_orders: onthoudt welke bestellingen je in deze browser hebt geplaatst.",
-              "ac_order_…: laat je de status van je eigen bestelling zien.",
+              "ac_locale: onthoudt je taal- en marktkeuze (1 jaar).",
+              "ac_orders: onthoudt welke bestellingen je in deze browser hebt geplaatst (30 dagen).",
+              "ac_order_…: laat je de status van je eigen bestelling zien (30 dagen).",
             ],
           },
           {
