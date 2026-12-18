@@ -143,7 +143,7 @@ describe("data retention job", () => {
     )
   })
 
-  it("G5: anonymises order e-mails past the fiscal period (1 Jan, 7 years back) and records the count", async () => {
+  it("G5: anonymises order e-mails past the fiscal period (1 Jan, 10 years back) and records the count", async () => {
     orders.listAndCountOrders
       .mockResolvedValueOnce([[{ id: "order_1" }, { id: "order_2" }], 2])
       .mockResolvedValue([[], 0])
@@ -151,8 +151,8 @@ describe("data retention job", () => {
     const counts = await runRetention(container, now, ON)
     expect(counts?.order_emails_anonymised).toBe(2)
     const [filter] = orders.listAndCountOrders.mock.calls[0]
-    expect(filter.created_at.$lt.toISOString()).toBe("2027-01-01T00:00:00.000Z")
-    expect(filter.updated_at.$lt.toISOString()).toBe("2027-01-01T00:00:00.000Z")
+    expect(filter.created_at.$lt.toISOString()).toBe("2024-01-01T00:00:00.000Z")
+    expect(filter.updated_at.$lt.toISOString()).toBe("2024-01-01T00:00:00.000Z")
     expect(orders.updateOrders).toHaveBeenCalledWith([
       { id: "order_1", email: "anonymised@anonymised.invalid" },
       { id: "order_2", email: "anonymised@anonymised.invalid" },
@@ -167,24 +167,24 @@ describe("data retention job", () => {
     const now = new Date("2034-03-01T02:50:00Z")
     const dry = await runRetention(container, now, {
       DATA_RETENTION: "dry",
-      RETENTION_ORDER_EMAIL_YEARS: "3",
+      RETENTION_ORDER_EMAIL_YEARS: "7",
     })
     expect(dry?.order_emails_anonymised).toBe(4)
     expect(orders.updateOrders).not.toHaveBeenCalled()
     expect(
       orders.listAndCountOrders.mock.calls[0][0].created_at.$lt.toISOString()
-    ).toBe("2027-01-01T00:00:00.000Z")
+    ).toBe("2024-01-01T00:00:00.000Z")
     expect(logger.warn).toHaveBeenCalledWith(
       "[retention] env_ignored variable=RETENTION_ORDER_EMAIL_YEARS"
     )
     orders.listAndCountOrders.mockClear()
     await runRetention(container, now, {
       DATA_RETENTION: "dry",
-      RETENTION_ORDER_EMAIL_YEARS: "10",
+      RETENTION_ORDER_EMAIL_YEARS: "12",
     })
     expect(
       orders.listAndCountOrders.mock.calls[0][0].created_at.$lt.toISOString()
-    ).toBe("2024-01-01T00:00:00.000Z")
+    ).toBe("2022-01-01T00:00:00.000Z")
   })
 
   it("G5: a failing order step is counted and logged by error name only", async () => {
