@@ -47,53 +47,60 @@ function bigFacts(locale: "nl-NL" | "de-DE"): OrderFacts {
   }
 }
 
-const head = { number_text: "INV-099999", issued_at: "2026-12-12T10:00:00.000Z" }
+const head = {
+  number_text: "INV-099999",
+  issued_at: "2026-12-12T10:00:00.000Z",
+}
 
-describe.each(["nl-NL", "de-DE"] as const)("50 lines x max quantity (%s)", (locale) => {
-  it("the invoice adds up exactly", () => {
-    const f = bigFacts(locale)
-    const d = buildInvoiceDocument(f, SELLER)
-    expect(d.gross_minor).toBe(f.total_minor)
-    expect(d.net_minor + d.vat_minor).toBe(f.total_minor)
-    expect(d.vat.reduce((s, g) => s + g.gross_minor, 0)).toBe(f.total_minor)
-    expect(d.vat).toHaveLength(2)
-  })
-
-  it("renders a multi-page PDF with long and unicode text, deterministically", async () => {
-    const d = buildInvoiceDocument(bigFacts(locale), SELLER)
-    const a = await renderPdf(d, head)
-    const b = await renderPdf(d, head)
-    expect(a.subarray(0, 5).toString()).toBe("%PDF-")
-    expect(a.equals(b)).toBe(true)
-    const pages = (a.toString("latin1").match(/\/Type \/Page\b/g) ?? []).length
-    expect(pages).toBeGreaterThan(1)
-  })
-
-  it("the order confirmation e-mail lists all 50 lines and escapes the text", () => {
-    const f = bigFacts(locale)
-    const data = {
-      locale,
-      display_id: f.display_id,
-      currency_code: "eur",
-      items: f.items.map((l) => ({
-        title: l.title + " <script>",
-        variant_title: l.variant_title,
-        quantity: l.quantity,
-        unit_price: l.unit_gross_minor / 100,
-        total: l.gross_minor / 100,
-      })),
-      subtotal: f.total_minor / 100,
-      shipping_total: 0,
-      tax_total: 0,
-      total: f.total_minor / 100,
-    }
-    const mail = renderOrderConfirmation(data, {
-      envLabel: "TEST",
-      supportContact: "x",
+describe.each(["nl-NL", "de-DE"] as const)(
+  "50 lines x max quantity (%s)",
+  (locale) => {
+    it("the invoice adds up exactly", () => {
+      const f = bigFacts(locale)
+      const d = buildInvoiceDocument(f, SELLER)
+      expect(d.gross_minor).toBe(f.total_minor)
+      expect(d.net_minor + d.vat_minor).toBe(f.total_minor)
+      expect(d.vat.reduce((s, g) => s + g.gross_minor, 0)).toBe(f.total_minor)
+      expect(d.vat).toHaveLength(2)
     })
-    expect(mail.subject).not.toMatch(/[\r\n]/)
-    expect((mail.text.match(/Lang/g) ?? []).length).toBeGreaterThanOrEqual(50)
-    expect(mail.html).not.toContain("<script>")
-    expect(mail.html).toContain("日本語")
-  })
-})
+
+    it("renders a multi-page PDF with long and unicode text, deterministically", async () => {
+      const d = buildInvoiceDocument(bigFacts(locale), SELLER)
+      const a = await renderPdf(d, head)
+      const b = await renderPdf(d, head)
+      expect(a.subarray(0, 5).toString()).toBe("%PDF-")
+      expect(a.equals(b)).toBe(true)
+      const pages = (a.toString("latin1").match(/\/Type \/Page\b/g) ?? [])
+        .length
+      expect(pages).toBeGreaterThan(1)
+    })
+
+    it("the order confirmation e-mail lists all 50 lines and escapes the text", () => {
+      const f = bigFacts(locale)
+      const data = {
+        locale,
+        display_id: f.display_id,
+        currency_code: "eur",
+        items: f.items.map((l) => ({
+          title: l.title + " <script>",
+          variant_title: l.variant_title,
+          quantity: l.quantity,
+          unit_price: l.unit_gross_minor / 100,
+          total: l.gross_minor / 100,
+        })),
+        subtotal: f.total_minor / 100,
+        shipping_total: 0,
+        tax_total: 0,
+        total: f.total_minor / 100,
+      }
+      const mail = renderOrderConfirmation(data, {
+        envLabel: "TEST",
+        supportContact: "x",
+      })
+      expect(mail.subject).not.toMatch(/[\r\n]/)
+      expect((mail.text.match(/Lang/g) ?? []).length).toBeGreaterThanOrEqual(50)
+      expect(mail.html).not.toContain("<script>")
+      expect(mail.html).toContain("日本語")
+    })
+  }
+)

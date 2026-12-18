@@ -35,7 +35,11 @@ function session(over: Record<string, unknown> = {}) {
     amount_total: 2590,
     livemode: false,
     client_reference_id: "ref",
-    metadata: { session_id: "payses_1", amount_cents: "2590", order_ref: "ref" },
+    metadata: {
+      session_id: "payses_1",
+      amount_cents: "2590",
+      order_ref: "ref",
+    },
     payment_intent: null,
     ...over,
   }
@@ -127,7 +131,9 @@ describe("duplicate delivery", () => {
         deliver(w, ev("evt_2", "checkout.session.completed"))
       )
     )
-    expect(results.filter((r) => r.next.mock.calls.length === 1)).toHaveLength(1)
+    expect(results.filter((r) => r.next.mock.calls.length === 1)).toHaveLength(
+      1
+    )
   })
 
   it("a downstream failure releases the claim so Stripe's retry is processed", async () => {
@@ -148,7 +154,10 @@ describe("out-of-order delivery", () => {
     w.query.graph.mockClear()
     const late = await deliver(
       w,
-      ev("evt_11", "checkout.session.expired", { status: "expired", payment_status: "unpaid" })
+      ev("evt_11", "checkout.session.expired", {
+        status: "expired",
+        payment_status: "unpaid",
+      })
     )
     expect(late.next).toHaveBeenCalledTimes(1)
     expect(w.query.graph).not.toHaveBeenCalled()
@@ -174,9 +183,14 @@ describe("out-of-order delivery", () => {
     const w = world()
     await deliver(
       w,
-      ev("evt_30", "checkout.session.async_payment_failed", { payment_status: "unpaid" })
+      ev("evt_30", "checkout.session.async_payment_failed", {
+        payment_status: "unpaid",
+      })
     )
-    const cap = await deliver(w, ev("evt_31", "checkout.session.async_payment_succeeded"))
+    const cap = await deliver(
+      w,
+      ev("evt_31", "checkout.session.async_payment_succeeded")
+    )
     expect(cap.next).toHaveBeenCalledTimes(1)
   })
 
@@ -189,7 +203,10 @@ describe("out-of-order delivery", () => {
 
   it("a livemode event is never captured: passed on as not supported, no lookup", async () => {
     const w = world()
-    const r = await deliver(w, ev("evt_50", "checkout.session.completed", { livemode: true }))
+    const r = await deliver(
+      w,
+      ev("evt_50", "checkout.session.completed", { livemode: true })
+    )
     expect(w.query.graph).not.toHaveBeenCalled()
     expect(r.next).toHaveBeenCalledTimes(1)
   })
