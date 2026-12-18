@@ -198,6 +198,11 @@ function setup(carts: any[] = [validCart()], variants = [variant()]) {
   }
 }
 
+const promotionService = {
+  listPromotions: jest.fn(),
+  listCampaignBudgetUsages: jest.fn(),
+}
+
 let cartReads = 0
 const query = {
   graph: jest.fn(async (cfg: any) => {
@@ -224,6 +229,7 @@ function req(cartId = CART, ip = "203.0.113.9") {
   const registry: Record<string, unknown> = {
     [ContainerRegistrationKeys.LOGGER]: world.logger,
     [ContainerRegistrationKeys.QUERY]: query,
+    [Modules.PROMOTION]: promotionService,
     [Modules.LOCKING]: {
       execute: async (
         k: string,
@@ -284,6 +290,8 @@ beforeEach(() => {
   resetMemoryRateLimits()
   lockSignal = undefined
   afterLockJob = undefined
+  promotionService.listPromotions.mockReset().mockResolvedValue([])
+  promotionService.listCampaignBudgetUsages.mockReset().mockResolvedValue([])
   query.graph.mockClear()
   cartReads = 0
   mockStripe.configured = true
@@ -433,6 +441,85 @@ describe("start: confirmed cart lock loss", () => {
     })
     await expectClosed()
     expect(world.orderAccess.rotateToken).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe("start: promotion limits before payment", () => {
+  const promo = { id: "promo_1", code: "BUYER10", limit: 2 }
+
+  beforeEach(() => {
+    const cart = validCart({ payment_collection: null, total: 11.95 })
+    cart.items[0].adjustments = [{ code: promo.code, amount: 1 }]
+    setup([cart])
+  })
+
+  async function expectRefused() {
+    const r = await start()
+    expect(r.code).toBe(409)
+    expect(r.body.code).toBe("promotion_limit_reached")
+    expect(world.logger.info).toHaveBeenCalledWith(
+      expect.stringContaining("start.promotion_limit_reached")
+    )
+    expect(logs()).toContain("promotion_id=promo_1")
+    expect(logs()).not.toContain(promo.code)
+    expect(logs()).not.toContain("buyer@example.com")
+    expect(mockFlows.createCollection).not.toHaveBeenCalled()
+    expect(mockFlows.createSessions).not.toHaveBeenCalled()
+    expect(world.orderAccess.ensureOrderRef).not.toHaveBeenCalled()
+    expect(world.orderAccess.rotateToken).not.toHaveBeenCalled()
+  }
+
+  it("refuses an exhausted promotion before creating payment state", async () => {
+    promotionService.listPromotions.mockResolvedValue([{ ...promo, used: 2 }])
+    await expectRefused()
+    expect(promotionService.listPromotions).toHaveBeenCalledWith(
+      { code: [promo.code] },
+      { relations: ["campaign", "campaign.budget"] }
+    )
+  })
+
+  it("checks the buyer budget without logging the buyer email", async () => {
+    promotionService.listPromotions.mockResolvedValue([
+      {
+        ...promo,
+        used: 1,
+        campaign: {
+          budget: {
+            id: "budget_1",
+            type: "use_by_attribute",
+            attribute: "customer_email",
+            limit: 1,
+          },
+        },
+      },
+    ])
+    promotionService.listCampaignBudgetUsages.mockResolvedValue([{ used: 1 }])
+    await expectRefused()
+    expect(promotionService.listCampaignBudgetUsages).toHaveBeenCalledWith({
+      budget_id: "budget_1",
+      attribute_value: "buyer@example.com",
+    })
+  })
+
+  it("allows the final available use to start payment", async () => {
+    const cart = world.carts[0]
+    setup([
+      {
+        ...cart,
+        payment_collection: {
+          id: "paycol_1",
+          amount: 11.95,
+          payment_sessions: [],
+        },
+      },
+    ])
+    promotionService.listPromotions.mockResolvedValue([{ ...promo, used: 1 }])
+    const r = await start()
+    expect(r.code).toBe(200)
+    expect(promotionService.listPromotions).toHaveBeenCalledTimes(1)
+    expect(mockFlows.createSessions).toHaveBeenCalledTimes(1)
+    expect(world.orderAccess.rotateToken).toHaveBeenCalledTimes(1)
+    expect(logs()).not.toContain("start.promotion_limit_reached")
   })
 })
 
