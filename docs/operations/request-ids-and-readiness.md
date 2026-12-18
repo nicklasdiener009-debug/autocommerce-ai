@@ -32,7 +32,7 @@ Each check times out after 2 s. The body holds only `ok`/`fail`/`skipped` (no ho
 
 Use `/health` for "is the process alive" (restart decision) and `/ready` for "should it receive traffic / is the pipeline working" (alerting, deploy gates).
 
-## External uptime monitor and deep health (B156-07/08)
+## External uptime monitor and deep health
 - An external uptime checker (any outside service) calls the public `GET /health` only. It answers `OK` and exposes nothing else. `/ready` is also public and returns only up/down per check, but the uptime monitor does not need it.
 - `GET /health/deep` is not for outside monitors. It needs the header `x-ac-health-token` equal to `HEALTH_DEEP_TOKEN` (at least 32 random characters, kept in the secret store, never in git). A missing, wrong or short token, or an unset `HEALTH_DEEP_TOKEN`, returns 404 with no database or Redis call.
 - Send the token only from the private on-VM probe ([observability.md section 3](observability.md#3-alert-proposal-free-tooling-only)). Never put it in a third-party monitor's config.
