@@ -2281,23 +2281,12 @@ class SupplierOrderModuleService extends MedusaService({
     // the goods left anyway, and a cancelled supplier order no longer counts
     // for fulfilment, so the shipment would vanish from the order's progress
     // while the customer may be refunded. Never silent: an owner exception.
+    // Covers the IR-W2-99 M1 case too (B136-03 DEC M1, IR-W2-174): any parcel on
+    // a cancellation_requested/cancelled order opens this one exception and
+    // holds refunds via refund-hold.ts.
     if (shipmentCancelConflict(order.status))
       exceptions.push(
         exceptionFor(next, "cancellation_conflict", "shipment_after_cancel")
-      )
-    // IR-W2-99 M1: the supplier confirmed a cancel (and the ledger shows the
-    // cost refunded) but a parcel turns up: keep the evidence and escalate.
-    // One parcel opens one exception: else-if after the B133-06 check.
-    else if (
-      next.status === "cancelled" &&
-      LIVE_CANCELLABLE.includes((await priorStatus(sql, next.id)) ?? "draft")
-    )
-      exceptions.push(
-        exceptionFor(
-          next,
-          "cancellation_conflict",
-          "supplier_cancelled_after_shipment"
-        )
       )
     if (status === "delivered") {
       const d = await afterDelivered(sql, next, actor)
