@@ -23,28 +23,54 @@ import type {
 
 const MAX_DEPTH = 16
 
-function isPlainObject(v: unknown): v is Record<string, unknown> {
-  if (v === null || typeof v !== "object" || Array.isArray(v)) return false
-  const proto = Object.getPrototypeOf(v)
-  return proto === Object.prototype || proto === null
-}
+/** The pre-B127-07 default import handle `imp-<source>-<supplier id>`. */
+const LEGACY_HANDLE = /^imp-[a-z0-9]/
 
 /** True for a metadata key that only the backend may read. */
 export function isInternalMetadataKey(key: string): boolean {
   return key.toLowerCase().startsWith("ac_")
 }
 
-/** A copy of `value` without supplier ids and internal metadata. */
+/**
+ * A copy of `value` without supplier ids and internal metadata. Fails
+ * closed: a subtree deeper than MAX_DEPTH is dropped, never passed through
+ * (IR-W2-118 L1). Objects with `toJSON` (Date, BigNumber, ORM entities) are
+ * filtered as they would serialise, and other class instances by their own
+ * enumerable keys, as JSON.stringify does (L2).
+ */
 export function stripInternalStoreFields(value: unknown, depth = 0): unknown {
-  if (depth > MAX_DEPTH) return value
+  if (value === null || typeof value !== "object" || value instanceof Date)
+    return value
+  if (depth > MAX_DEPTH) return null
   if (Array.isArray(value)) {
     return value.map((v) => stripInternalStoreFields(v, depth + 1))
   }
-  if (!isPlainObject(value)) return value
+  const toJSON = (value as { toJSON?: unknown }).toJSON
+  if (typeof toJSON === "function") {
+    const plain = toJSON.call(value)
+    // A toJSON that returns its own object is filtered by its keys (IR-W2-122 L1).
+    if (plain !== value) return stripInternalStoreFields(plain, depth + 1)
+  }
   const out: Record<string, unknown> = {}
   for (const [k, v] of Object.entries(value)) {
     if (k === "external_id") continue
-    if (k === "metadata" && isPlainObject(v)) {
+    if (k === "toJSON" && typeof v === "function") continue
+    // Line-item snapshots keep the old import handle, which holds the
+    // supplier id (IR-W2-122 L2): drop it, nothing in the storefront uses it.
+    if (
+      k === "product_handle" &&
+      typeof v === "string" &&
+      LEGACY_HANDLE.test(v)
+    ) {
+      out[k] = null
+      continue
+    }
+    if (
+      k === "metadata" &&
+      v !== null &&
+      typeof v === "object" &&
+      !Array.isArray(v)
+    ) {
       const meta: Record<string, unknown> = {}
       for (const [mk, mv] of Object.entries(v)) {
         if (!isInternalMetadataKey(mk)) {
