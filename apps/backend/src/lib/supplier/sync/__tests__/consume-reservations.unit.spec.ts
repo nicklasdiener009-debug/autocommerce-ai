@@ -66,7 +66,9 @@ function world(opts: { stocked: number; reservations: number[] }) {
           ? locking
           : k === "supplier_offer"
             ? offers
-            : undefined,
+            : k === Modules.STOCK_LOCATION
+              ? { listStockLocations: async () => [{ id: "sloc_1" }] }
+              : undefined,
   } as any
   return { state, container, reserved, locks: () => locked }
 }
@@ -154,5 +156,28 @@ describe("consumeReservations (B157-03)", () => {
     expect(out).toEqual([])
     expect(w.state.stocked).toBe(4)
     expect(levelsRun).not.toHaveBeenCalled()
+  })
+
+  it("IR-W2-175 M1: a reservation at another (own) location is consumed, its stocked untouched", async () => {
+    const w = world({ stocked: 7, reservations: [2] })
+    w.state.res[0].location_id = "sloc_own"
+    const inventory = w.container.resolve(Modules.INVENTORY)
+    inventory.listInventoryLevels = async () => [
+      {
+        inventory_item_id: "iitem_1",
+        location_id: "sloc_own",
+        stocked_quantity: w.state.stocked,
+        reserved_quantity: w.reserved(),
+      },
+    ]
+    const out = await consumeReservations(w.container, {
+      line_item_ids: ["line_1"],
+      variantIds: [],
+      plan: (rows) =>
+        planShippedConsumption(rows, lines([2]), new Map([["line_1", 2]])),
+    })
+    expect(out).toHaveLength(1)
+    expect(levelsRun).not.toHaveBeenCalled()
+    expect([w.state.stocked, w.reserved()]).toEqual([7, 0])
   })
 })

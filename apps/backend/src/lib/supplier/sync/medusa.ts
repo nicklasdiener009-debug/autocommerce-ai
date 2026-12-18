@@ -592,10 +592,12 @@ export async function restoreReservedFloor(
  * Medusa's reservation steps hold) the reservations are read again and
  * `plan` decides what each one is lowered to, so a replay or a concurrent
  * cancel sees the current state and plans nothing. The level is written
- * BEFORE the reservations (as B135-08 M1): a supplier-owned item with a known
- * target is lowered to max(target, remaining reserved), never raised; any
- * other item loses the consumed units (stocked - consumed, never below the
- * remaining reservations), as a Medusa fulfilment does. Then each planned
+ * BEFORE the reservations (as B135-08 M1), only at the supplier's stock
+ * location: a supplier-owned item with a known target is lowered to
+ * max(target, remaining reserved), never raised; any other item loses the
+ * consumed units (stocked - consumed, never below the remaining
+ * reservations), as a Medusa fulfilment does. A reservation at another
+ * location (own stock) is consumed without touching stocked (IR-W2-175 M1). Then each planned
  * reservation is lowered, or deleted at 0. Returns the consumptions made.
  */
 export async function consumeReservations<
@@ -640,10 +642,11 @@ export async function consumeReservations<
   const first = await read()
   if (!input.plan(first).length) return []
   const keys = [...new Set(first.map((r) => r.inventory_item_id))]
-  const { locationId, writes } = await supplierTargets(
-    container,
-    input.variantIds
-  )
+  const { writes } = await supplierTargets(container, input.variantIds)
+  // IR-W2-175 M1: a supplier parcel only takes goods from the supplier's
+  // stock location; elsewhere (own stock, e.g. a re-route re-reserve) the
+  // reservation is consumed but stocked is left as it is.
+  const locationId = await resolveStockLocationId(container).catch(() => null)
   const target = new Map(writes.map((w) => [w.inventory_item_id, w.quantity]))
   return await (container.resolve(Modules.LOCKING) as any).execute(
     keys,
@@ -670,13 +673,10 @@ export async function consumeReservations<
         const used = consumed.get(
           `${l.inventory_item_id}\u0000${l.location_id}`
         )
-        if (!used) continue
+        if (!used || l.location_id !== locationId) continue
         const stocked = Number(l.stocked_quantity)
         const reserved = Math.max(0, Number(l.reserved_quantity ?? 0) - used)
-        const t =
-          l.location_id === locationId
-            ? target.get(l.inventory_item_id)
-            : undefined
+        const t = target.get(l.inventory_item_id)
         const next =
           t !== undefined
             ? Math.min(stocked, Math.max(t, reserved))

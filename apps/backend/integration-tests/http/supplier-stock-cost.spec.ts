@@ -21,6 +21,7 @@ import { SUPPLIER_OFFER_MODULE } from "../../src/modules/supplier-offer"
 import { SUPPLIER_ORDER_MODULE } from "../../src/modules/supplier-order"
 import { SimulationSupplierOrderConnector } from "../../src/lib/supplier-orders/simulation"
 import { releaseShippedReservations } from "../../src/lib/supplier-orders/release-shipped"
+import { reReserveRoutedLines } from "../../src/lib/supplier-orders/release-cancelled"
 import supplierShipmentRelease, {
   config as shipmentReleaseConfig,
 } from "../../src/subscribers/supplier-shipment-release"
@@ -894,7 +895,7 @@ medusaIntegrationTestRunner({
           status,
           items: [{ supplier_order_item_id: read.items[0].id, quantity: 1 }],
         })
-      return { order_id: order.id as string, lineId, store_id, ship }
+      return { order_id: order.id as string, lineId, store_id, ship, soId }
     }
 
     /** Runs the real subscriber for the events a service call returned. */
@@ -973,6 +974,62 @@ medusaIntegrationTestRunner({
       const parcel = await o.ship("pending", "B15703-C")
       await deliver(parcel.events)
       expect(await itemLevel(vid)).toEqual(cancelled)
+    })
+
+    it("IR-W2-175 M1: a parcel never takes units from our own location; a re-route re-reserves at the supplier location", async () => {
+      const [a] = [...variantOf.keys()]
+      const vid = variantOf.get(a)!
+      await sync.stock.applyStock(
+        SUP,
+        [obs(a, { quantity: 6, source_sequence: "b15703m1" })],
+        run
+      )
+      const inventory = container.resolve(Modules.INVENTORY) as any
+      const { item } = await itemLevel(vid)
+      const [own] = await container
+        .resolve(Modules.STOCK_LOCATION)
+        .createStockLocations([{ name: "b15703-own-warehouse" }])
+      await inventory.createInventoryLevels([
+        { inventory_item_id: item, location_id: own.id, stocked_quantity: 5 },
+      ])
+      const ownLevel = async () => {
+        const [l] = await inventory.listInventoryLevels({
+          inventory_item_id: item,
+          location_id: own.id,
+        })
+        return {
+          stocked: Number(l.stocked_quantity),
+          reserved: Number(l.reserved_quantity),
+        }
+      }
+      const o = await supplierShippedOrder(vid, 30)
+      // Released after a supplier cancel, then re-routed: the re-reserve
+      // holds the line at the supplier location, not at our own stock.
+      await inventory.deleteReservationItemsByLineItem([o.lineId])
+      expect(await reReserveRoutedLines(container, o.store_id, o.soId)).toEqual(
+        [o.lineId]
+      )
+      const [again] = await inventory.listReservationItems({
+        line_item_id: o.lineId,
+      })
+      expect(again.location_id).toBe(seed.stock_location_id)
+      // A reservation at our own location (as before the fix): the parcel
+      // consumes it but our own stock keeps its 5 units.
+      await inventory.deleteReservationItemsByLineItem([o.lineId])
+      await inventory.createReservationItems([
+        {
+          inventory_item_id: item,
+          location_id: own.id,
+          quantity: 1,
+          line_item_id: o.lineId,
+        },
+      ])
+      expect(await ownLevel()).toEqual({ stocked: 5, reserved: 1 })
+      const supplierBefore = await itemLevel(vid)
+      const parcel = await o.ship("in_transit", "B15703-M1")
+      await deliver(parcel.events)
+      expect(await ownLevel()).toEqual({ stocked: 5, reserved: 0 })
+      expect(await itemLevel(vid)).toEqual(supplierBefore)
     })
 
     it("price-alert decisions are atomic on the real database (M3)", async () => {
