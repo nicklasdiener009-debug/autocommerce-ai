@@ -69,7 +69,7 @@ What an operator can see today about a running AutoCommerce backend, what is mis
 | G9 | No incident history store | incidents only in risk entries and chat | incident register with the owner control centre (planned) | PROMPT-015 |
 
 ## 3. Alert proposal (free tooling only)
-The staging design keeps the VM private (SSH tunnel only, [staging runbook](staging-runbook.md) section 2), so an outside uptime checker cannot reach it. Alerts therefore go **outbound from the VM**.
+The staging design keeps the VM private (SSH tunnel only, [staging runbook](staging-runbook.md) section 2), so an outside uptime checker cannot reach it. Alerts therefore go **outbound from the VM**. If an outside uptime checker is added later, it may call only the public `/health`; deep health (`/health/deep`) stays behind `HEALTH_DEEP_TOKEN` and is called by the private probe only ([request-ids-and-readiness.md](request-ids-and-readiness.md#external-uptime-monitor-and-deep-health-b156-07-08)).
 
 **Probe.** A systemd timer on the VM runs a small stdlib script every 5 minutes (to be written with the deployment prompt, under `scripts/ops/`) that checks:
 
