@@ -1,10 +1,17 @@
 import type { MedusaContainer } from "@medusajs/framework/types"
+import { Modules } from "@medusajs/framework/utils"
 import { PRIVACY_REQUEST_MODULE } from "../modules/privacy-request"
 import type PrivacyRequestModuleService from "../modules/privacy-request/service"
 import { SUPPORT_MODULE } from "../modules/support"
 import type SupportModuleService from "../modules/support/service"
 import {
+  anonymiseExpiredOrderEmails,
+  type OrderEmailStore,
+} from "../lib/retention/order-email"
+import {
   cutoff,
+  fiscalCutoff,
+  fiscalYearsFromEnv,
   policyFromEnv,
   retentionMode,
   type RetentionCounts,
@@ -16,8 +23,10 @@ import {
  * and deletes nothing (run dry first, then on). Erases expired contact
  * addresses, redacts customer text of old resolved support cases and clears
  * the free text of decided privacy requests, in batches, skipping rows tied
- * to open cases or open privacy requests. Orders, payments, invoices and the
- * finance ledger are never touched. Each step is independent and idempotent.
+ * to open cases or open privacy requests, and anonymises the e-mail address
+ * of orders past the fiscal retention period (G5, B124-07). Orders,
+ * payments, invoices and the finance ledger are never deleted. Each step is
+ * independent and idempotent.
  * Only counts are logged and stored (one `retention_run` row per run).
  */
 export async function runRetention(
@@ -40,6 +49,7 @@ export async function runRetention(
     contacts_erased: 0,
     support_messages_redacted: 0,
     privacy_details_cleared: 0,
+    order_emails_anonymised: 0,
   }
   let failed = 0
   const privacy = container.resolve<PrivacyRequestModuleService>(
@@ -69,6 +79,23 @@ export async function runRetention(
     )
   }
   try {
+    const years = fiscalYearsFromEnv(env, (v) =>
+      logger.warn(`[retention] env_ignored variable=${v}`)
+    )
+    const orders = container.resolve<OrderEmailStore>(Modules.ORDER)
+    const r = await anonymiseExpiredOrderEmails(
+      orders,
+      fiscalCutoff(now, years),
+      { dry }
+    )
+    counts.order_emails_anonymised = r.anonymised
+  } catch (e) {
+    failed++
+    logger.warn(
+      `[retention] order_email_failed error=${e instanceof Error ? e.name : "unknown"}`
+    )
+  }
+  try {
     await privacy.recordRetentionRun({ ...counts, failed_steps: failed })
   } catch (e) {
     logger.warn(
@@ -76,7 +103,7 @@ export async function runRetention(
     )
   }
   logger.info(
-    `[retention] sweep mode=${mode} contacts=${counts.contacts_erased} support_messages=${counts.support_messages_redacted} privacy_details=${counts.privacy_details_cleared} failed_steps=${failed}`
+    `[retention] sweep mode=${mode} contacts=${counts.contacts_erased} support_messages=${counts.support_messages_redacted} privacy_details=${counts.privacy_details_cleared} order_emails=${counts.order_emails_anonymised} failed_steps=${failed}`
   )
   return counts
 }
