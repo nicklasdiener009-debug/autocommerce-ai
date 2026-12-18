@@ -300,12 +300,11 @@ export async function GET(req: MedusaRequest, res: MedusaResponse) {
       checkLimit(statusFailRefLimiter, String(orderRef ?? ""), logger),
     ]
     const decisions = await Promise.all(checks)
-    const refused = decisions.filter((d) => !d.allowed)
+    const refused = decisions.filter(
+      (d): d is Extract<typeof d, { allowed: false }> => !d.allowed
+    )
     if (refused.length) {
-      sendRateLimited(
-        res,
-        Math.max(...refused.map((d) => (d.allowed ? 0 : d.retryAfterSeconds)))
-      )
+      sendRateLimited(res, Math.max(...refused.map((d) => d.retryAfterSeconds)))
       return
     }
     res.status(404).json(NOT_FOUND)

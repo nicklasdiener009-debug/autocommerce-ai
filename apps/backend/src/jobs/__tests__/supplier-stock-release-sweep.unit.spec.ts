@@ -56,4 +56,16 @@ describe("B135-08 M2: supplier stock release sweep job", () => {
     expect(await sweep(container)).toEqual({ lowered: 0, failed: 1 })
     expect(recordJobFailure).toHaveBeenCalledTimes(1)
   })
+
+  it("B156-09: a failure without an error object is logged as code=error", async () => {
+    ids.mockResolvedValueOnce(["v1"])
+    reconcile.mockRejectedValueOnce(undefined)
+    expect(await sweep(container)).toEqual({ lowered: 0, failed: 1 })
+    expect(logger.error.mock.calls[0][0]).toMatch(/batch_failed.*code=error/)
+    ids.mockRejectedValueOnce(null)
+    expect(await sweep(container)).toEqual({ lowered: 0, failed: 1 })
+    expect(logger.error.mock.calls[1][0]).toMatch(
+      /stock_release_sweep.failed.*code=error/
+    )
+  })
 })

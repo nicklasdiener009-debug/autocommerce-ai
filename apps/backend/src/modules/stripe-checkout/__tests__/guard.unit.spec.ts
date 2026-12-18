@@ -6,6 +6,7 @@ import {
   assertStripeTestKey,
   activeStripeKey,
   containsLiveStripeKey,
+  isLiveStripeKey,
   LIVE_PAYMENT_PATHS_READY,
   LiveStripeConfigError,
   LivePaymentsStoreError,
@@ -514,5 +515,16 @@ describe("B132-08: IR-W2-101 lows (key naming, boot mode, webhook secret)", () =
     ).toThrow(/refusing to start/)
     expect(log.error.mock.calls.flat().join("\n")).toContain("SOME_CONFIG")
     expect(() => assertNoLiveStripeKeys({ X: ` ${SK_LIVE}` })).toThrow()
+  })
+})
+
+describe("isLiveStripeKey (B156-09)", () => {
+  it("is true only for a string that starts with a live key prefix", () => {
+    const live = ["sk", "rk", "pk"].map((p) => " " + p + "_" + "live_" + "x1 ")
+    for (const k of live) expect(isLiveStripeKey(k)).toBe(true)
+    expect(isLiveStripeKey("sk_" + "test_" + "x1")).toBe(false)
+    expect(isLiveStripeKey("prefix sk_" + "live_" + "x1")).toBe(false)
+    for (const v of [undefined, null, 42, {}, ["sk_" + "live_"]])
+      expect(isLiveStripeKey(v)).toBe(false)
   })
 })

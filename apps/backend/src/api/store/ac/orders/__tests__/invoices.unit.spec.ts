@@ -171,3 +171,22 @@ describe("GET invoice pdf", () => {
     expect(mocks.sendPdf).toHaveBeenCalledWith(r, row)
   })
 })
+
+// B156-09: remaining branches (no invoice id; both failure limits refusing).
+describe("invoice routes: edge branches", () => {
+  it("a request without an invoice id is 404 without a lookup", async () => {
+    const r = res()
+    await pdf(req({ order_ref: "ref" }), r)
+    expect(r.statusCode).toBe(404)
+    expect(invoicing.getDocument).not.toHaveBeenCalled()
+  })
+  it("both failure limits refusing: Retry-After is the longer wait", async () => {
+    cartId = null
+    mocks.checkLimit
+      .mockResolvedValueOnce({ allowed: false, retryAfterSeconds: 30 })
+      .mockResolvedValueOnce({ allowed: false, retryAfterSeconds: 90 })
+    const r = res()
+    expect(await orderIdForRequest(req({} as never), r)).toBeUndefined()
+    expect(mocks.sendRateLimited).toHaveBeenCalledWith(r, 90)
+  })
+})

@@ -35,12 +35,11 @@ export async function orderIdForRequest(
         logger
       ),
     ])
-    const refused = decisions.filter((d) => !d.allowed)
+    const refused = decisions.filter(
+      (d): d is Extract<typeof d, { allowed: false }> => !d.allowed
+    )
     if (refused.length) {
-      sendRateLimited(
-        res,
-        Math.max(...refused.map((d) => (d.allowed ? 0 : d.retryAfterSeconds)))
-      )
+      sendRateLimited(res, Math.max(...refused.map((d) => d.retryAfterSeconds)))
       return undefined
     }
     res.status(404).json({ code: "not_found", message: "Order not found" })
