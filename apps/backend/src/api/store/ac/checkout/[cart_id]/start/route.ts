@@ -50,6 +50,15 @@ import {
   evaluatePriceFloor,
   loadPriceFloorInput,
 } from "../../../../../../lib/store-pricing/price-floor"
+import {
+  PROMOTION_LIMIT_CART_FIELDS,
+  PROMOTION_LIMIT_CODE,
+  PROMOTION_LIMIT_MESSAGE,
+  cartUsageActions,
+  cartUsageContext,
+  overrunEvidence,
+} from "../../../../../../lib/checkout/promotion-limit"
+import { overrunNeeds } from "../../../../../../lib/checkout/promotion-overrun"
 import { reuseCandidate, reuseRefusal } from "../../../session-reuse"
 import {
   CART_ID_PATTERN,
@@ -120,6 +129,7 @@ async function loadCart(query: Query, cartId: string) {
         ...BINDING_CART_FIELDS,
         ...PRICING_CART_FIELDS,
         ...PRICE_FLOOR_CART_FIELDS,
+        ...PROMOTION_LIMIT_CART_FIELDS,
       ]),
     ],
     filters: { id: cartId },
@@ -476,6 +486,33 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
             BELOW_STORE_PRICE_MESSAGE,
             409
           )
+        }
+
+        // B126-02 (decision F1): a promotion whose usage limit or campaign
+        // budget has no room left is refused before payment. Medusa counts a
+        // use only when the paid order is created, so this keeps an overrun
+        // after payment rare (two carts racing for the last use); that case
+        // is honoured and alerted (lib/checkout/promotion-overrun.ts).
+        const actions = cartUsageActions(cart)
+        if (actions.length) {
+          const [full] = await overrunNeeds(
+            req.scope.resolve(Modules.PROMOTION) as never,
+            actions,
+            cartUsageContext(cart)
+          )
+          if (full) {
+            logger.info(
+              formatLog("checkout", "start.promotion_limit_reached", {
+                cart_id: cartId,
+                ...overrunEvidence(full),
+              })
+            )
+            throw new CheckoutError(
+              PROMOTION_LIMIT_CODE,
+              PROMOTION_LIMIT_MESSAGE,
+              409
+            )
+          }
         }
 
         // Payment collection: create it, or bring its amount in line with the

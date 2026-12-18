@@ -11,6 +11,7 @@ export type CheckoutErrorCode =
   | "item_unavailable"
   | "no_shipping_method"
   | "below_store_price"
+  | "promotion_limit_reached"
 
 export class CheckoutError extends Error {
   constructor(
