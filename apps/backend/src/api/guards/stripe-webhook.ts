@@ -10,6 +10,8 @@ import { formatLog } from "../../lib/log"
 import { toCents } from "../../modules/stripe-checkout/money"
 import { verifyStripeEvent } from "../../modules/stripe-checkout/signature"
 import { mapStripeEvent } from "../../modules/stripe-checkout/webhook"
+import { refundFailureFromEvent } from "../../modules/stripe-checkout/refund-events"
+import { handleProviderRefundFailure } from "../../workflows/post-purchase/flows"
 import { STRIPE_CHECKOUT_PROVIDER_ID } from "../../lib/checkout/constants"
 import { flagAttention, verifyBinding } from "../../lib/checkout/cart-binding"
 import { stripeWebhookSecret } from "../../modules/stripe-checkout/guard"
@@ -141,7 +143,9 @@ const EVENT_ID = /^evt_[A-Za-z0-9_]{1,200}$/
  * 4b. a paid event whose cart no longer matches the binding stored at
  *    checkout start (AG6-03): logs `payment.binding_mismatch`, marks the
  *    cart needs_attention, emits `ac.payment.unreconciled`, 200, no order;
- * 5. otherwise Medusa's route emits the event for processPaymentWorkflow.
+ * 5. refund events (B134-09): a failed refund is recorded here
+ *    (`handleProviderRefundFailure`), 200; other refund events: 200;
+ * 6. otherwise Medusa's route emits the event for processPaymentWorkflow.
  * If anything downstream answers non-2xx, the claim is released so Stripe's
  * retry is processed.
  */
@@ -203,6 +207,39 @@ export async function stripeWebhookGuard(
       void release()
     }
   })
+
+  // B134-09: refund events are ours alone (Medusa's route does not handle
+  // them). A failed refund is recorded before the 200; any error answers
+  // 500, the claim is released and Stripe redelivers.
+  const refundFailure = refundFailureFromEvent(event as never)
+  if (refundFailure !== undefined) {
+    if (refundFailure === null) {
+      log("info", "webhook.refund_event_ignored", {
+        event_id: event.id,
+        event_type: event.type,
+      })
+      res.status(200).json({ received: true })
+      return
+    }
+    try {
+      const out = await handleProviderRefundFailure(req.scope, refundFailure)
+      log(out.handled ? "warn" : "info", "webhook.refund_failed", {
+        event_id: event.id,
+        event_type: event.type,
+        provider_refund_id: refundFailure.id,
+        refund_request_id: out.refund_request_id ?? null,
+        handled: out.handled,
+      })
+      res.status(200).json({ received: true })
+    } catch {
+      log("error", "webhook.refund_failed_unrecorded", {
+        event_id: event.id,
+        provider_refund_id: refundFailure.id,
+      })
+      res.status(500).json({ code: "unavailable", message: "Try again later" })
+    }
+    return
+  }
 
   const mapped = mapStripeEvent(event)
   const fields = {
