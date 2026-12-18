@@ -1,8 +1,9 @@
 import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
-import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
+import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
 import { z } from "@medusajs/framework/zod"
 import { LOCALISATION_STATUSES } from "../../../../../../lib/store-registry"
 import { registry, storeView } from "../../../../../../workflows/store-registry"
+import { refuseDeletedUser } from "../../../live-actor"
 import { actorOf, page, parse, pathId, routeId, sendError } from "../../shared"
 
 const listQuery = z.strictObject({
@@ -50,16 +51,7 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
   try {
     const { profile } = await storeView(req.scope, id)
     const actor = actorOf(req)
-    if (actor.type === "admin") {
-      const [user] = await req.scope
-        .resolve(Modules.USER)
-        .listUsers({ id: actor.id }, { take: 1 })
-      if (!user)
-        return void res.status(403).json({
-          code: "forbidden",
-          message: "this needs a signed-in admin user",
-        })
-    }
+    if (!(await refuseDeletedUser(req, res))) return
     const query = req.scope.resolve(
       ContainerRegistrationKeys.QUERY
     ) as unknown as {

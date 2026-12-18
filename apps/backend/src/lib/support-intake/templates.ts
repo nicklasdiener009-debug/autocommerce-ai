@@ -56,14 +56,14 @@ const COPY: Record<AckLocale, Copy> = {
     contact: "Contact",
   },
   "de-DE": {
-    subject: (ref) => `Wir haben Ihre Nachricht erhalten (${ref})`,
+    subject: (ref) => `Wir haben deine Nachricht erhalten (${ref})`,
     greeting: "Hallo,",
     question:
-      "Vielen Dank für Ihre Nachricht. Wir haben sie erhalten, und ein Mitarbeiter meldet sich bei Ihnen.",
+      "Vielen Dank für deine Nachricht. Wir haben sie erhalten und melden uns bei dir.",
     privacy: (due) =>
-      `Wir haben Ihre Datenschutzanfrage erhalten. Wir prüfen zuerst Ihre Identität und antworten spätestens am ${due}.`,
-    reference: "Ihre Referenz",
-    noReply: "Sie müssen auf diese E-Mail nicht antworten.",
+      `Wir haben deine Datenschutzanfrage erhalten. Wir prüfen zuerst deine Identität und antworten spätestens am ${due}.`,
+    reference: "Deine Referenz",
+    noReply: "Du musst auf diese E-Mail nicht antworten.",
     contact: "Kontakt",
   },
   en: {
@@ -94,6 +94,18 @@ const invalid = (m: string) =>
 const REF = /^[A-Za-z0-9_-]{1,64}$/
 const DAY = /^\d{4}-\d{2}-\d{2}$/
 
+/** Long calendar date in the mail's language, e.g. 31 december 2026. */
+export function formatDueDate(iso: string, locale: AckLocale): string {
+  const d = new Date(`${iso}T00:00:00Z`)
+  if (Number.isNaN(d.getTime())) throw invalid("due_date_required")
+  return new Intl.DateTimeFormat(locale === "en" ? "en-GB" : locale, {
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+    timeZone: "UTC",
+  }).format(d)
+}
+
 export function renderAck(data: AckData, opts: AckOptions): RenderedAck {
   const c = COPY[data.locale]
   if (!c) throw invalid("unknown_locale")
@@ -103,7 +115,7 @@ export function renderAck(data: AckData, opts: AckOptions): RenderedAck {
   if (data.kind === "privacy_request") {
     if (!data.due_date || !DAY.test(data.due_date))
       throw invalid("due_date_required")
-    body = c.privacy(data.due_date)
+    body = c.privacy(formatDueDate(data.due_date, data.locale))
   } else body = c.question
   const label = `[${opts.envLabel}]`
   const subject = `${label} ${c.subject(data.reference)}`
@@ -118,7 +130,7 @@ export function renderAck(data: AckData, opts: AckOptions): RenderedAck {
     `${c.contact}: ${opts.supportContact}`,
   ].join("\n")
   const e = escapeHtml
-  const html = [
+  const inner = [
     `<p><strong>${e(label)}</strong></p>`,
     `<p>${e(c.greeting)}</p>`,
     `<p>${e(body)}</p>`,
@@ -126,5 +138,6 @@ export function renderAck(data: AckData, opts: AckOptions): RenderedAck {
     `<p>${e(c.noReply)}</p>`,
     `<p>${e(c.contact)}: ${e(opts.supportContact)}</p>`,
   ].join("\n")
+  const html = `<!doctype html><html lang="${data.locale.slice(0, 2)}"><body style="font-family:sans-serif;color:#111">\n${inner}\n</body></html>`
   return { subject, text, html }
 }

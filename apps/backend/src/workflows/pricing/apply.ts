@@ -9,10 +9,12 @@ import {
   applyIdempotencyKey,
   applyParams,
   costMaxAgeS,
+  inputsHash,
   priceKey,
 } from "../../modules/pricing/rules"
 import type { HistoryEntry, Proposal } from "../../modules/pricing/service"
 import type { Actor } from "./propose"
+import { resolveCostSource } from "./cost-source"
 import {
   openException,
   pricingService,
@@ -279,6 +281,26 @@ export async function applyProposal(
       { proposal_currency: p.currency, store_currency: store.currency }
     )
 
+  // IR-W2-16 F5: re-derive the inputs; a cost or cost profile that changed
+  // since the proposal needs a new proposal (rollbacks exempt).
+  if (p.source !== "rollback") {
+    const again = await resolveCostSource(ctx.container).derive(
+      store,
+      p.variant_id,
+      p.inputs.sources?.supplier_offer_id
+    )
+    if (
+      inputsHash(again.inputs, again.cost_observed_at) !==
+      inputsHash(p.inputs, p.cost_observed_at)
+    )
+      throw new PricingError(
+        "cost_changed_since_proposal",
+        409,
+        "the supplier cost or cost profile changed since the proposal",
+        { proposal_id: p.id }
+      )
+  }
+
   // Step 3: governance, one key per attempt. The attempt number is taken
   // before authorize, so a stored allow is never replayed (IR-W2-16 F1).
   const attempt = await pricing.beginAttempt(p.store_id, p.id)
@@ -334,6 +356,29 @@ export async function applyProposal(
       if (live.status !== "applying" || live.apply_attempt !== p.apply_attempt)
         throw notOpen(live.status)
       const read = () => prices.read(p.store_id, p.variant_id, p.region_id)
+
+      // A rollback applies only while its history entry is still the newest
+      // change of the price (IR-W2-34 F3; contract 13 lists it at apply).
+      if (p.source === "rollback") {
+        const head = await pricing.latestHistory(
+          p.store_id,
+          p.variant_id,
+          p.region_id
+        )
+        if (head?.id !== p.rollback_of_history_id) {
+          await pricing.markStale(p.store_id, p.id, await read())
+          await ctx.governance.confirm(
+            { idempotency_key: key },
+            { status: "failed" }
+          )
+          throw new PricingError(
+            "rollback_not_head",
+            409,
+            "only the newest change of a price can be rolled back",
+            { head_history_id: head?.id ?? null }
+          )
+        }
+      }
 
       // Not written: the proposal is stale and the attempt failed.
       const changed = async (current: number | null) => {

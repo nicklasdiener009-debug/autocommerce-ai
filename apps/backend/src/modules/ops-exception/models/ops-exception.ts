@@ -39,6 +39,12 @@ const OpsException = model
       where: "status NOT IN ('resolved', 'dismissed') AND deleted_at IS NULL",
     },
     { on: ["store_id", "status", "kind"] },
+    // AG-015-27: admin list newest first, and the per-order filter.
+    { on: ["store_id", "created_at"] },
+    {
+      on: ["store_id", "order_id"],
+      where: "order_id IS NOT NULL AND deleted_at IS NULL",
+    },
   ])
 
 export default OpsException

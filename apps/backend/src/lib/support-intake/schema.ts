@@ -1,4 +1,5 @@
 import { z } from "@medusajs/framework/zod"
+import { isEmailTwin } from "../email/canonical"
 
 /**
  * Body of POST /store/ac/support/contact (AG-010-02). Customer text is
@@ -26,7 +27,11 @@ export const contactBody = z
       .trim()
       .toLowerCase()
       .max(MAX_EMAIL_CHARS)
-      .regex(EMAIL, "email is invalid"),
+      // Plain ASCII only, like the checkout address (SEC-0915-65): a
+      // zero-width or look-alike twin would get its own per-address limit.
+      .regex(/^[\x21-\x7e]+$/, "email is invalid")
+      .regex(EMAIL, "email is invalid")
+      .refine((v) => !isEmailTwin(v), "email is invalid"),
     language: z.enum(["nl", "de", "en"]),
     market: z
       .string()

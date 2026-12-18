@@ -12,6 +12,7 @@ import PricingCostProfile from "./models/cost-profile"
 import PriceExperiment from "./models/price-experiment"
 import PriceHistory from "./models/price-history"
 import PriceProposal from "./models/price-proposal"
+import PricingAlertAck from "./models/alert-ack"
 import PricingAlert from "./models/pricing-alert"
 import {
   ID,
@@ -106,6 +107,17 @@ export type Alert = {
   first_seen_at: Date
   last_seen_at: Date
   resolved_at: Date | null
+  /** Who acknowledged the alert and when (null until someone does). */
+  acknowledged_by: string | null
+  acknowledged_at: Date | null
+}
+
+export type AlertAck = {
+  id: string
+  store_id: string
+  alert_id: string
+  acknowledged_by: string
+  acknowledged_at: Date
 }
 
 export type CostProfile = {
@@ -232,6 +244,16 @@ const toAlert = (r: Record<string, any>): Alert => ({
   first_seen_at: new Date(r.first_seen_at),
   last_seen_at: new Date(r.last_seen_at),
   resolved_at: date(r.resolved_at),
+  acknowledged_by: r.acknowledged_by ?? null,
+  acknowledged_at: date(r.acknowledged_at),
+})
+
+const toAck = (r: Record<string, any>): AlertAck => ({
+  id: r.id,
+  store_id: r.store_id,
+  alert_id: r.alert_id,
+  acknowledged_by: r.acknowledged_by,
+  acknowledged_at: new Date(r.acknowledged_at),
 })
 
 const toObservation = (r: Record<string, any>): Observation => ({
@@ -275,6 +297,7 @@ export const REMOVED_WRITERS = [
   "PriceProposals",
   "PriceHistories",
   "PricingAlerts",
+  "PricingAlertAcks",
   "CompetitorObservations",
   "PriceExperiments",
   "PricingCostProfiles",
@@ -301,6 +324,7 @@ class PricingModuleService extends MedusaService({
   PriceProposal,
   PriceHistory,
   PricingAlert,
+  PricingAlertAck,
   CompetitorObservation,
   PriceExperiment,
   PricingCostProfile,
@@ -857,19 +881,54 @@ class PricingModuleService extends MedusaService({
     },
     @MedusaContext() sharedContext: Context = {}
   ): Promise<Alert[]> {
-    const where = [`"store_id" = ?`, `"deleted_at" is null`]
+    const where = [`a."store_id" = ?`, `a."deleted_at" is null`]
     const params: unknown[] = [need(filter.store_id, "store")]
     if (filter.status !== undefined) {
-      where.push(`"status" = ?`)
+      where.push(`a."status" = ?`)
       params.push(filter.status)
     }
     const sql = sharedContext.manager as unknown as Sql
     const rows = await sql.execute(
-      `select * from "pricing_alert" where ${where.join(" and ")}
-       order by "last_seen_at" desc, "id" desc limit ? offset ?`,
+      `select a.*, k."acknowledged_by", k."acknowledged_at" from "pricing_alert" a
+       left join "pricing_alert_ack" k on k."alert_id" = a."id" and k."deleted_at" is null
+       where ${where.join(" and ")}
+       order by a."last_seen_at" desc, a."id" desc limit ? offset ?`,
       [...params, limitOf(filter.limit), offsetOf(filter.offset)]
     )
     return rows.map(toAlert)
+  }
+
+  /**
+   * Records that `actor_id` acknowledged an alert of this store. One row per
+   * alert: a repeat (also by another admin, or at the same time) returns the
+   * first record with `created: false`. 404 when the alert is not this store's.
+   */
+  @InjectManager()
+  async acknowledgeAlert(
+    store_id: string,
+    alert_id: string,
+    actor_id: string,
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<{ ack: AlertAck; created: boolean }> {
+    const sql = sharedContext.manager as unknown as Sql
+    const store = need(store_id, "store")
+    const alert = need(alert_id, "alert")
+    const [found] = await sql.execute(
+      `select "id" from "pricing_alert" where "id" = ? and "store_id" = ? and "deleted_at" is null`,
+      [alert, store]
+    )
+    if (!found) throw notFound("alert")
+    const [row] = await sql.execute(
+      `insert into "pricing_alert_ack" ("id", "store_id", "alert_id", "acknowledged_by", "acknowledged_at")
+       values (?, ?, ?, ?, clock_timestamp()) on conflict do nothing returning *`,
+      [generateEntityId(undefined, "palack"), store, alert, actor_id]
+    )
+    if (row) return { ack: toAck(row), created: true }
+    const [first] = await sql.execute(
+      `select * from "pricing_alert_ack" where "alert_id" = ? and "store_id" = ? and "deleted_at" is null`,
+      [alert, store]
+    )
+    return { ack: toAck(first), created: false }
   }
 
   // ----- competitor observations ---------------------------------------------------

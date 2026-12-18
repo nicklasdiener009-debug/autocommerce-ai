@@ -32,6 +32,11 @@ const FinancialEntry = model
     { on: ["store_id", "occurred_at"] },
     { on: ["store_id", "order_id"] },
     { on: ["corrects_entry_id"] },
+    // AG-015-27: ledger list and reconciliation filter by supplier order.
+    {
+      on: ["store_id", "supplier_order_id"],
+      where: "supplier_order_id IS NOT NULL AND deleted_at IS NULL",
+    },
   ])
 
 export default FinancialEntry

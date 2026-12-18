@@ -153,7 +153,38 @@ describe("cart", () => {
     expect(html).toContain("Mok")
     expect(html).toContain("€ 25,01")
     expect(html).toContain(nl.cart.shippingAtCheckout)
+    expect(html).toContain("Gratis verzending vanaf € 50")
     expect(markup).toContain('aria-label="Mok verwijderen"')
+  })
+
+  it("shows the free-shipping hint in German and hides it once shipping is free", () => {
+    const view = toCartView(cartFixture)
+    const deHtml = renderToStaticMarkup(
+      <CartContents
+        locale="de"
+        dict={de}
+        cart={view}
+        notice={null}
+        updateAction={noop}
+        removeAction={noop}
+      />
+    )
+    expect(deHtml).toContain("Kostenloser Versand ab 50 €")
+    const free = renderToStaticMarkup(
+      <CartContents
+        locale="de"
+        dict={de}
+        cart={{
+          ...view,
+          hasShippingMethod: true,
+          shippingTotal: { amount: 0, currencyCode: "eur" },
+        }}
+        notice={null}
+        updateAction={noop}
+        removeAction={noop}
+      />
+    )
+    expect(free).not.toContain("free-shipping-hint")
   })
 
   it("renders the update error", () => {
@@ -177,6 +208,7 @@ describe("checkout form", () => {
       <CheckoutFormView
         locale="de"
         text={de.checkout}
+        legal={de.legal}
         shownTotalCents={2501}
         state={emptyCheckoutState}
         pending={false}
@@ -204,6 +236,7 @@ describe("checkout form", () => {
       <CheckoutFormView
         locale="nl"
         text={nl.checkout}
+        legal={nl.legal}
         shownTotalCents={2501}
         state={{
           values: { email: "x" },
@@ -230,6 +263,7 @@ describe("checkout form", () => {
       <CheckoutFormView
         locale="nl"
         text={nl.checkout}
+        legal={nl.legal}
         shownTotalCents={cents}
         state={emptyCheckoutState}
         pending={false}
@@ -241,11 +275,45 @@ describe("checkout form", () => {
     )
   })
 
+  it.each([
+    ["nl", nl, "Bestelling met betalingsverplichting"],
+    ["de", de, "Zahlungspflichtig bestellen"],
+  ] as const)(
+    "shows the %s order button wording and legal links",
+    (loc, dict, label) => {
+      const html = renderToStaticMarkup(
+        <CheckoutFormView
+          locale={loc}
+          text={dict.checkout}
+          legal={dict.legal}
+          shownTotalCents={2501}
+          state={emptyCheckoutState}
+          pending={false}
+          action={noop}
+        />
+      )
+      expect(html).toMatch(
+        new RegExp(`data-testid="checkout-submit"[^>]*>${label}<`)
+      )
+      expect(html).toContain(dict.legal.checkoutPricesNote)
+      for (const page of [
+        "terms",
+        "privacy",
+        "withdrawal",
+        "withdrawal-form",
+        "imprint",
+      ])
+        expect(html).toContain(`href="/${loc}/legal/${page}"`)
+      expect(html).not.toContain("ec.europa.eu")
+    }
+  )
+
   it("disables submit while pending", () => {
     const html = renderToStaticMarkup(
       <CheckoutFormView
         locale="nl"
         text={nl.checkout}
+        legal={nl.legal}
         shownTotalCents={2501}
         state={emptyCheckoutState}
         pending
@@ -333,6 +401,71 @@ describe("needs_attention (payment captured, no order)", () => {
       expect(html).not.toContain("pending-poller")
       expect(html).not.toContain('data-testid="back-to-cart"')
       expect(html).not.toMatch(/refund|terugbetal|erstatt|rückzahl/i)
+    }
+  )
+})
+
+describe("a11y follow-up (AG-013-06)", () => {
+  it("labels each cart update button with its line title", () => {
+    const html = renderToStaticMarkup(
+      <CartContents
+        locale="nl"
+        dict={nl}
+        cart={toCartView(cartFixture)}
+        notice={null}
+        updateAction={noop}
+        removeAction={noop}
+      />
+    )
+    expect(html).toMatch(/aria-label="Aantal bijwerken: [^"]+"/)
+  })
+
+  it("links the checkout error summary to the invalid fields", () => {
+    const html = renderToStaticMarkup(
+      <CheckoutFormView
+        locale="nl"
+        text={nl.checkout}
+        legal={nl.legal}
+        shownTotalCents={2501}
+        state={{
+          ...emptyCheckoutState,
+          fieldErrors: { email: "required", city: "required" },
+        }}
+        pending={false}
+        action={noop}
+      />
+    )
+    expect(html).toContain('role="alert"')
+    expect(html).toContain('tabindex="-1"')
+    expect(html).toContain('href="#checkout-email"')
+    expect(html).toContain('href="#checkout-city"')
+    expect(html).not.toContain('href="#checkout-address_1"')
+  })
+})
+
+describe("cart edit refused while the payment is being confirmed (B133-09)", () => {
+  it.each([
+    ["nl", nl, /bevestigd/],
+    ["de", de, /bestätigt/],
+  ] as const)(
+    "%s: shows the message and a reload link, and keeps the cart",
+    (locale, dict, pattern) => {
+      const html = renderToStaticMarkup(
+        <CartContents
+          locale={locale}
+          dict={dict}
+          cart={toCartView(cartFixture)}
+          notice="payment_pending"
+          updateAction={async () => {}}
+          removeAction={async () => {}}
+        />
+      )
+      expect(html).toContain('data-testid="cart-payment-pending"')
+      expect(dict.cart.paymentPending).toMatch(pattern)
+      expect(html).toContain(`href="/${locale}/cart"`)
+      expect(html).toContain(dict.cart.reload)
+      // The cart lines are still shown under the notice.
+      expect(html).toContain('data-testid="cart-totals"')
     }
   )
 })

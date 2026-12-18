@@ -611,6 +611,43 @@ medusaIntegrationTestRunner({
       expect(pending.data.count).toBe(0)
     })
 
+    it("filters approvals by store_id: A never returns B, omitted returns both, unknown store is 400", async () => {
+      const sc = container.resolve(Modules.SALES_CHANNEL) as any
+      const [chA, chB] = await sc.createSalesChannels([
+        { name: "Scope A" },
+        { name: "Scope B" },
+      ])
+      const mk = (store_id: string) =>
+        svc.requestApproval({
+          subject_type: "publication",
+          subject_id: "scope_prod",
+          store_id,
+          actor: SYSTEM,
+          expires_at: new Date(Date.now() + 60 * 60 * 1000),
+          evidence_snapshot_hash: "scope-hash",
+        })
+      const a = await mk(chA.id)
+      const b = await mk(chB.id)
+      const get = (q: string) =>
+        api.get(`/admin/ac/approvals?subject_id=scope_prod${q}`, {
+          ...ok,
+          ...admin,
+        })
+      const ra = await get(`&store_id=${chA.id}`)
+      expect(ra.status).toBe(200)
+      expect(ra.data.approvals.map((x: any) => x.id)).toEqual([a.id])
+      const rb = await get(`&store_id=${chB.id}`)
+      expect(rb.data.approvals.map((x: any) => x.id)).toEqual([b.id])
+      const both = await get("")
+      expect(both.data.approvals.map((x: any) => x.id).sort()).toEqual(
+        [a.id, b.id].sort()
+      )
+      const bad = await get("&store_id=sc_missing")
+      expect([bad.status, bad.data.code]).toEqual([400, "store_not_found"])
+      const malformed = await get("&store_id=a%20b")
+      expect(malformed.status).toBe(400)
+    })
+
     it("back-fills states 1-2 from links and run reports; a second run writes nothing", async () => {
       const runs = container.resolve(SUPPLIER_SYNC_MODULE) as any
       const [run] = await runs.createSupplierSyncRuns([

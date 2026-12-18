@@ -21,14 +21,12 @@ import ValidationResult from "./models/validation-result"
 import ValidationRun from "./models/validation-run"
 import {
   FINISH_STATUSES,
-  bad,
   checkAttestation,
   checkCostInput,
   checkFinishInput,
   checkRuleVersion,
   effectiveStatus,
   optionalId,
-  requireCode,
   requireId,
   requireOneOf,
   requireText,

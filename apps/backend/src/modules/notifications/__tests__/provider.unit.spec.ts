@@ -155,3 +155,31 @@ describe("ac-email provider", () => {
     expect(smtpTlsAllowed("mailpit.example.com", false, false)).toBe(false)
   })
 })
+
+describe("ac-email provider without data", () => {
+  it("an unknown template with no data fails with the unknown_template code and sends nothing", async () => {
+    resetOutbox()
+    const p = new AcEmail(
+      { logger },
+      mailOptionsFromEnv({ MAIL_TRANSPORT: "memory" })
+    )
+    await expect(
+      p.send({ to: "g@example.com", channel: "email", template: "nope" } as any)
+    ).rejects.toThrow("ac-mail:unknown_template")
+    expect(memoryOutbox).toHaveLength(0)
+  })
+  it("an ops alert needs no data to render", async () => {
+    resetOutbox()
+    const p = new AcEmail(
+      { logger },
+      mailOptionsFromEnv({ MAIL_TRANSPORT: "memory" })
+    )
+    await p.send({
+      to: "o@example.com",
+      channel: "email",
+      template: "ops-alert",
+    } as any)
+    expect(memoryOutbox).toHaveLength(1)
+    expect(memoryOutbox[0].subject).toBe("[TEST] Alert :")
+  })
+})

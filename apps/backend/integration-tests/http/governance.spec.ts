@@ -1,5 +1,9 @@
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
-import { generateJwtToken, Modules } from "@medusajs/framework/utils"
+import {
+  ContainerRegistrationKeys,
+  generateJwtToken,
+  Modules,
+} from "@medusajs/framework/utils"
 import type { MedusaContainer } from "@medusajs/framework/types"
 import { applyTestEnv, TEST_ENV } from "../helpers"
 import {
@@ -8,6 +12,7 @@ import {
   resolveGovernance,
   type AuthorizeRequest,
 } from "../../src/lib/ops/governance-port"
+import { FINANCE_LEDGER_MODULE } from "../../src/modules/finance-ledger"
 import type GovernanceModuleService from "../../src/modules/governance/service"
 
 /**
@@ -163,9 +168,146 @@ medusaIntegrationTestRunner({
     })
 
     describe("routes", () => {
+      it("audit log: store scope required, isolated per store, filtered, paged, redacted", async () => {
+        const a = await svc().requestApproval(
+          {
+            action: "return.authorise",
+            effect_mode: "live",
+            store_id: "store_audit_a",
+            resource: { type: "return_request", id: "ret_audit" },
+            params: { note: "jane.doe@example.com" },
+            reason_code: "approval_required",
+          },
+          { type: "system", id: "audit_job" }
+        )
+        await svc().decideActionApproval(
+          a.id,
+          { decision: "approved", reason_code: "within_policy" },
+          { type: "admin", id: userId },
+          { store_id: "store_audit_a" }
+        )
+        // ledger and store-registry rows join the feed, same scope, no amounts
+        await container
+          .resolve<{ record(i: unknown): Promise<unknown> }>(
+            FINANCE_LEDGER_MODULE
+          )
+          .record({
+            store_id: "store_audit_a",
+            order_id: "ord_audit",
+            kind: "supplier_cost",
+            amount_minor: -987654,
+            currency: "eur",
+            status: "confirmed",
+            source: "medusa",
+            source_ref: "audit-ref",
+            idempotency_key: `audit-${Date.now()}`,
+            occurred_at: new Date().toISOString(),
+            recorded_by: "system_test",
+          })
+        const pg = container.resolve(ContainerRegistrationKeys.PG_CONNECTION)
+        await pg.raw(
+          `insert into "publication_event" ("id","link_id","product_id","store_id","kind","status","before","intended","actor_type","actor_id","created_at","updated_at")
+           values ('pubevt_audit','l1','prod_audit','store_audit_a','publish','applied','{}','{}','admin',?,now(),now())`,
+          [userId]
+        )
+        await pg.raw(
+          `insert into "store_profile" ("id","sales_channel_id","publishable_key_id","price_list_id","market","currency","locales","storefront_url","publication_enabled","publication_enabled_by","publication_enabled_at","created_at","updated_at")
+           values ('store_audit_a','sc_a','pk_a','pl_a','nl','eur','[]','https://a.example.test',true,?,now(),now(),now())`,
+          [userId]
+        )
+        const mixed = (await get("/audit?store_id=store_audit_a&limit=100"))
+          .data.entries
+        const events = mixed.map((e: { event: string }) => e.event)
+        expect(events).toEqual(
+          expect.arrayContaining([
+            "ledger.supplier_cost",
+            "publication.publish.applied",
+            "store.publication_enabled",
+          ])
+        )
+        expect(JSON.stringify(mixed)).not.toContain("987654")
+        const led = mixed.find(
+          (e: { event: string }) => e.event === "ledger.supplier_cost"
+        )
+        expect([led.actor_type, led.resource]).toEqual([
+          "unknown",
+          { type: "order", id: "ord_audit" },
+        ])
+        const otherEvents = (
+          await get("/audit?store_id=store_audit_b&limit=100")
+        ).data.entries
+        expect(otherEvents).toHaveLength(0)
+        // no scope: 400; API key and deleted user: 403
+        const none = await get("/audit")
+        expect([none.status, none.data.code]).toEqual([400, "store_required"])
+        expect((await get("/audit?store_id=store_audit_a", basic)).status).toBe(
+          403
+        )
+        expect((await get("/audit?store_id=store_audit_a", ghost)).status).toBe(
+          403
+        )
+        expect((await get("/audit?store_id=store_audit_a&x=1")).status).toBe(
+          400
+        )
+        // store scope: another store sees nothing of store_audit_a
+        const own = (await get("/audit?store_id=store_audit_a")).data
+        expect(own.entries.map((e: { event: string }) => e.event)).toEqual(
+          expect.arrayContaining(["approval.requested", "approval.approved"])
+        )
+        const other = (await get("/audit?store_id=store_audit_b")).data
+        expect(other.entries).toHaveLength(0)
+        const globalRows = (await get("/audit?store_id=global")).data.entries
+        expect(
+          globalRows.some(
+            (e: { store_id: string | null }) => e.store_id !== null
+          )
+        ).toBe(false)
+        // filters, paging
+        const byActor = (
+          await get(`/audit?store_id=store_audit_a&actor_id=${userId}`)
+        ).data.entries
+        expect(byActor.map((e: { event: string }) => e.event).sort()).toEqual([
+          "approval.approved",
+          "publication.publish.applied",
+          "store.publication_enabled",
+        ])
+        const byAction = (
+          await get("/audit?store_id=store_audit_a&action=return.authorise")
+        ).data.entries
+        expect(byAction).toHaveLength(2)
+        const page1 = (await get("/audit?store_id=store_audit_a&limit=1")).data
+        const page2 = (
+          await get("/audit?store_id=store_audit_a&limit=1&offset=1")
+        ).data
+        expect(page1.entries[0].id).not.toBe(page2.entries[0].id)
+        const future = (
+          await get(
+            "/audit?store_id=store_audit_a&from=2999-01-01T00:00:00.000Z"
+          )
+        ).data.entries
+        expect(future).toHaveLength(0)
+        expect(
+          (
+            await get(
+              "/audit?store_id=store_audit_a&from=2999-01-01T00:00:00Z&to=2000-01-01T00:00:00Z"
+            )
+          ).status
+        ).toBe(400)
+        expect(
+          (await get("/audit?store_id=store_audit_a&from=2026-12-01T00:00:00"))
+            .status
+        ).toBe(400)
+        expect(
+          (await get("/audit?store_id=store_audit_a&offset=1001")).status
+        ).toBe(400)
+        // no params or evidence in the list
+        expect(JSON.stringify(own)).not.toContain("jane.doe")
+        expect(JSON.stringify(own)).not.toContain("params")
+      })
+
       it("serves the catalogue and a write-free dry run", async () => {
         const cat = await get("/catalogue")
-        expect(cat.data.actions).toHaveLength(15)
+        expect(cat.data.actions).toHaveLength(16)
         expect(cat.data.policy_version).toBe("governance-policy-v1")
         const dry = await post("/evaluate", {
           actor: { type: "system", id: "job" },
@@ -208,7 +350,10 @@ medusaIntegrationTestRunner({
             .approvals
         ).toHaveLength(1)
         // the admin sees the bound params (redacted copy)
-        expect((await get(`/approvals/${a.id}`)).data.approval.params).toEqual({
+        expect(
+          (await get(`/approvals/${a.id}?store_id=store_a`)).data.approval
+            .params
+        ).toEqual({
           lines: 1,
         })
         expect(
@@ -249,20 +394,23 @@ medusaIntegrationTestRunner({
         const again = await post(`/approvals/${a.id}/decide`, {
           decision: "rejected",
           reason_code: "outside_policy",
+          store_id: "store_a",
         })
         expect([again.status, again.data.code]).toEqual([
           409,
           "approval_already_decided",
         ])
-        expect((await get(`/approvals/${a.id}`)).data.approval.decision).toBe(
-          "approved"
-        )
+        expect(
+          (await get(`/approvals/${a.id}?store_id=store_a`)).data.approval
+            .decision
+        ).toBe("approved")
         expect((await get(`/approvals/bad%20id`)).status).toBe(404)
         expect(
           (
             await post(`/approvals/gapr_none/decide`, {
               decision: "approved",
               reason_code: "within_policy",
+              store_id: "store_a",
             })
           ).status
         ).toBe(404)
@@ -282,7 +430,8 @@ medusaIntegrationTestRunner({
           200
         )
         expect(
-          (await post(`/approvals/${b.id}/cancel`, {})).data.approval.decision
+          (await post(`/approvals/${b.id}/cancel`, { store_id: "global" })).data
+            .approval.decision
         ).toBe("cancelled")
       })
 
@@ -301,16 +450,19 @@ medusaIntegrationTestRunner({
         const self = await post(`/approvals/${a.id}/decide`, {
           decision: "approved",
           reason_code: "within_policy",
+          store_id: "store_a",
         })
         expect([self.status, self.data.code]).toEqual([
           403,
           "self_approval_forbidden",
         ])
-        expect((await get(`/approvals/${a.id}`)).data.approval.decision).toBe(
-          "pending"
-        )
         expect(
-          (await post(`/approvals/${a.id}/cancel`, {})).data.approval.decision
+          (await get(`/approvals/${a.id}?store_id=store_a`)).data.approval
+            .decision
+        ).toBe("pending")
+        expect(
+          (await post(`/approvals/${a.id}/cancel`, { store_id: "store_a" }))
+            .data.approval.decision
         ).toBe("cancelled")
       })
 
@@ -333,7 +485,9 @@ medusaIntegrationTestRunner({
         })
         const id = created.data.budget.id
         expect((await get(`/budgets/${id}?store_id=store_b`)).status).toBe(404)
-        expect((await get(`/budgets/${id}`)).data.budget.limits).toHaveLength(1)
+        expect(
+          (await get(`/budgets/${id}?store_id=store_a`)).data.budget.limits
+        ).toHaveLength(1)
         expect(
           (await get(`/budgets?store_id=store_a`)).data.budgets
         ).toHaveLength(1)
@@ -428,16 +582,26 @@ medusaIntegrationTestRunner({
         )
         const [row] = (await get("/reservations?state=uncertain")).data
           .reservations
+        const scope = row.store_id ?? "global"
+        expect(
+          (await post(`/reservations/${row.id}/resolve`, { state: "released" }))
+            .data.code
+        ).toBe("store_required")
         const res = await post(`/reservations/${row.id}/resolve`, {
           state: "released",
+          store_id: scope,
         })
         expect([res.status, res.data.reservations[0].state]).toEqual([
           200,
           "released",
         ])
         expect(
-          (await post(`/reservations/${row.id}/resolve`, { state: "released" }))
-            .status
+          (
+            await post(`/reservations/${row.id}/resolve`, {
+              state: "released",
+              store_id: scope,
+            })
+          ).status
         ).toBe(409)
       })
     })

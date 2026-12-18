@@ -9,9 +9,13 @@ import { removeLineAction, updateLineAction } from "@/lib/actions"
 import { loadCart, type CartPageData } from "@/lib/cart-page"
 import { BackendUnavailableError } from "@/lib/medusa/client"
 import { pageLocale } from "@/lib/page-locale"
+import { privateRobots } from "@/lib/seo"
 
 export async function generateMetadata(): Promise<Metadata> {
-  return { title: getDictionary(await pageLocale()).meta.cartTitle }
+  return {
+    title: getDictionary(await pageLocale()).meta.cartTitle,
+    robots: privateRobots,
+  }
 }
 
 async function Cart({
@@ -45,7 +49,13 @@ async function Cart({
         dict={dict}
         cart={data.cart}
         notice={
-          data.stale ? "reset" : error === "update" ? "update_error" : null
+          data.stale
+            ? "reset"
+            : error === "update"
+              ? "update_error"
+              : error === "payment_pending"
+                ? "payment_pending"
+                : null
         }
         updateAction={updateLineAction}
         removeAction={removeLineAction}

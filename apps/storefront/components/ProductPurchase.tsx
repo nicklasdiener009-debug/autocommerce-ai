@@ -119,6 +119,19 @@ export function ProductPurchase({
           <p>{text.addError}</p>
         </StatusMessage>
       ) : null}
+      {state.status === "unavailable" && !pending ? (
+        <StatusMessage tone="error" testId="add-to-cart-unavailable">
+          <p>{text.addUnavailable}</p>
+        </StatusMessage>
+      ) : null}
+      {state.status === "payment_pending" && !pending ? (
+        <StatusMessage tone="warning" testId="add-to-cart-payment-pending">
+          <p>
+            {text.addPaymentPending}{" "}
+            <Link href={`/${locale}/cart`}>{text.viewCart}</Link>
+          </p>
+        </StatusMessage>
+      ) : null}
       {state.status === "limit" && !pending ? (
         <StatusMessage tone="error" testId="add-to-cart-limit">
           <p>

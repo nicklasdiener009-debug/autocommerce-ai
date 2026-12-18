@@ -39,9 +39,14 @@ export function useAcAction<T = unknown>() {
   })
 }
 
-export function useCapability(area: Wave2Area, storeId?: string) {
+export function useCapability(
+  area: Wave2Area,
+  storeId?: string,
+  enabled = true
+) {
   const req = probeRequest(area, storeId)
   return useQuery({
+    enabled,
     queryKey: ["ac", "capability", ...queryKey(req)],
     queryFn: () => checkCapability(req),
     staleTime: 30_000,

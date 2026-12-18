@@ -16,6 +16,8 @@ import {
   CcShell,
   ConfirmButton,
   DataTable,
+  EnumText,
+  enumLabel,
   LabelBadge,
   LabeledSelect,
   NeedStore,
@@ -46,7 +48,7 @@ function Row({ store, row }: { store: string; row: ExceptionRow }) {
   const [note, setNote] = useState<NoteCode>("investigated")
   const active = OPEN.has(row.status)
   return (
-    <div className="flex flex-wrap items-end gap-2">
+    <div className="flex min-w-[15rem] flex-col gap-2">
       <LabeledSelect
         label={t("acControl.exceptions.noteCode")}
         value={note}
@@ -54,27 +56,29 @@ function Row({ store, row }: { store: string; row: ExceptionRow }) {
         onChange={(v) => v && setNote(v)}
         optionLabel={(v) => t(`acControl.exceptions.noteCodes.${v}`)}
       />
-      <ConfirmButton
-        label={t("acControl.exceptions.acknowledge")}
-        request={actions.acknowledgeException(store, row.id)}
-        disabled={!active}
-      />
-      <ConfirmButton
-        label={t("acControl.exceptions.addNote")}
-        request={actions.noteException(store, row.id, note)}
-        disabled={!active}
-      />
-      <ConfirmButton
-        label={t("acControl.exceptions.resolve")}
-        request={actions.resolveException(store, row.id, note)}
-        disabled={!active}
-      />
-      <ConfirmButton
-        danger
-        label={t("acControl.exceptions.dismiss")}
-        request={actions.dismissException(store, row.id, note)}
-        disabled={!active}
-      />
+      <div className="flex flex-wrap gap-2">
+        <ConfirmButton
+          label={t("acControl.exceptions.acknowledge")}
+          request={actions.acknowledgeException(store, row.id)}
+          disabled={!active}
+        />
+        <ConfirmButton
+          label={t("acControl.exceptions.addNote")}
+          request={actions.noteException(store, row.id, note)}
+          disabled={!active}
+        />
+        <ConfirmButton
+          label={t("acControl.exceptions.resolve")}
+          request={actions.resolveException(store, row.id, note)}
+          disabled={!active}
+        />
+        <ConfirmButton
+          danger
+          label={t("acControl.exceptions.dismiss")}
+          request={actions.dismissException(store, row.id, note)}
+          disabled={!active}
+        />
+      </div>
     </div>
   )
 }
@@ -113,6 +117,7 @@ const ExceptionsPage = () => {
                 label={t("acControl.filters.status")}
                 value={status}
                 options={EXCEPTION_STATUSES}
+                optionLabel={(v) => enumLabel(t, v)}
                 onChange={setStatus}
                 includeEmpty={t("acControl.filters.all")}
               />
@@ -120,6 +125,7 @@ const ExceptionsPage = () => {
                 label={t("acControl.filters.severity")}
                 value={severity}
                 options={EXCEPTION_SEVERITIES}
+                optionLabel={(v) => enumLabel(t, v)}
                 onChange={setSeverity}
                 includeEmpty={t("acControl.filters.all")}
               />
@@ -149,19 +155,19 @@ const ExceptionsPage = () => {
                             : "grey"
                       }
                     >
-                      {r.severity}
+                      <EnumText value={r.severity} />
                     </Badge>
                   ),
                 },
                 {
                   key: "kind",
                   header: t("acControl.exceptions.kind"),
-                  cell: (r) => <span>{r.kind}</span>,
+                  cell: (r) => <EnumText value={r.kind} />,
                 },
                 {
                   key: "status",
                   header: t("acControl.filters.status"),
-                  cell: (r) => <span>{r.status}</span>,
+                  cell: (r) => <EnumText value={r.status} />,
                 },
                 {
                   key: "subject",
@@ -178,8 +184,13 @@ const ExceptionsPage = () => {
                   header: t("acControl.exceptions.reason"),
                   cell: (r) => (
                     <span>
-                      {r.reason_code}
-                      {r.recommended_action ? ` → ${r.recommended_action}` : ""}
+                      <EnumText value={r.reason_code} />
+                      {r.recommended_action ? (
+                        <>
+                          {" → "}
+                          <EnumText value={r.recommended_action} />
+                        </>
+                      ) : null}
                     </span>
                   ),
                 },

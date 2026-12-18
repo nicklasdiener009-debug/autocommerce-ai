@@ -268,6 +268,38 @@ const toSetting = (r: Record<string, any>): AutonomyRow => ({
   set_by: r.set_by,
   set_at: date(r.set_at),
 })
+export type AuditRow = {
+  id: string
+  source: "pause" | "decision" | "approval" | "ledger" | "store"
+  event: string
+  action: string
+  at: Date
+  store_id: string | null
+  /** "unknown" for ledger rows, which store only `recorded_by`. */
+  actor_type: GovernanceActor["type"] | "unknown"
+  actor_id: string
+  resource: { type: string; id: string }
+  reason_code: string | null
+  detail: Record<string, unknown> | null
+}
+
+const toAudit = (r: Record<string, any>): AuditRow => {
+  const detail = json(r.detail)
+  return {
+    id: r.id,
+    source: r.source,
+    event: r.event,
+    action: r.action,
+    at: date(r.at),
+    store_id: r.store_id ?? null,
+    actor_type: r.actor_type,
+    actor_id: r.actor_id,
+    resource: { type: r.resource_type, id: r.resource_id },
+    reason_code: r.reason_code ?? null,
+    detail: detail == null ? null : redactParams({ reasons: detail }),
+  }
+}
+
 const toPause = (r: Record<string, any>): PauseRow => ({
   id: r.id,
   scope: r.scope,
@@ -1044,6 +1076,83 @@ class GovernanceModuleService
       )
     ).map(toPause)
     return { current, history }
+  }
+
+  /**
+   * Read-only audit trail (AG-015-33): pause switches, stored allow
+   * decisions and approval requests / decisions in one newest-first list.
+   * Only ids, actors, actions and reason codes; approval params and evidence
+   * are never selected, and stored decision reasons pass through the
+   * redaction rule. `store_id` is required: null reads the global scope.
+   */
+  @InjectManager()
+  async listAuditLog(
+    filter: {
+      store_id: string | null
+      actor_id?: string
+      actor_type?: "admin" | "system" | "agent"
+      action?: string
+      from?: Date
+      to?: Date
+      limit?: number
+      offset?: number
+    },
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<AuditRow[]> {
+    const sql = sharedContext.manager as unknown as Sql
+    const where: string[] = []
+    const params: unknown[] = []
+    where.push(
+      filter.store_id === null ? `"store_id" is null` : `"store_id" = ?`
+    )
+    if (filter.store_id !== null) params.push(filter.store_id)
+    if (filter.actor_id) {
+      where.push(`"actor_id" = ?`)
+      params.push(filter.actor_id)
+    }
+    if (filter.actor_type) {
+      where.push(`"actor_type" = ?`)
+      params.push(filter.actor_type)
+    }
+    if (filter.action) {
+      where.push(`("action" = ? or "event" = ?)`)
+      params.push(filter.action, filter.action)
+    }
+    if (filter.from) {
+      where.push(`"at" >= ?`)
+      params.push(filter.from)
+    }
+    if (filter.to) {
+      where.push(`"at" <= ?`)
+      params.push(filter.to)
+    }
+    const rows = await sql.execute(
+      `select * from (
+         select "id", 'pause' as "source", 'pause.' || case when "active" then 'set' else 'lifted' end as "event",
+           "scope_key" as "action", "set_at" as "at",
+           case when "scope" = 'store' then "target" else null end as "store_id",
+           "set_by_type" as "actor_type", "set_by" as "actor_id",
+           'pause_switch' as "resource_type", "scope_key" as "resource_id",
+           "reason" as "reason_code", null::jsonb as "detail"
+         from "pause_switch_event" where "deleted_at" is null
+         union all
+         select "id", 'decision', 'authorization.allow', "action", "decided_at", "store_id",
+           "actor_type", "actor_id", 'authorization_decision', "id", null, "reasons"::jsonb
+         from "authorization_decision" where "deleted_at" is null
+         union all
+         select "id" || ':requested', 'approval', 'approval.requested', "action", "created_at", "store_id",
+           "actor_type", "actor_id", "resource_type", "resource_id", "reason_code", null
+         from "action_approval" where "deleted_at" is null
+         union all
+         select "id" || ':decided', 'approval', 'approval.' || "decision", "action", "decided_at", "store_id",
+           'admin', "decided_by", "resource_type", "resource_id", "decision_reason_code", null
+         from "action_approval"
+         where "deleted_at" is null and "decided_at" is not null and "decided_by" is not null
+       ) "audit" where ${where.join(" and ")}
+       order by "at" desc, "id" desc limit ? offset ?`,
+      [...params, filter.limit ?? 50, filter.offset ?? 0]
+    )
+    return rows.map(toAudit)
   }
 
   // ----- dry run ---------------------------------------------------------------

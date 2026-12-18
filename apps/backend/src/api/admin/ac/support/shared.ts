@@ -1,7 +1,7 @@
 import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
 import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
 import { z } from "@medusajs/framework/zod"
-import { clientIp, envInt, rateLimit } from "../../../../lib/rate-limit"
+import { clientIpKey, envInt, rateLimit } from "../../../../lib/rate-limit"
 import {
   medusaOrderForCart,
   type IdentityDeps,
@@ -13,6 +13,7 @@ import {
 import {
   CASE_STATUSES,
   DRAFT_REJECT_REASONS,
+  ESCALATION_REASONS,
   KNOWLEDGE_STATUSES,
   MANUAL_ESCALATION_REASONS,
   SUPPORT_CATEGORIES,
@@ -47,7 +48,7 @@ export const supportAdminRateLimit = rateLimit({
   name: "support_admin_ip",
   limit: () => envInt("SUPPORT_ADMIN_RATE_LIMIT", 60),
   failMode: "closed",
-  key: (req) => clientIp(req),
+  key: (req) => clientIpKey(req),
 })
 
 export const support = (req: MedusaRequest) =>
@@ -158,6 +159,10 @@ export const caseBody = z.strictObject({
   /** Hashed by the service; the address is never stored (5.4 sender check). */
   sender_email: z.string().trim().email().max(320).optional(),
 })
+export const queueQuery = z.strictObject({
+  reason: z.enum(ESCALATION_REASONS).optional(),
+  ...page,
+})
 export const casesQuery = z.strictObject({
   status: z.enum(CASE_STATUSES).optional(),
   category: z.enum(SUPPORT_CATEGORIES).optional(),
@@ -190,6 +195,10 @@ export const analyticsQuery = z
     return { from, to }
   })
 export const noteBody = z.strictObject({ body })
+export const manualDraftBody = z.strictObject({
+  body,
+  dry_run: z.boolean().optional(),
+})
 export const emptyBody = z.strictObject({})
 /** Guest order reference and token (order_access formats); never stored. */
 export const identityBody = z.strictObject({

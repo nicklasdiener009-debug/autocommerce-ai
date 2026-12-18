@@ -129,6 +129,7 @@ describe("catalogue", () => {
         "campaign.draft",
         "customer_message.send",
         "market.activate",
+        "order.cancel",
         "price.apply",
         "price.propose",
         "publication.publish",
@@ -193,7 +194,7 @@ describe("catalogue", () => {
     expect(hasOutsideEffect({ effect: "financial" })).toBe(true)
     expect(hasOutsideEffect({ effect: "internal" })).toBe(false)
     const view = catalogueView()
-    expect(view.actions).toHaveLength(15)
+    expect(view.actions).toHaveLength(16)
     expect(view.families[0].pattern).toBe("governance.*")
   })
 })

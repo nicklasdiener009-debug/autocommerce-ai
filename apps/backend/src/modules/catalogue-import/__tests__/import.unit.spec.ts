@@ -684,3 +684,14 @@ describe("cli arguments", () => {
     expect(() => parseCliArgs(["f.csv", "--apply"])).toThrow(/unexpected/)
   })
 })
+
+describe("imagesWithAlt (AG-007-22)", () => {
+  it("gives every image alt text from the title, numbered after the first", () => {
+    const { imagesWithAlt } = require("../lib/apply")
+    expect(imagesWithAlt(["/a.jpg", "/b.jpg"], "Mok")).toEqual([
+      { url: "/a.jpg", metadata: { alt: "Mok" } },
+      { url: "/b.jpg", metadata: { alt: "Mok (2)" } },
+    ])
+    expect(imagesWithAlt([], "Mok")).toEqual([])
+  })
+})

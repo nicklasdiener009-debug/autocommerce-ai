@@ -4,6 +4,7 @@ import {
   COMMERCE_ANALYTICS_MODULE,
   type CommerceAnalyticsModuleService,
 } from "../../../modules/commerce-analytics"
+import { FINANCE_LEDGER_MODULE } from "../../../modules/finance-ledger"
 import { PRODUCT_VALIDATION_MODULE } from "../../../modules/product-validation"
 import { SUPPLIER_CATALOGUE_MODULE } from "../../../modules/supplier-catalogue"
 import { SUPPLIER_OFFER_MODULE } from "../../../modules/supplier-offer"
@@ -11,7 +12,8 @@ import { MAX_ORDER_LINES, periodTooLarge } from "./errors"
 import type { MeasurementSource, RawOrder } from "./ports"
 
 /**
- * Wiring of `MeasurementSource` to Medusa and our modules. Read calls only;
+ * Wiring of `MeasurementSource` to Medusa and our modules (the finance
+ * ledger for chargebacks, resolved here in the app container). Read calls only;
  * the order read asks for lines, tax rates and payments, never for an
  * address, email or customer.
  */
@@ -25,6 +27,10 @@ export const ORDER_FIELDS = [
   // `items.total` (seen on a real database by AG-008-04).
   "total",
   "shipping_total",
+  "shipping_methods.id",
+  "shipping_methods.total",
+  "shipping_methods.tax_total",
+  "shipping_methods.tax_lines.rate",
   "items.id",
   "items.product_id",
   "items.variant_id",
@@ -175,5 +181,12 @@ export function containerMeasurementSource(
     refundsCheckedUntil: (store_id) =>
       analytics().refundsCheckedUntil(store_id),
     refundsForLines: (ids) => analytics().refundsForLines(ids),
+    async chargebackEntries(store_id, order_ids) {
+      if (order_ids.length === 0) return []
+      return r(FINANCE_LEDGER_MODULE).chargebackEntriesForOrders({
+        store_id,
+        order_ids,
+      })
+    },
   }
 }

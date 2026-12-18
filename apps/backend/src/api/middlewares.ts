@@ -1,4 +1,11 @@
-import { authenticate, defineMiddlewares } from "@medusajs/framework/http"
+import {
+  authenticate,
+  defineMiddlewares,
+  type MedusaNextFunction,
+  type MedusaRequest,
+  type MedusaResponse,
+} from "@medusajs/framework/http"
+import { ADMIN_AC_PATH, liveAdminActor } from "./admin/ac/live-actor"
 import {
   blockStorePaymentCreation,
   hideCompletedCart,
@@ -6,10 +13,26 @@ import {
   requireOwnOrder,
   validateLineQuantity,
 } from "./guards/store-hardening"
-import { refusePaidOrderCancel } from "./guards/paid-order-cancel"
 import {
+  isAdminOrderCancelPath,
+  refusePaidOrderCancel,
+} from "./guards/paid-order-cancel"
+import {
+  authFailureLimit,
+  authIpRateLimit,
+  capCartLines,
+  capStorePagination,
+  storeCartCreateRateLimit,
+  storeCartWriteRateLimit,
+  storePromotionRateLimit,
+  validateCartCreateItems,
+} from "./guards/public-abuse"
+import { refuseCartEditWhilePaying } from "./guards/cart-payment-pending"
+import {
+  PAYMENT_WEBHOOK_MATCHER,
+  STRIPE_WEBHOOK_BODY_LIMIT,
   STRIPE_WEBHOOK_PATH,
-  stripeWebhookGuard,
+  stripeWebhookRouteGuard,
 } from "./guards/stripe-webhook"
 import {
   BODY_LIMIT,
@@ -34,14 +57,21 @@ import {
   VALIDATION_PATH,
   validationAdminRateLimit,
 } from "./admin/ac/validation/shared"
+import { ALERTS_PATH } from "./admin/ac/alerts/route"
 import { MONITORING_PATH } from "./admin/ac/monitoring/route"
+import { OVERVIEW_PATH, overviewRateLimit } from "./admin/ac/overview/route"
 import {
   LAUNCH_PATH,
   launchAdminRateLimit,
   STORES_PATH,
   storesAdminRateLimit,
 } from "./admin/ac/launch/shared"
-import { clientIp, envInt, rateLimit } from "../lib/rate-limit"
+import { requestIdMiddleware } from "../lib/request-context"
+import { refuseStoreCartPromotion } from "./guards/promotion-price-floor"
+import { clientIpKey, envInt, rateLimit } from "../lib/rate-limit"
+import { orderMoneyLock } from "./guards/order-money-lock"
+import { guestCustomerLock } from "./guards/guest-customer-lock"
+import { READY_PATH, readyRateLimit } from "./ready/shared"
 import {
   MEASUREMENT_PATH,
   measurementAdminRateLimit,
@@ -51,6 +81,8 @@ import {
   rejectAdminPriceListWrites,
   rejectSalesChannelChange,
   requireKeyChannelOnCartCreate,
+  requireLineProductAvailableOnRaise,
+  requireVariantInCartChannel,
   STORE_PRICED_ROUTES,
 } from "../lib/store-pricing"
 import {
@@ -99,6 +131,12 @@ import {
   CONTACT_BODY_LIMIT,
   SUPPORT_CONTACT_PATH,
 } from "./store/ac/support/shared"
+import { SELF_SERVICE_PATHS } from "./store/ac/self-service/shared"
+import {
+  STORE_READ_CACHE_PATHS,
+  storeReadCacheMiddleware,
+} from "./guards/store-read-cache"
+import { SELF_SERVICE_BODY_LIMIT } from "../lib/self-service"
 import {
   COMMERCE_CEO_PATH,
   commerceCeoAdminRateLimit,
@@ -116,15 +154,42 @@ const monitoringAdminRateLimit = rateLimit({
   name: "monitoring_admin_ip",
   limit: () => envInt("MONITORING_ADMIN_RATE_LIMIT", 60),
   failMode: "closed",
-  key: (req) => clientIp(req),
+  key: (req) => clientIpKey(req),
 })
 
 /**
  * Custom middlewares (first-shopping-journey.md section 9). The functions live
  * in ./guards; this file is the single place that wires them to routes.
  */
+/** F-01 runs only for POST /admin/orders/:id/cancel, under the order lock. */
+const paidCancelInsideLock = (
+  req: MedusaRequest,
+  res: MedusaResponse,
+  next: MedusaNextFunction
+) =>
+  req.method === "POST" && isAdminOrderCancelPath(req.originalUrl ?? req.path)
+    ? refusePaidOrderCancel(req, res, next)
+    : next()
+
 export default defineMiddlewares({
   routes: [
+    // Request id on every route (AG-015-10): header plus structured logs.
+    {
+      matcher: "/*",
+      middlewares: [requestIdMiddleware as never],
+    },
+    // Readiness probe (AG-015-21): public, so rate limited per IP, fail open.
+    {
+      method: ["GET"],
+      matcher: READY_PATH,
+      middlewares: [readyRateLimit],
+    },
+    // Actor before validation on every custom admin route (AG-015-27): a
+    // deleted user's token gets 403 before any scope, query or body check.
+    {
+      matcher: ADMIN_AC_PATH,
+      middlewares: [liveAdminActor as never],
+    },
     // Catalogue import (catalogue-import.md section 2): admin-only (Medusa
     // authenticates every /admin route), larger JSON body for the 5 MB file.
     {
@@ -213,6 +278,22 @@ export default defineMiddlewares({
     {
       method: ["GET", "POST"],
       matcher: `${ORDER_OPS_PATH}/*`,
+      middlewares: [orderOpsAdminRateLimit],
+    },
+    // Invoices and credit notes (AG-009-10): admin-only, order-ops limiter.
+    {
+      method: ["GET"],
+      matcher: "/admin/ac/invoices",
+      middlewares: [orderOpsAdminRateLimit],
+    },
+    {
+      method: ["POST"],
+      matcher: "/admin/ac/invoices/reconcile",
+      middlewares: [orderOpsAdminRateLimit],
+    },
+    {
+      method: ["GET"],
+      matcher: "/admin/ac/invoices/*",
       middlewares: [orderOpsAdminRateLimit],
     },
     // Pricing admin API (commerce-operations.md 7.3): admin-only, shared
@@ -305,6 +386,18 @@ export default defineMiddlewares({
       matcher: `${LAUNCH_PATH}/*`,
       middlewares: [launchAdminRateLimit],
     },
+    // Active alerts for the control-centre banner (AG-015-21): admin-only read.
+    {
+      method: ["GET"],
+      matcher: ALERTS_PATH,
+      middlewares: [monitoringAdminRateLimit],
+    },
+    // Owner overview (AG-015-41): read only, own limiter.
+    {
+      method: ["GET"],
+      matcher: OVERVIEW_PATH,
+      middlewares: [overviewRateLimit],
+    },
     // Store monitoring report (product-lifecycle.md section 7.2): admin-only,
     // read-only, one validation read per link and store, so limited.
     {
@@ -318,12 +411,26 @@ export default defineMiddlewares({
       matcher: `${MEASUREMENT_PATH}/*`,
       middlewares: [measurementAdminRateLimit],
     },
-    // Stripe webhook: signature pre-check and event de-duplication.
+    // Stripe webhook body parser (B115-05): raw bytes for the signature and
+    // an explicit 1 MB limit. A STATIC entry, so it wins Medusa's body-parser
+    // lookup over core's own "/hooks/payment/:provider" entry (IR-W2-113 M2).
+    // No middlewares here: the guard runs once, from the entry below.
     {
       method: ["POST"],
       matcher: STRIPE_WEBHOOK_PATH,
-      bodyParser: { preserveRawBody: true },
-      middlewares: [stripeWebhookGuard],
+      bodyParser: {
+        preserveRawBody: true,
+        sizeLimit: STRIPE_WEBHOOK_BODY_LIMIT,
+      },
+    },
+    // Stripe webhook guard on every URL Medusa resolves to our provider
+    // (B123-05): non-canonical spellings get 404, the canonical path gets the
+    // signature pre-check and event de-duplication. Core already preserves
+    // the raw body on this matcher.
+    {
+      method: ["POST"],
+      matcher: PAYMENT_WEBHOOK_MATCHER,
+      middlewares: [stripeWebhookRouteGuard],
     },
     // Product pages show the price of the key's store (product-lifecycle.md
     // 7.2). Medusa's own matchers, so these run after its setPricingContext.
@@ -383,6 +490,51 @@ export default defineMiddlewares({
       matcher,
       middlewares: [rejectMedusaProductImport],
     })),
+    // AG-015-12: one money or stock action per order at a time
+    // (guards/order-money-lock.ts). Authenticated here as well, so no
+    // anonymous call can hold an order's lock. Each path must match exactly
+    // one of these entries: two would take the same lock twice and wait.
+    // F-01 (paid cancel refusal) must run INSIDE the lock, so its paid check
+    // sees any webhook capture that finished first (IR-W2-51 F4): pass it to
+    // orderMoneyLock("order", [check]) on "/admin/orders/:id/*" (the check
+    // tests req.path for /cancel itself), never as a separate entry.
+    // Fulfilment-module routes are locked too (AG-015-12b, IR-W2-51 R1).
+    ...(
+      [
+        ["/admin/orders/:id", "order"],
+        ["/admin/orders/:id/*", "order"],
+        ["/admin/order-edits", "body_order"],
+        ["/admin/order-edits/:id", "order"],
+        ["/admin/order-edits/:id/*", "order"],
+        ["/admin/claims", "body_order"],
+        ["/admin/claims/:id", "claim"],
+        ["/admin/claims/:id/*", "claim"],
+        ["/admin/exchanges", "body_order"],
+        ["/admin/exchanges/:id", "exchange"],
+        ["/admin/exchanges/:id/*", "exchange"],
+        ["/admin/returns", "body_order"],
+        ["/admin/returns/:id", "return"],
+        ["/admin/returns/:id/*", "return"],
+        ["/admin/payments/:id/*", "payment"],
+        ["/admin/payment-collections", "body_order"],
+        ["/admin/payment-collections/:id", "payment_collection"],
+        ["/admin/payment-collections/:id/*", "payment_collection"],
+        ["/admin/fulfillments", "body_order"],
+        ["/admin/fulfillments/:id/*", "fulfillment"],
+      ] as const
+    ).map(([matcher, target]) => ({
+      method: ["POST" as const, "DELETE" as const],
+      matcher,
+      middlewares: [
+        authenticate("user", ["session", "bearer", "api-key"]),
+        // A paid order is never cancelled with its capture unrefunded: 409
+        // refund_required and a cancellation_conflict exception (AG-015-F01,
+        // commerce-operations.md 4.8 and 12), checked inside the lock.
+        matcher === "/admin/orders/:id/*"
+          ? orderMoneyLock(target, [paidCancelInsideLock])
+          : orderMoneyLock(target),
+      ],
+    })),
     // Running or completing workflows by hand would bypass every guard above.
     {
       method: ["POST"],
@@ -396,14 +548,6 @@ export default defineMiddlewares({
         middlewares: [rejectPricePreferenceWrites],
       })
     ),
-    // A paid order is never cancelled with its capture unrefunded: refused
-    // with 409 refund_required and a cancellation_conflict exception
-    // (AG-015-F01, commerce-operations.md 4.8 and 12).
-    {
-      method: ["POST"],
-      matcher: "/admin/orders/:id/cancel",
-      middlewares: [refusePaidOrderCancel],
-    },
     // Guests never read orders through the built-in route.
     {
       method: ["GET"],
@@ -413,6 +557,53 @@ export default defineMiddlewares({
         requireOwnOrder,
       ],
     },
+    // Public abuse limits (AG-015-38): bounded store pages, cart and
+    // promotion write limits per client IP, a line cap per cart, and login,
+    // register and reset limits per IP, and failed attempts per account. All fail
+    // closed. Registered before the cart guards, so a refused call costs no
+    // database read.
+    {
+      method: ["GET"],
+      matcher: "/store/*",
+      middlewares: [capStorePagination],
+    },
+    // Catalogue read cache (AG-015-46): anonymous product reads per store
+    // channel, key and locale, at most 30 s; after the pagination cap, so a
+    // refused page is never stored.
+    ...STORE_READ_CACHE_PATHS.map((matcher) => ({
+      method: ["GET" as const],
+      matcher,
+      middlewares: [storeReadCacheMiddleware],
+    })),
+    {
+      method: ["POST"],
+      matcher: "/store/carts",
+      middlewares: [storeCartCreateRateLimit, validateCartCreateItems],
+    },
+    ...["/store/carts/:id", "/store/carts/:id/*"].map((matcher) => ({
+      method: ["POST" as const, "DELETE" as const],
+      matcher,
+      middlewares: [storeCartWriteRateLimit],
+    })),
+    {
+      method: ["POST", "DELETE"],
+      matcher: "/store/carts/:id/promotions",
+      middlewares: [storePromotionRateLimit],
+    },
+    {
+      method: ["POST"],
+      matcher: "/store/carts/:id/line-items",
+      middlewares: [capCartLines],
+    },
+    ...[
+      "/auth/:actor_type/:auth_provider",
+      "/auth/:actor_type/:auth_provider/register",
+      "/auth/:actor_type/:auth_provider/reset-password",
+    ].map((matcher) => ({
+      method: ["POST" as const],
+      matcher,
+      middlewares: [authIpRateLimit, authFailureLimit],
+    })),
     // No metadata in any store cart or line-item body.
     {
       method: ["POST"],
@@ -436,6 +627,28 @@ export default defineMiddlewares({
       matcher: "/store/carts/:id",
       middlewares: [rejectSalesChannelChange],
     },
+    // Only a product published in the cart's store can be added.
+    {
+      method: ["POST"],
+      matcher: "/store/carts",
+      middlewares: [requireVariantInCartChannel],
+    },
+    {
+      method: ["POST"],
+      matcher: "/store/carts/:id/line-items",
+      middlewares: [requireVariantInCartChannel],
+    },
+    // A quantity raise needs the product still published in the cart's store.
+    {
+      method: ["POST"],
+      matcher: "/store/carts/:id/line-items/:line_id",
+      middlewares: [requireLineProductAvailableOnRaise],
+    },
+    {
+      method: ["POST"],
+      matcher: "/store/carts",
+      middlewares: [guestCustomerLock],
+    },
     {
       method: ["POST", "DELETE"],
       matcher: "/store/carts/:id/*",
@@ -451,6 +664,13 @@ export default defineMiddlewares({
       method: ["GET", "POST", "DELETE"],
       matcher: "/store/carts/:id/*",
       middlewares: [hideCompletedCart],
+    },
+    // Promotions are blocked on store carts (owner decision 2026-12-12)
+    // before Medusa applies them (AG-007-20b).
+    {
+      method: ["POST"],
+      matcher: "/store/carts/:id/promotions",
+      middlewares: [refuseStoreCartPromotion],
     },
     // Line quantity 1 to 10.
     {
@@ -468,6 +688,22 @@ export default defineMiddlewares({
       method: ["POST"],
       matcher: "/store/carts/:id/complete",
       middlewares: [blockStorePaymentCreation],
+    },
+    // No cart edit while its Checkout Session can still be paid or is paid:
+    // an open session is expired first, a paid or processing one answers 409
+    // payment_pending (B114-08, B126-05).
+    ...["/store/carts/:id", "/store/carts/:id/*"].map((matcher) => ({
+      method: ["POST" as const, "DELETE" as const],
+      matcher,
+      middlewares: [refuseCartEditWhilePaying],
+    })),
+    // Parallel first use of one guest e-mail would make Medusa answer 400
+    // "customer already exists" (AG-007-21). Registered after the payment
+    // guard, so its Stripe calls never run under this lock (IR-W2-114 L2).
+    {
+      method: ["POST"],
+      matcher: "/store/carts/:id",
+      middlewares: [guestCustomerLock],
     },
     // Only the checkout start route creates payment collections and sessions.
     {
@@ -499,5 +735,12 @@ export default defineMiddlewares({
       matcher: SUPPORT_CONTACT_PATH,
       bodyParser: { sizeLimit: CONTACT_BODY_LIMIT },
     },
+    // Customer self-service (AG-016-01, contract 15): small JSON bodies; the
+    // routes count per IP, per order and per address themselves.
+    ...SELF_SERVICE_PATHS.map((matcher) => ({
+      method: ["POST" as const],
+      matcher,
+      bodyParser: { sizeLimit: SELF_SERVICE_BODY_LIMIT },
+    })),
   ],
 })

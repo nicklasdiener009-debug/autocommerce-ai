@@ -32,6 +32,14 @@ export const T = {
   orderTotal: "order-total",
   checkoutCancelled: "checkout-cancelled",
   backToCart: "back-to-cart",
+  serviceSubmit: "service-submit",
+  serviceLoadLines: "service-load-lines",
+  serviceLines: "service-lines",
+  serviceOutcome: "service-outcome",
+  serviceErrors: "service-errors",
+  newsletterSubmit: "newsletter-signup-submit",
+  newsletterOutcome: "newsletter-signup-outcome",
+  footerService: "footer-service",
 } as const
 
 /** Checkout form field names (contract section 5). */

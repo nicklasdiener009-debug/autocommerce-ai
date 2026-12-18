@@ -1,7 +1,7 @@
 import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
 import { Modules } from "@medusajs/framework/utils"
 import { z } from "@medusajs/framework/zod"
-import { clientIp, envInt, rateLimit } from "../../../../lib/rate-limit"
+import { clientIpKey, envInt, rateLimit } from "../../../../lib/rate-limit"
 import {
   SHIPMENT_STATUSES,
   SUPPLIER_ORDER_STATUSES,
@@ -25,7 +25,7 @@ export const supplierOrdersAdminRateLimit = rateLimit({
   name: "supplier_orders_admin_ip",
   limit: () => envInt("SUPPLIER_ORDERS_ADMIN_RATE_LIMIT", 60),
   failMode: "closed",
-  key: (req) => clientIp(req),
+  key: (req) => clientIpKey(req),
 })
 
 export const ROUTE_ID = /^[A-Za-z0-9_-]{1,128}$/
@@ -46,6 +46,13 @@ export const listQuery = z.strictObject({
 })
 export const createBody = z.strictObject({ store_id: id, order_id: id })
 export const storeBody = z.strictObject({ store_id: id })
+export const cancelBody = z.strictObject({
+  store_id: id,
+  reason_code: z
+    .string()
+    .regex(/^[a-z0-9_.-]{1,64}$/)
+    .optional(),
+})
 export const submitBody = z.strictObject({
   store_id: id,
   approval_id: id.optional(),

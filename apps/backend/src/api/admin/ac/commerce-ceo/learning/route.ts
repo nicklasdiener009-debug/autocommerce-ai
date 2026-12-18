@@ -1,5 +1,5 @@
 import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
-import { ceo, learningQuery, parse, sendError, scoped } from "../shared"
+import { ceo, learningQuery, sendError, scoped } from "../shared"
 
 /** GET /admin/ac/commerce-ceo/learning?store_id[&proposal_status&limit&offset]. */
 export async function GET(req: MedusaRequest, res: MedusaResponse) {

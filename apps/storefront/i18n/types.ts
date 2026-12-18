@@ -10,6 +10,9 @@ export interface Dictionary {
     cartTitle: string
     checkoutTitle: string
     orderTitle: string
+    cancelTitle: string
+    returnTitle: string
+    privacyTitle: string
   }
   chooser: {
     title: string
@@ -20,6 +23,28 @@ export interface Dictionary {
   }
   banner: {
     text: string
+  }
+  /**
+   * EU legal wording. PLACEHOLDERS ONLY (market-and-checkout-rules.md): the
+   * real texts come from counsel before any live launch. `draftNote`
+   * must start with the placeholder marker; nothing here is legal advice.
+   */
+  legal: {
+    imprint: string
+    privacy: string
+    terms: string
+    withdrawal: string
+    orderWithObligation: string
+    withdrawalFormLink: string
+    shipping: string
+    cookies: string
+    draftNote: string
+    sellerIncompleteNote: string
+    checkoutIntro: string
+    checkoutPricesNote: string
+    checkoutWithdrawalNote: string
+    checkoutLinksIntro: string
+    pageBack: string
   }
   nav: {
     skipToContent: string
@@ -34,6 +59,87 @@ export interface Dictionary {
   footer: {
     demoNote: string
     pricesNote: string
+    serviceNav: string
+    cancelLink: string
+    returnLink: string
+    privacyLink: string
+  }
+  newsletterSignup: {
+    heading: string
+    label: string
+    hint: string
+    submit: string
+    submitting: string
+    received: string
+    invalid: string
+    rateLimited: string
+    unavailable: string
+  }
+  service: {
+    hubTitle: string
+    orderProofHint: string
+    cancelTitle: string
+    cancelIntro: string
+    returnTitle: string
+    returnIntro: string
+    loadItems: string
+    loadingItems: string
+    pickerHint: string
+    pickerLegend: string
+    item: string
+    pickedOf: string
+    privacyTitle: string
+    privacyIntro: string
+    orderNumber: string
+    orderNumberHint: string
+    email: string
+    emailHint: string
+    reason: string
+    message: string
+    messageHint: string
+    optional: string
+    requestKind: string
+    kindAccess: string
+    kindDeletion: string
+    submit: string
+    submitting: string
+    errorSummary: string
+    backToStatus: string
+    backToShop: string
+    reasons: {
+      changed_mind: string
+      ordered_by_mistake: string
+      delivery_too_slow: string
+      damaged: string
+      defective: string
+      wrong_item: string
+      not_as_described: string
+      late_delivery: string
+      other: string
+    }
+    fieldErrors: {
+      required: string
+      invalid_email: string
+      invalid_order_number: string
+      no_items: string
+    }
+    outcomes: {
+      cancelReceived: string
+      returnReceived: string
+      privacyReceived: string
+      notFound: string
+      notCancellable: string
+      alreadyRequested: string
+      rateLimited: string
+      invalid: string
+      unavailable: string
+    }
+  }
+  statusLinks: {
+    heading: string
+    cancel: string
+    returnOrder: string
+    invoice: string
   }
   states: {
     loading: string
@@ -63,6 +169,8 @@ export interface Dictionary {
     backToCatalogue: string
     imageAlt: string
     addError: string
+    addUnavailable: string
+    addPaymentPending: string
     quantityLimitReached: string
   }
   cart: {
@@ -75,12 +183,14 @@ export interface Dictionary {
     lineTotal: string
     quantityFor: string
     updateQuantity: string
+    updateQuantityFor: string
     remove: string
     removeItem: string
     summary: string
     subtotal: string
     shipping: string
     shippingAtCheckout: string
+    freeShippingHint: string
     tax: string
     total: string
     inclVatNote: string
@@ -88,6 +198,8 @@ export interface Dictionary {
     continueShopping: string
     resetNotice: string
     updateError: string
+    paymentPending: string
+    reload: string
     maxQuantityHint: string
   }
   checkout: {
@@ -129,7 +241,11 @@ export interface Dictionary {
       no_shipping_method: string
       payment_pending: string
       price_changed: string
+      below_store_price: string
       rate_limited: string
+      store_not_active: string
+      store_misconfigured: string
+      product_not_available: string
       generic: string
       backend_unavailable: string
     }
@@ -162,6 +278,33 @@ export interface Dictionary {
     backToCart: string
     backToShop: string
     items: string
+  }
+  orderStatus: {
+    shipmentsTitle: string
+    notShippedYet: string
+    parcel: string
+    carrier: string
+    trackingNumber: string
+    trackParcel: string
+    expectedDelivery: string
+    deliveredOn: string
+    shipmentStatus: Record<string, string>
+    requestsTitle: string
+    cancelCta: string
+    returnCta: string
+    cancellationRequested: string
+    backToOrder: string
+    cancelTitle: string
+    cancelIntro: string
+    returnTitle: string
+    returnIntro: string
+    emailLabel: string
+    emailHint: string
+    reasonLabel: string
+    submit: string
+    cancelReasons: Record<string, string>
+    returnReasons: Record<string, string>
+    results: Record<string, string>
   }
   newsletter: {
     title: string

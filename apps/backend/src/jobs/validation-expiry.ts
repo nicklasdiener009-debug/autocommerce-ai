@@ -4,6 +4,7 @@ import {
   containerSweepDeps,
 } from "../lib/validation/expiry/medusa"
 import { sweepExpiry } from "../lib/validation/expiry/sweep"
+import { recordJobFailure } from "../lib/alerts/medusa"
 
 /**
  * Links checked per sweep. Every 10 minutes this covers 1,200 links an hour;
@@ -38,6 +39,7 @@ export default async function validationExpiry(container: MedusaContainer) {
     deps.logger.warn("validation_expiry.sweep_failed", {
       error: e instanceof Error ? e.name : "unknown",
     })
+    await recordJobFailure(container, config.name)
   }
 }
 

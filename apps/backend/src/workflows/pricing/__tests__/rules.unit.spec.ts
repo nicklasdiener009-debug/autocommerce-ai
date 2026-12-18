@@ -391,6 +391,14 @@ describe("request schemas", () => {
       costProfileBody.safeParse({ ...profile, fee_schedule: null }).success
     ).toBe(true)
     for (const bad of [
+      // IR-W2-16 F4: cap on the allowed change, no negative components.
+      { rule_set: { ...profile.rule_set, max_change_bp: 5001 } },
+      {
+        components: {
+          ...profile.components,
+          packaging: { amount_minor: -1, class: "known" },
+        },
+      },
       { components: { packaging: { amount_minor: 0, class: "known" } } },
       {
         components: {

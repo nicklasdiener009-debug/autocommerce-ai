@@ -30,3 +30,10 @@ d746a102c586d8655449183cfdbb023d41a46573:apps/backend/src/lib/supplier/connector
 31e5760d98dae92b151f391a982f2105de6979d8:scripts/tests/test_preflight.py:stripe-access-token:78
 5c7a29646c2d528fc141ab62282accbb9bab1a51:apps/backend/src/__tests__/fault-injection/stripe-faults.unit.spec.ts:stripe-access-token:42
 5c7a29646c2d528fc141ab62282accbb9bab1a51:apps/backend/src/__tests__/fault-injection/stripe-faults.unit.spec.ts:stripe-access-token:207
+# B155-01: history is not rewritten. Commit 7755b369 (B148-03) has a fake
+# idempotency_key literal in an HTTP integration test, and merge f42093a0
+# (B143-01 dry run) carries the evidence-pack unit spec with a fake
+# client_secret literal ("pi_123_secret_456"). Both are synthetic test strings,
+# never real keys; the current files build them by concatenation (B155-01).
+7755b369d17a96361c6c2e05e9dc96d455822499:apps/backend/integration-tests/http/tracking-ingestion.spec.ts:generic-api-key:304
+f42093a09ecfb307ac521e0395ddb170b9221994:apps/backend/src/lib/disputes/__tests__/evidence-pack.unit.spec.ts:generic-api-key:202

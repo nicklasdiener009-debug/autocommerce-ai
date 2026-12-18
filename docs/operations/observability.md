@@ -58,10 +58,10 @@ What an operator can see today about a running AutoCommerce backend, what is mis
 ## 2. Gaps
 | # | Gap | Impact | Proposed fix | Owner of the fix |
 |---|---|---|---|---|
-| G1 | `/health` is liveness only; no readiness check of Postgres and Redis | a backend that lost its database still reports healthy | add `GET /admin/ac/ops/ready` or a store-safe `/ready` that runs `select 1` and a Redis `PING` with short timeouts | backend package, PROMPT-015 later wave |
+| G1 | Closed on wave 2c: public `GET /ready` (AG-015-10) checks Postgres `select 1`, Redis `PING` and the event queue backlog with short timeouts; per-IP limit `READY_RATE_LIMIT` (default 60, fails open), single flight and a 2 s result cache (AG-015-21) | | | |
 | G2 | No external alert of any kind; a failure is seen only when someone looks | silent outages, silent backup failures | section 3 | owner decision for the channel |
 | G3 | App log lines do not carry `request_id`, and Medusa accepts any client `x-request-id` | cannot join an app event to its HTTP request except by time; a client can inject a misleading id | pass `req.requestId` into `formatLog` fields from routes; cap and pattern-check incoming ids or always generate | backend |
-| G4 | Production HTTP access log contains `client_ip` and `user_agent` | personal data in logs, against "no personal data in logs" ([security baseline](../security/security-baseline.md)) unless justified | decide retention (5 × 10 MB rotation keeps days) or drop/anonymise the fields via a custom logger; record the decision | owner decision, then backend |
+| G4 | Production HTTP access log contains `client_ip` and `user_agent` | personal data in logs, against "no personal data in logs" ([security baseline](../security/security-baseline.md)) unless justified | **decided 2026-12-12: keep at most 14 days** (see [data-retention.md](data-retention.md)); enforce by log rotation/age on the VM; anonymising the fields is optional later | ops |
 | G5 | No metrics (request rate, error rate, latency percentiles, queue depth) | SLOs cannot be measured | derive from the JSON access log with a small stdlib script on the VM first; no metrics stack until volume needs it | CEO |
 | G6 | Event-bus jobs are removed on failure (`removeOnFail: true`, [medusa-config.ts](../../apps/backend/medusa-config.ts)) | a failed subscriber leaves only a log line | count `error` log lines per subscriber in the probe (section 3); keep the setting (it protects Redis memory) | CEO |
 | G7 | No queue or workflow monitoring (BullMQ depth, stuck `workflow_execution` rows) | stuck work unnoticed | probe: `select state, count(*) from workflow_execution where updated_at < now() - interval '30 min' group by state` | CEO |
@@ -92,6 +92,31 @@ The staging design keeps the VM private (SSH tunnel only, [staging runbook](stag
 
 **Proposed service objectives** (single VM, first stores, GUESS until real traffic): backend availability 99 % per month measured by the probe; checkout start p95 under 1.5 s (the [performance baseline](performance-baseline.md) measures CI numbers well below that); webhook-to-order under 60 s for card payments; nightly backup success 100 % with a restore drill every month.
 
+## 4. Alerting module (AG-015-21)
+Code: [apps/backend/src/lib/alerts](../../apps/backend/src/lib/alerts/index.ts) (pure rules, engine, sinks), `medusa.ts` (signal collection and cache-backed state), job `ac-alerts` (every 5 min), route `GET /admin/ac/alerts` and the "Active alerts" section on the control-centre overview. Evidence: 12 unit tests and the HTTP integration test `integration-tests/http/alerts.spec.ts` (a governance pause reaches the banner route and the mock owner outbox once, and clears when lifted); nothing is sent to a real address.
+
+| Rule | Fires when | Severity |
+|---|---|---|
+| `backend_down` | `/ready` failed 2 or more times in a row | SEV1 |
+| `job_failures` (per job) | 3 or more failures in the window | SEV2 |
+| `payment_refund_exceptions` (payment, refund) | any open high/critical exception of that group | SEV1 |
+| `reconciliation_mismatch` | any open discrepancy | SEV2 |
+| `support_backlog` | 20 or more open tickets, or the oldest open 24 h or more | SEV3 |
+| `governance_pause` (per scope) | a pause is active | SEV2 |
+
+**Dedupe and rate limit.** One alert per rule and key when it starts firing, a repeat at most every 6 h while it persists, one "recovered" when it clears. Alert state sits behind `AlertStateStore` (in-memory implementation provided; a persistent one is needed before the job runs in more than one process). A sink that throws never blocks the others; if all sinks fail, state is not advanced and the next pass retries.
+
+**Signals.** The job reads: a database `select 1` (consecutive failures counted; a fully dead process cannot report itself, so the external probe in section 3 stays the real "backend down" check), job failures (recorded by `recordJobFailure`, wired so far only into `ac-detect-unreconciled-payments`), open `payment_uncertain`, `refund_failed` and `reconciliation_discrepancy` exceptions per store, open support cases (new, open, escalated, waiting_internal) with the age of the oldest, and active governance pauses.
+
+**Sinks.** Banner (cache), owner e-mail (SEV1 and SEV2 only, template `ops-alert`, through Medusa's notification module, so test mode uses the mock outbox) when `OWNER_ALERT_EMAIL` is set, and `WebhookSink`, disabled unless `ALERT_WEBHOOK_ENABLED=true` and an `https://` `ALERT_WEBHOOK_URL`. Alerts carry rule ids, counts and opaque ids only, no personal data.
+
+**Weekly owner digest (AG-015-32).** Job `ac-owner-digest` (Mondays 06:00 UTC), off unless `OWNER_DIGEST_SCHEDULE=on`. It mails the owner (`OWNER_DIGEST_EMAIL`, else `OWNER_ALERT_EMAIL`; none set: it logs `no_recipient` and sends nothing) the last complete Monday to Sunday week per store: revenue and contribution per market (measurement report builder, AG-008), refunds and chargebacks (finance ledger), open ops exceptions, support cases escalated versus auto-handled, pending approvals, plus active alerts and pause states. Template `owner-digest`; one mail per week (idempotency key is the week start). A source that fails is listed as unavailable, never shown as zero. Counts and totals only, no personal data. Amounts are minor units shown as EUR; ledger and support use UTC day bounds, the measurement uses Amsterdam days (a few hours of overlap at the edges). Dev and test use the mock outbox or Mailpit; no real sends.
+
+**State.** Alert state, the banner list, the readiness counter and job failures sit in Postgres (tables `ops_alert_kv` and `ops_job_failure`, ops-exception module; AG-015-23), so dedupe and the banner survive restarts and are shared between server and worker without Redis. Every scheduled job records a failure in its catch block through `recordJobFailure`; rows are pruned on write (one-hour window, at most 100 per job). The alert pass runs under a Postgres advisory lock, so concurrent passes in several processes alert once.
+
+**Open follow-ups.** The external outbound probe.
+
 ## Change log
 - 2026-12-11 PROMPT-015 AG-015-03a: created; inventory of health checks, logs and correlation ids with file references, gaps G1-G9, outbound alert proposal with free tooling and anti-flood rules, proposed SLOs.
 - 2026-12-11 AG-015-03a review fixes (IR-W2-04): `supplier-sync` and `validation` log scopes added, G8 narrowed to catalogue import and scripts (L1); evidence re-checked on `main` 4076b02 (L4).
+- 2026-12-12 AG-015-21: alerting module (rules, dedupe, sinks), job, banner route and control-centre section, section 4.

@@ -1,6 +1,8 @@
+import Link from "next/link"
 import type { Locale } from "@/i18n/config"
 import type { Dictionary } from "@/i18n/types"
 import type { OrderPageData } from "@/lib/order-page"
+import { OrderFulfilment } from "./OrderFulfilment"
 import { ForgetStaleCart } from "./ForgetStaleCart"
 import { PaymentStatus } from "./PaymentStatus"
 import { RetryButton } from "./RetryButton"
@@ -43,6 +45,42 @@ export function OrderStatusSection({
           showOrderLink && data.ref ? `/${locale}/order/${data.ref}` : undefined
         }
       />
+      {data.view === "paid" && !showOrderLink && data.ref && data.shipments ? (
+        <OrderFulfilment
+          locale={locale}
+          dict={dict}
+          orderRef={data.ref}
+          shipments={data.shipments}
+          actions={data.actions}
+        />
+      ) : data.view === "paid" && data.ref ? (
+        <nav
+          aria-label={dict.statusLinks.heading}
+          data-testid="order-service-links"
+        >
+          <p>{dict.statusLinks.heading}</p>
+          <ul>
+            <li>
+              <a
+                href={`/${locale}/order/${data.ref}/invoice`}
+                data-testid="invoice-link"
+              >
+                {dict.statusLinks.invoice}
+              </a>
+            </li>
+            <li>
+              <Link href={`/${locale}/service/cancel?order=${data.ref}`}>
+                {dict.statusLinks.cancel}
+              </Link>
+            </li>
+            <li>
+              <Link href={`/${locale}/service/return?order=${data.ref}`}>
+                {dict.statusLinks.returnOrder}
+              </Link>
+            </li>
+          </ul>
+        </nav>
+      ) : null}
     </>
   )
 }

@@ -10,6 +10,7 @@ import {
   storeScope,
   support,
 } from "../../../shared"
+import { refuseDeletedUser } from "../../../../live-actor"
 
 /**
  * POST /admin/ac/support/cases/:id/drafts: composes an `outbound_draft` from
@@ -17,6 +18,7 @@ import {
  * when the composed text has prohibited content (nothing stored).
  */
 export async function POST(req: MedusaRequest, res: MedusaResponse) {
+  if (!(await refuseDeletedUser(req, res))) return
   const store = await storeScope(req, res)
   if (!store) return
   const id = pathId(req.params.id)

@@ -8,6 +8,9 @@ const ResearchReport = model
     generated_at: model.dateTime(),
     candidate_ids: model.json(),
     body_json: model.json(),
+    // Who created the report (RS-L3).
+    actor_type: model.text().nullable(),
+    actor_id: model.text().nullable(),
   })
   .indexes([{ on: ["generated_at"] }])
 

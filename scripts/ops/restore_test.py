@@ -22,7 +22,7 @@ Commands:
         optional seed, fingerprint, pg_dump -Fc, dropdb, createdb,
         pg_restore --exit-on-error, fingerprint again, compare, probe the
         append-only triggers (DELETE and TRUNCATE must fail with the
-        trigger's "is not allowed" error). Exit 0 only if every step passed.
+        trigger's own error), check the pause state. Exit 0 only if every step passed.
 
 Python 3.11+ standard library only; needs psql, pg_dump, pg_restore,
 createdb and dropdb on PATH.
@@ -46,8 +46,10 @@ from typing import Callable, Mapping, Sequence
 SANDBOX_DB = re.compile(r"^ac_restore_[a-z0-9_]{1,40}$")
 LOCAL_HOSTS = {"", "localhost", "127.0.0.1", "::1"}
 LOOPBACK_ADDRS = {"127.0.0.1", "::1"}
-APPEND_ONLY_SUFFIXES = ("_insert_only", "_append_only")
-APPEND_ONLY_ERROR = "is not allowed"
+APPEND_ONLY_SUFFIXES = ("_insert_only", "_append_only", "_no_change")
+# Trigger functions word their error differently ("... is not allowed" in most
+# modules, "... is append-only" in privacy_request_event); both count as blocked.
+APPEND_ONLY_ERRORS = ("is not allowed", "is append-only")
 FIELD_SEP = "\x1f"
 
 # Fixed session settings so row text (timestamps, floats) is rendered the
@@ -293,7 +295,7 @@ def _probe(run: Runner, db: str, sql: str) -> str:
     if res.returncode == 0:
         return "NOT_BLOCKED"
     # Only the trigger's own error counts; a connection or syntax error proves nothing.
-    return "blocked" if APPEND_ONLY_ERROR in res.stderr else "ERROR"
+    return "blocked" if any(e in res.stderr for e in APPEND_ONLY_ERRORS) else "ERROR"
 
 
 def probe_append_only(run: Runner, db: str, fp: dict) -> list[dict]:
@@ -312,6 +314,24 @@ def probe_append_only(run: Runner, db: str, fp: dict) -> list[dict]:
         sql = f"begin; truncate {quote_ident(t)}; rollback;"
         results.append({"table": t, "op": "truncate", "result": _probe(run, db, sql)})
     return results
+
+
+# Active pause = latest pause_switch_event per scope_key has active = true.
+ACTIVE_PAUSES_SQL = (
+    "select scope_key from (select distinct on (scope_key) scope_key, active from pause_switch_event "
+    "order by scope_key, set_at desc, id desc) p where active order by 1"
+)
+PAUSE_REACTIVATE_SQL = (
+    "begin; insert into pause_switch_event (id, scope_key, scope, target, active, reason, set_by_type, set_by, "
+    "set_at, created_at, updated_at) values ('pse_drill_reactivate', '[\"global\",null]', 'global', null, true, "
+    "'restore drill re-activation', 'system', 'restore-drill', now() + interval '1 day', now(), now()); "
+    "select scope from (select distinct on (scope_key) scope, active from pause_switch_event "
+    "order by scope_key, set_at desc, id desc) p where active and scope = 'global'; rollback;"
+)
+
+
+def active_pauses(run: Runner, db: str) -> list[str]:
+    return [r[0] for r in psql(run, db, ACTIVE_PAUSES_SQL)]
 
 
 # ---------------------------------------------------------------- drill
@@ -337,6 +357,7 @@ class DrillReport:
     dump_entries: int = 0
     diffs: list[str] = field(default_factory=list)
     probes: list[dict] = field(default_factory=list)
+    pause_before: list[str] = field(default_factory=list)
     ok: bool = False
 
     def to_json(self) -> dict:
@@ -354,6 +375,7 @@ class DrillReport:
             },
             "diffs": self.diffs,
             "append_only_probes": self.probes,
+            "active_pauses_before": self.pause_before,
         }
 
 
@@ -404,6 +426,7 @@ def drill(
             return f"tables={s['tables']} rows={s['rows']}"
 
         _step(report, "fingerprint_before", before)
+        report.pause_before = active_pauses(run, db)
 
         def do_dump() -> str:
             _must(run, ["pg_dump", "-Fc", "--no-owner", "-d", db, "-f", str(dump)], "pg_dump")
@@ -465,6 +488,21 @@ def drill(
             return ", ".join(f"{p['table']}:{p['op']}={p['result']}" for p in report.probes) or "none"
 
         _step(report, "append_only_probe", probes)
+
+        def pause() -> str:
+            assert report.before is not None
+            before_p = report.pause_before
+            after_p = active_pauses(run, db)
+            if before_p != after_p:
+                raise DrillError(f"active pauses differ after restore: {before_p} -> {after_p}")
+            # A pause set again after the restore (backup-restore.md step 6) must
+            # take effect: a new active global event wins over the restored state.
+            res = run(["psql", "-X", "-At", "-v", "ON_ERROR_STOP=1", "-d", db, "-c", PAUSE_REACTIVATE_SQL])
+            if res.returncode != 0 or res.stdout.strip().splitlines()[-2:-1] != ["global"]:
+                raise DrillError(f"pause re-activation not effective after restore: {res.stderr.strip()[:300]}")
+            return f"restored active pauses={after_p or 'none'}; re-activated global pause effective (rolled back)"
+
+        _step(report, "pause_state", pause)
         report.ok = True
     except DrillError:
         report.ok = False

@@ -19,6 +19,8 @@ import {
   singleConnectorRegistry,
 } from "../../src/lib/supplier-orders/registry"
 import { SimulationSupplierOrderConnector } from "../../src/lib/supplier-orders/simulation"
+import { FINANCE_LEDGER_MODULE } from "../../src/modules/finance-ledger"
+import { ORDER_OPS_MODULE } from "../../src/modules/order-ops"
 import { POST_PURCHASE_MODULE } from "../../src/modules/post-purchase"
 import { ORDER_PAYMENT_FACTS_KEY } from "../../src/workflows/post-purchase/sources"
 import {
@@ -306,6 +308,41 @@ medusaIntegrationTestRunner({
         expect(governance.calls.length).toBe(calls)
         const trace = await get(
           `/orders/order_gate_1/trace?store_id=${STORE_A}`
+        )
+        const t = trace.data.trace.supplier_orders[0]
+        expect(t.submissions).toEqual([])
+        expect(t.status).toBe("draft")
+      })
+    })
+
+    describe("cancellation during submission (B106-03)", () => {
+      it("a customer cancel request parks submit: 409, no claim, no governance call, nothing sent", async () => {
+        const so = await created("order_gate_cancel")
+        const ops = container.resolve(ORDER_OPS_MODULE) as any
+        const actor = { type: "system", id: "customer_self_service" }
+        await ops.ensure({
+          order_id: "order_gate_cancel",
+          store_id: STORE_A,
+          actor,
+        })
+        await ops.transition({
+          order_id: "order_gate_cancel",
+          store_id: STORE_A,
+          expected_from: "received",
+          path: ["cancellation_requested"],
+          actor,
+          reason_code: "customer_cancel:order_token:changed_mind",
+        })
+        const calls = governance.calls.length
+        const send = jest.spyOn(connector, "createOrder")
+        const r = await post(`/${so.id}/submit`, { store_id: STORE_A })
+        expect(r.status).toBe(409)
+        expect(r.data).toMatchObject({ code: "supplier_submission_blocked" })
+        expect(JSON.stringify(r.data)).toContain("cancellation_requested")
+        expect(governance.calls.length).toBe(calls)
+        expect(send).not.toHaveBeenCalled()
+        const trace = await get(
+          `/orders/order_gate_cancel/trace?store_id=${STORE_A}`
         )
         const t = trace.data.trace.supplier_orders[0]
         expect(t.submissions).toEqual([])
@@ -671,6 +708,304 @@ medusaIntegrationTestRunner({
           409,
           "quantity_exceeded",
         ])
+      })
+    })
+
+    describe("cancel (B111-01)", () => {
+      const ledger = async (so_id: string) =>
+        (
+          await (container.resolve(FINANCE_LEDGER_MODULE) as any).listEntries({
+            store_id: STORE_A,
+            supplier_order_id: so_id,
+          })
+        ).entries
+          .map((e: any) => [e.kind, e.amount_minor, e.status])
+          .sort()
+      const accepted = async (order_id: string) => {
+        const so = await created(order_id)
+        const r = await post(`/${so.id}/submit`, { store_id: STORE_A })
+        expect(r.data.supplier_order.status).toBe("accepted")
+        return r.data.supplier_order
+      }
+
+      it("an accepted purchase is cancelled at the supplier: cancelled, event, cost + equal refund; a repeat changes nothing", async () => {
+        const so = await accepted("order_cx1")
+        const cost = so.confirmed_cost_minor
+        expect(cost).toBeGreaterThan(0)
+        const r = await post(`/${so.id}/cancel`, {
+          store_id: STORE_A,
+          reason_code: "customer_cancel",
+        })
+        expect([r.status, r.data]).toEqual([
+          200,
+          expect.objectContaining({
+            result: "cancelled",
+            supplier_called: true,
+            ledger: "recorded",
+            supplier_order: expect.objectContaining({ status: "cancelled" }),
+          }),
+        ])
+        expect(emitted).toContain("ac.supplier_order.cancelled")
+        // No amount from the supplier: the refund is expected, not confirmed (IR-W2-99 M2).
+        expect(await ledger(so.id)).toEqual([
+          ["supplier_cost", -cost, "confirmed"],
+          ["supplier_refund", cost, "pending"],
+        ])
+        // The supplier no longer reports fulfilments for it.
+        expect(
+          (await post(`/${so.id}/sync`, { store_id: STORE_A })).data
+            .shipments_recorded
+        ).toEqual([])
+        const again = await post(`/${so.id}/cancel`, { store_id: STORE_A })
+        expect(again.data).toMatchObject({
+          result: "cancelled",
+          supplier_called: false,
+        })
+        expect(await ledger(so.id)).toHaveLength(2)
+        const trace = await get(`/orders/order_cx1/trace?store_id=${STORE_A}`)
+        expect(
+          trace.data.trace.supplier_orders[0].transitions.map(
+            (t: any) => t.reason_code
+          )
+        ).toEqual(
+          expect.arrayContaining(["customer_cancel", "supplier_cancelled"])
+        )
+      })
+
+      it("a refused cancel goes back to accepted, opens cancellation_conflict and keeps the cost", async () => {
+        connector.setDefaultScenario("cancel_refused")
+        const so = await accepted("order_cx2")
+        const r = await post(`/${so.id}/cancel`, { store_id: STORE_A })
+        expect(r.data).toMatchObject({
+          result: "refused",
+          supplier_order: { status: "accepted" },
+        })
+        expect(exceptions.opened).toEqual([
+          expect.objectContaining({
+            kind: "cancellation_conflict",
+            reason_code: "supplier_cancel_refused",
+            severity: "high",
+          }),
+        ])
+        expect(await ledger(so.id)).toEqual([
+          ["supplier_cost", -so.confirmed_cost_minor, "confirmed"],
+        ])
+        expect(emitted).not.toContain("ac.supplier_order.cancelled")
+      })
+
+      it("no answer parks the order in cancellation_requested; a retry resolves it", async () => {
+        const so = await accepted("order_cx3")
+        const real = connector.cancelOrder.bind(connector)
+        connector.cancelOrder = async () => {
+          throw new Error("network down")
+        }
+        const r = await post(`/${so.id}/cancel`, { store_id: STORE_A })
+        expect(r.data).toMatchObject({
+          result: "parked",
+          code: "cancel_failed",
+          ledger: "none",
+          supplier_order: { status: "cancellation_requested" },
+        })
+        expect(exceptions.opened).toEqual([
+          expect.objectContaining({
+            kind: "cancellation_conflict",
+            reason_code: "supplier_cancel_unknown",
+          }),
+        ])
+        // A parked order cannot be submitted or shipped into another state.
+        expect(
+          (await post(`/${so.id}/submit`, { store_id: STORE_A })).status
+        ).toBe(409)
+        connector.cancelOrder = real
+        const retry = await post(`/${so.id}/cancel`, { store_id: STORE_A })
+        expect(retry.data).toMatchObject({
+          result: "cancelled",
+          supplier_order: { status: "cancelled" },
+        })
+        expect(await ledger(so.id)).toHaveLength(2)
+      })
+
+      it("a parcel recorded while the cancel is parked wins over a later supplier cancel: back to processing, escalated, cost kept", async () => {
+        const so = await accepted("order_cx8")
+        const real = connector.cancelOrder.bind(connector)
+        connector.cancelOrder = async () => ({ outcome: "unknown" as const })
+        expect(
+          (await post(`/${so.id}/cancel`, { store_id: STORE_A })).data.result
+        ).toBe("parked")
+        const items = (await get(`/${so.id}?store_id=${STORE_A}`)).data
+          .supplier_order.items
+        const p = await post(`/${so.id}/shipments`, {
+          store_id: STORE_A,
+          idempotency_key: "parcel-cx8",
+          items: [{ supplier_order_item_id: items[0].id, quantity: 1 }],
+        })
+        expect(p.status).toBe(201)
+        expect(p.data.supplier_order?.status ?? "cancellation_requested").toBe(
+          "cancellation_requested"
+        )
+        connector.cancelOrder = real
+        const r = await post(`/${so.id}/cancel`, { store_id: STORE_A })
+        expect(r.data).toMatchObject({
+          result: "conflict",
+          supplier_order: { status: "partially_shipped" },
+        })
+        expect(exceptions.opened).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({
+              kind: "cancellation_conflict",
+              reason_code: "supplier_cancelled_after_shipment",
+            }),
+          ])
+        )
+        expect(await ledger(so.id)).toEqual([
+          ["supplier_cost", -so.confirmed_cost_minor, "confirmed"],
+        ])
+      })
+
+      it("a supplier-stated refund amount is booked confirmed (IR-W2-99 M2)", async () => {
+        const so = await accepted("order_cx9")
+        const real = connector.cancelOrder.bind(connector)
+        connector.cancelOrder = async (ref) => ({
+          ...(await real(ref)),
+          refunded_minor: so.confirmed_cost_minor - 100,
+        })
+        const r = await post(`/${so.id}/cancel`, { store_id: STORE_A })
+        expect(r.data.result).toBe("cancelled")
+        expect(await ledger(so.id)).toEqual([
+          ["supplier_cost", -so.confirmed_cost_minor, "confirmed"],
+          ["supplier_refund", so.confirmed_cost_minor - 100, "confirmed"],
+        ])
+        // A repeat (no amount known) keeps the confirmed booking.
+        connector.cancelOrder = real
+        const again = await post(`/${so.id}/cancel`, { store_id: STORE_A })
+        expect(again.data).toMatchObject({
+          result: "cancelled",
+          ledger: "recorded",
+        })
+        expect(await ledger(so.id)).toHaveLength(2)
+      })
+
+      it("a parcel on a supplier-cancelled order is stored and escalated (IR-W2-99 M1)", async () => {
+        const so = await accepted("order_cx10")
+        await post(`/${so.id}/cancel`, { store_id: STORE_A })
+        const items = (await get(`/${so.id}?store_id=${STORE_A}`)).data
+          .supplier_order.items
+        const p = await post(`/${so.id}/shipments`, {
+          store_id: STORE_A,
+          idempotency_key: "parcel-cx10",
+          items: [{ supplier_order_item_id: items[0].id, quantity: 1 }],
+        })
+        expect(p.status).toBe(201)
+        expect(exceptions.opened).toEqual([
+          expect.objectContaining({
+            kind: "cancellation_conflict",
+            reason_code: "supplier_cancelled_after_shipment",
+            severity: "high",
+          }),
+        ])
+        // A locally cancelled (never bought) order is not escalated.
+        exceptions.opened.length = 0
+        const local = await created("order_cx11")
+        await post(`/${local.id}/cancel`, { store_id: STORE_A })
+        const localItems = (await get(`/${local.id}?store_id=${STORE_A}`)).data
+          .supplier_order.items
+        await post(`/${local.id}/shipments`, {
+          store_id: STORE_A,
+          idempotency_key: "parcel-cx11",
+          items: [{ supplier_order_item_id: localItems[0].id, quantity: 1 }],
+        })
+        expect(exceptions.opened).toEqual([])
+      })
+
+      it("a cancelled answer after the request was resolved as refused escalates instead of a bare 409 (IR-W2-99 L2)", async () => {
+        connector.setDefaultScenario("cancel_refused")
+        const so = await accepted("order_cx12")
+        await post(`/${so.id}/cancel`, { store_id: STORE_A })
+        exceptions.opened.length = 0
+        const service = container.resolve("supplier_order") as any
+        const r = await service.recordCancelOutcome({
+          supplier_order_id: so.id,
+          store_id: STORE_A,
+          actor: { type: "system", id: "late_caller" },
+          outcome: "cancelled",
+        })
+        expect(r).toMatchObject({
+          result: "conflict",
+          order: { status: "accepted" },
+          exceptions: [
+            expect.objectContaining({
+              kind: "cancellation_conflict",
+              reason_code: "supplier_cancel_answers_disagree",
+            }),
+          ],
+        })
+      })
+
+      it("parallel cancels over HTTP cancel once and book the ledger once", async () => {
+        const so = await accepted("order_cx4")
+        const rs = await Promise.all(
+          [1, 2, 3].map(() => post(`/${so.id}/cancel`, { store_id: STORE_A }))
+        )
+        for (const r of rs) {
+          expect(r.status).toBe(200)
+          expect(r.data.supplier_order.status).toBe("cancelled")
+        }
+        expect(await ledger(so.id)).toHaveLength(2)
+        const trace = await get(`/orders/order_cx4/trace?store_id=${STORE_A}`)
+        expect(
+          trace.data.trace.supplier_orders[0].transitions.filter(
+            (t: any) => t.to === "cancelled"
+          )
+        ).toHaveLength(1)
+      })
+
+      it("a draft is cancelled locally: no supplier call, no ledger, no later submit", async () => {
+        const so = await created("order_cx5")
+        const r = await post(`/${so.id}/cancel`, { store_id: STORE_A })
+        expect(r.data).toMatchObject({
+          result: "cancelled",
+          supplier_called: false,
+          ledger: "none",
+          supplier_order: { status: "cancelled" },
+        })
+        expect(connector.orderCount()).toBe(0)
+        expect(
+          (await post(`/${so.id}/submit`, { store_id: STORE_A })).status
+        ).toBe(409)
+        expect(await ledger(so.id)).toEqual([])
+      })
+
+      it("refuses shipped and uncertain orders; isolation, auth and validation", async () => {
+        const shipped = await accepted("order_cx6")
+        await post(`/${shipped.id}/sync`, { store_id: STORE_A })
+        const s = await post(`/${shipped.id}/cancel`, { store_id: STORE_A })
+        expect([s.status, s.data.code]).toEqual([
+          409,
+          "supplier_order_not_cancellable",
+        ])
+        connector.setDefaultScenario("timeout_after_accept")
+        const unc = await created("order_cx7")
+        await post(`/${unc.id}/submit`, { store_id: STORE_A })
+        const u = await post(`/${unc.id}/cancel`, { store_id: STORE_A })
+        expect([u.status, u.data.code]).toEqual([
+          409,
+          "supplier_order_in_flight",
+        ])
+        expect(
+          (await post(`/${unc.id}/cancel`, { store_id: STORE_B })).status
+        ).toBe(404)
+        expect(
+          (await post(`/${unc.id}/cancel`, { store_id: STORE_A }, apiKey))
+            .status
+        ).toBe(403)
+        expect(
+          (
+            await post(`/${unc.id}/cancel`, {
+              store_id: STORE_A,
+              reason_code: "Not A Code",
+            })
+          ).status
+        ).toBe(400)
       })
     })
 

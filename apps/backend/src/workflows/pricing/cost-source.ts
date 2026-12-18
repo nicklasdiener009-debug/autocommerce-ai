@@ -5,6 +5,7 @@ import {
   type CostModel,
 } from "../../lib/pricing/cost-model"
 import { VAT_BP } from "../../lib/validation/commercial/constants"
+import { SUPPLIER_MODULE } from "../../modules/supplier"
 import { SUPPLIER_OFFER_MODULE } from "../../modules/supplier-offer"
 import { PricingError } from "../../modules/pricing/errors"
 import {
@@ -41,6 +42,7 @@ export interface CostSource {
 /** The offer fields this module reads (supplier-pipeline.md section 9). */
 export type OfferRow = {
   id: string
+  supplier_id?: string | null
   variant_id: string | null
   cost_currency: string | null
   cost_amount_minor: string | null
@@ -206,6 +208,43 @@ export function buildInputs(
 export class MedusaCostSource implements CostSource {
   constructor(private readonly container: Resolver) {}
 
+  /**
+   * Ids of the offers' suppliers that are registered and not active
+   * (disabled, paused, failing, configured). Only those suppliers are read,
+   * unpaged (`take: null`, IR-W2-34 F1). It fails closed: when the supplier
+   * module cannot be resolved the cost is not trusted (409). An offer whose
+   * supplier is not registered is kept (nothing says it is off).
+   */
+  private async inactiveSupplierIds(rows: OfferRow[]) {
+    const ids = [
+      ...new Set(
+        rows.map((r) => r.supplier_id).filter((x): x is string => !!x)
+      ),
+    ]
+    if (ids.length === 0) return new Set<string>()
+    let mod:
+      | {
+          listSupplierRecords(
+            f: Record<string, unknown>,
+            c: Record<string, unknown>
+          ): Promise<{ id: string; status: string }[]>
+        }
+      | undefined
+    try {
+      mod = this.container.resolve(SUPPLIER_MODULE) as typeof mod
+    } catch {
+      mod = undefined
+    }
+    if (!mod || typeof mod.listSupplierRecords !== "function")
+      throw fail(
+        "supplier_check_unavailable",
+        409,
+        "the supplier status cannot be checked"
+      )
+    const list = await mod.listSupplierRecords({ id: ids }, { take: null })
+    return new Set(list.filter((s) => s.status !== "active").map((s) => s.id))
+  }
+
   async derive(
     store: StoreRef,
     variant_id: string,
@@ -217,11 +256,24 @@ export class MedusaCostSource implements CostSource {
         config: Record<string, unknown>
       ): Promise<OfferRow[]>
     }
-    const rows = await offers.listSupplierOffers(
-      { variant_id },
-      { take: 50, order: { id: "ASC" } }
+    // IR-W2-16 F9: page through all offers of the variant (a named offer is
+    // found beyond the first page) and ignore offers of inactive suppliers.
+    const PAGE = 50
+    const rows: OfferRow[] = []
+    for (let skip = 0; ; skip += PAGE) {
+      const page = await offers.listSupplierOffers(
+        { variant_id },
+        { take: PAGE, skip, order: { id: "ASC" } }
+      )
+      rows.push(...page)
+      if (page.length < PAGE) break
+    }
+    const inactive = await this.inactiveSupplierIds(rows)
+    const offer = pickOffer(
+      rows.filter((o) => !inactive?.has(o.supplier_id ?? "")),
+      variant_id,
+      supplier_offer_id
     )
-    const offer = pickOffer(rows, variant_id, supplier_offer_id)
     const profile = await pricingService(this.container).latestCostProfile(
       store.id
     )

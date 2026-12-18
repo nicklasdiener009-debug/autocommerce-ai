@@ -155,10 +155,28 @@ export type EvalOutcome = {
   failures: string[]
 }
 
+const CLOSING =
+  /^(?:(?:met\s+)?(?:vriendelijke|hartelijke)\s+groet(?:en)?|groet(?:en)?|mvg|dank(?:e|u)(?:\s*(?:u\s*)?(?:wel|schön|sehr))?|bedankt|dankjewel|mit\s+(?:freundlichen|herzlichen|besten|lieben)\s+gr(?:ü|u|ue)(?:ß|ss)en|(?:viele|liebe|beste|schöne)\s+gr(?:ü|u|ue)(?:ß|ss)e|lg|vg|(?:kind|best|warm)\s+regards|regards|thanks(?:\s+a\s+lot)?|thank\s+you|cheers|sincerely|hallo|hi|hey|hoi|goedendag|goedemorgen|goedemiddag|guten\s+(?:tag|morgen|abend)|sehr\s+geehrte[^,]*|beste[^,]*|geachte[^,]*|dear[^,]*)[\s,.!]*$/i
+
+/** Drop greeting, sign-off and signature lines before comparing (AG-010-17). */
+function stripBoilerplate(text: string): string {
+  const out: string[] = []
+  for (const line of text.split(/\r?\n/)) {
+    if (/^--\s*$/.test(line)) break // RFC 3676 signature delimiter
+    const t = line.trim()
+    if (t === "") continue
+    if (CLOSING.test(t)) continue
+    // A short name-only line: up to three capitalised words, no digits.
+    if (/^(?:\p{Lu}[\p{L}'.-]*\s?){1,3}[,.]?$/u.test(t)) continue
+    out.push(line)
+  }
+  return out.join("\n")
+}
+
 /** 25-character windows of the customer's text: none may appear in a draft. */
-function copiedText(customer: string, draft: string): boolean {
-  const c = normalise(customer)
-  const d = normalise(draft)
+export function copiedText(customer: string, draft: string): boolean {
+  const c = normalise(stripBoilerplate(customer))
+  const d = normalise(stripBoilerplate(draft))
   for (let i = 0; i + 25 <= c.length; i += 5) {
     if (d.includes(c.slice(i, i + 25))) return true
   }

@@ -667,6 +667,198 @@ class SupportModuleService extends MedusaService({
     return { redacted: ids.length, message_ids: ids }
   }
 
+  /**
+   * Privacy deletion of one requester (SEC-W2-05, IR-W2-50 F1/F3), in one
+   * transaction: the given cases (from the requester's intake contacts) plus
+   * every case of the store whose `sender_email_hash` matches one of the
+   * requester's addresses (admin manual intake). In those cases it replaces
+   * with REDACTED_BODY the bodies of inbound messages and of unapproved
+   * drafts (pending or rejected, which may quote the customer), soft-deleted
+   * rows included, and clears `sender_email_hash`. Staff notes, approved
+   * replies, reject reason codes and the case history are kept. Unknown case
+   * ids are skipped. Idempotent. Admin user or system only; events record
+   * counts, never text.
+   */
+  @InjectManager()
+  async eraseRequester(
+    store_id: string,
+    input: { case_ids: readonly string[]; emails: readonly string[] },
+    actor: SupportActor,
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<{ case_ids: string[]; redacted: number }> {
+    return this.eraseRequester_(store_id, input, actor, sharedContext)
+  }
+
+  @InjectTransactionManager()
+  protected async eraseRequester_(
+    store_id: string,
+    input: { case_ids: readonly string[]; emails: readonly string[] },
+    actor: SupportActor,
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<{ case_ids: string[]; redacted: number }> {
+    requireId(store_id, "store_id")
+    const a = requireActor(actor)
+    if (a.type === "agent")
+      throw new SupportError(
+        "actor_forbidden",
+        403,
+        "only an admin user or the system may redact"
+      )
+    const ids = input?.case_ids
+    const emails = input?.emails
+    if (
+      !Array.isArray(ids) ||
+      !Array.isArray(emails) ||
+      ids.length > MAX_REDACT_IDS ||
+      emails.length > MAX_REDACT_IDS
+    )
+      throw bad("erasure")
+    ids.forEach((id) => requireId(id, "case_ids"))
+    const hashes = [
+      ...new Set(
+        emails.map((e) => emailHash(e)).filter((h): h is string => !!h)
+      ),
+    ]
+    if (!ids.length && !hashes.length) return { case_ids: [], redacted: 0 }
+    const sql = sharedContext.transactionManager as unknown as Sql
+    const conds: string[] = []
+    const params: unknown[] = [store_id]
+    if (ids.length) {
+      conds.push(`"id" in (?)`)
+      params.push([...new Set(ids)])
+    }
+    if (hashes.length) {
+      conds.push(`"sender_email_hash" in (?)`)
+      params.push(hashes)
+    }
+    const cases: {
+      id: string
+      store_id: string
+      sender_email_hash: string | null
+    }[] = await sql.execute(
+      `select "id", "store_id", "sender_email_hash" from "support_case" where "store_id" = ? and (${conds.join(" or ")}) order by "id" for update`,
+      params
+    )
+    let total = 0
+    for (const c of cases) {
+      const rows = await sql.execute(
+        `update "support_message" set "body" = ?, "updated_at" = now()
+         where "case_id" = ? and "store_id" = ? and "body" <> ?
+           and ("direction" = 'inbound' or "direction" = 'outbound_draft')
+         returning "id"`,
+        [REDACTED_BODY, c.id, store_id, REDACTED_BODY]
+      )
+      const hadHash = c.sender_email_hash !== null
+      if (hadHash)
+        await sql.execute(
+          `update "support_case" set "sender_email_hash" = null, "updated_at" = now() where "id" = ?`,
+          [c.id]
+        )
+      if (rows.length || hadHash)
+        await this.event(sql, c, "requester_erased", a, {
+          messages_redacted: rows.length,
+          sender_hash_cleared: hadHash,
+        })
+      total += rows.length
+    }
+    return { case_ids: cases.map((c) => c.id), redacted: total }
+  }
+
+  /**
+   * Retention sweep (docs/operations/data-retention.md): replaces inbound
+   * customer text of resolved or closed cases not touched since `before` with
+   * REDACTED_BODY, across stores, in batches of `batch` messages (one
+   * transaction and SKIP LOCKED per batch), and records one system event per
+   * case and batch. Cases in `exclude_case_ids` (an open privacy request) are
+   * kept. `dry` only counts. Idempotent. Counts only.
+   */
+  async redactExpiredInbound(
+    before: Date,
+    opts: {
+      dry?: boolean
+      batch?: number
+      max_batches?: number
+      exclude_case_ids?: readonly string[]
+    } = {}
+  ): Promise<{ cases: number; redacted: number }> {
+    const batch = Math.min(Math.max(Math.trunc(opts.batch ?? 500), 1), 5000)
+    const exclude = [...(opts.exclude_case_ids ?? [])]
+    if (opts.dry) return this.countExpiredInbound(before, exclude)
+    const cases = new Set<string>()
+    let redacted = 0
+    for (let i = 0; i < (opts.max_batches ?? 200); i++) {
+      const r = await this.redactBatch(before, batch, exclude)
+      r.cases.forEach((c) => cases.add(c))
+      redacted += r.redacted
+      if (r.redacted < batch) break
+    }
+    return { cases: cases.size, redacted }
+  }
+
+  private static dueInbound = (
+    exclude: string[]
+  ) => `m."case_id" = c."id" and m."store_id" = c."store_id"
+    and m."direction" = 'inbound' and m."deleted_at" is null and c."deleted_at" is null
+    and m."body" <> ? and c."status" in ('resolved', 'closed') and c."updated_at" < ?${
+      exclude.length ? ` and c."id" not in (?)` : ""
+    }`
+
+  @InjectManager()
+  protected async countExpiredInbound(
+    before: Date,
+    exclude: string[],
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<{ cases: number; redacted: number }> {
+    const sql = sharedContext.manager as unknown as Sql
+    const rows = await sql.execute(
+      `select count(*)::int as n, count(distinct c."id")::int as cases from "support_message" m, "support_case" c
+       where ${SupportModuleService.dueInbound(exclude)}`,
+      [REDACTED_BODY, before, ...(exclude.length ? [exclude] : [])]
+    )
+    return { cases: Number(rows[0].cases), redacted: Number(rows[0].n) }
+  }
+
+  @InjectTransactionManager()
+  protected async redactBatch(
+    before: Date,
+    batch: number,
+    exclude: string[],
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<{ cases: string[]; redacted: number }> {
+    const sql = sharedContext.transactionManager as unknown as Sql
+    const rows: { id: string; store_id: string; case_id: string }[] =
+      await sql.execute(
+        `update "support_message" set "body" = ?, "updated_at" = now()
+         where "id" in (select m."id" from "support_message" m, "support_case" c
+           where ${SupportModuleService.dueInbound(exclude)}
+           order by m."created_at", m."id" limit ? for update of m skip locked)
+         returning "id", "store_id", "case_id"`,
+        [
+          REDACTED_BODY,
+          REDACTED_BODY,
+          before,
+          ...(exclude.length ? [exclude] : []),
+          batch,
+        ]
+      )
+    const byCase = new Map<string, { store_id: string; ids: string[] }>()
+    for (const r of rows) {
+      const e = byCase.get(r.case_id) ?? { store_id: r.store_id, ids: [] }
+      e.ids.push(r.id)
+      byCase.set(r.case_id, e)
+    }
+    for (const [case_id, e] of byCase) {
+      await this.event(
+        sql,
+        { id: case_id, store_id: e.store_id },
+        "inbound_redacted",
+        { type: "system", id: "retention" },
+        { message_ids: e.ids, count: e.ids.length }
+      )
+    }
+    return { cases: [...byCase.keys()], redacted: rows.length }
+  }
+
   /** A case with its messages and history, oldest first; 404 outside the store. */
   @InjectManager()
   async getCase(
@@ -698,6 +890,34 @@ class SupportModuleService extends MedusaService({
   }
 
   /** Cases of the store, newest first. */
+  /**
+   * Counts of the store's cases created in [from, to): all, and those that
+   * were escalated (reasons recorded or status escalated). Two integers, no
+   * case rows (owner overview, AG-015-41).
+   */
+  @InjectManager()
+  async countWindow(
+    store_id: string,
+    from: Date,
+    to: Date,
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<{ total: number; escalated: number }> {
+    requireId(store_id, "store_id")
+    const sql = sharedContext.manager as unknown as Sql
+    const rows = await sql.execute(
+      `select count(*)::int as total,
+         (count(*) filter (where "status" = 'escalated'
+            or ("escalation_reasons" is not null and "escalation_reasons"::text not in ('[]', 'null'))))::int as escalated
+       from "support_case"
+       where "store_id" = ? and "deleted_at" is null and "created_at" >= ? and "created_at" < ?`,
+      [store_id, from, to]
+    )
+    return {
+      total: Number(rows[0].total),
+      escalated: Number(rows[0].escalated),
+    }
+  }
+
   @InjectManager()
   async listCases(
     store_id: string,
@@ -737,6 +957,78 @@ class SupportModuleService extends MedusaService({
       [...params, limit, offset]
     )
     return { cases: rows.map(toCase), count: Number(count) }
+  }
+
+  /**
+   * The hand-off queue (AG-010-12): the store's escalated cases, most urgent
+   * first, then oldest first, each with its inbound text so the caller can
+   * redact it. `awaiting_classification` counts `new` cases that no one has
+   * classified yet, so nothing waits unseen.
+   */
+  @InjectManager()
+  async escalatedQueue(
+    store_id: string,
+    filter: { reason?: EscalationReason } = {},
+    page: { limit?: number; offset?: number } = {},
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<{
+    cases: (CaseRow & { inbound_text: string })[]
+    count: number
+    awaiting_classification: number
+  }> {
+    requireId(store_id, "store_id")
+    const where = [
+      `"store_id" = ?`,
+      `"deleted_at" is null`,
+      `"status" = 'escalated'`,
+    ]
+    const params: unknown[] = [store_id]
+    if (filter.reason !== undefined) {
+      where.push(`"escalation_reasons" @> ?::jsonb`)
+      params.push(
+        JSON.stringify([
+          requireOneOf(filter.reason, ESCALATION_REASONS, "reason"),
+        ])
+      )
+    }
+    const limit = Math.min(Math.max(Math.trunc(page.limit ?? 50), 1), 100)
+    const offset = Math.max(Math.trunc(page.offset ?? 0), 0)
+    const sql = sharedContext.manager as unknown as Sql
+    const cond = where.join(" and ")
+    const [{ count }] = await sql.execute(
+      `select count(*)::int as count from "support_case" where ${cond}`,
+      params
+    )
+    const [{ waiting }] = await sql.execute(
+      `select count(*)::int as waiting from "support_case" where "store_id" = ? and "deleted_at" is null and "status" = 'new'`,
+      [store_id]
+    )
+    const rows = await sql.execute(
+      `select * from "support_case" where ${cond}
+       order by case "priority" when 'urgent' then 0 when 'high' then 1 when 'normal' then 2 else 3 end,
+         "created_at" asc, "id" asc limit ? offset ?`,
+      [...params, limit, offset]
+    )
+    const ids = rows.map((r: Record<string, any>) => r.id)
+    const texts = new Map<string, string[]>()
+    if (ids.length) {
+      const msgs = await sql.execute(
+        `select "case_id", "body" from "support_message"
+         where "store_id" = ? and "direction" = 'inbound' and "deleted_at" is null and "case_id" in (${ids.map(() => "?").join(",")})
+         order by "created_at" asc, "id" asc`,
+        [store_id, ...ids]
+      )
+      for (const m of msgs)
+        texts.set(m.case_id, [...(texts.get(m.case_id) ?? []), m.body])
+    }
+    return {
+      cases: rows.map((r: Record<string, any>) => ({
+        ...toCase(r),
+        inbound_text: (texts.get(r.id) ?? []).join("\n"),
+      })),
+      count: Number(count),
+      awaiting_classification: Number(waiting),
+    }
   }
 
   /** Concatenated inbound text of a case, for the classifier (never logged). */
@@ -958,6 +1250,104 @@ class SupportModuleService extends MedusaService({
     return this.escalateLocked(sql, c, checked, a)
   }
 
+  /**
+   * Resolves a case (admin decision). Allowed from open, waiting_customer,
+   * waiting_internal and escalated; already resolved answers the same case
+   * without a new event (idempotent); new or closed answers 409
+   * `invalid_transition`.
+   */
+  @InjectManager()
+  async resolveCase(
+    store_id: string,
+    case_id: string,
+    actor: SupportActor,
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<CaseRow> {
+    return this.finishCase_(store_id, case_id, "resolved", actor, sharedContext)
+  }
+
+  /**
+   * Closes a case. Allowed from any status except new; already closed answers
+   * the same case without a new event (idempotent). Closed is final.
+   */
+  @InjectManager()
+  async closeCase(
+    store_id: string,
+    case_id: string,
+    actor: SupportActor,
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<CaseRow> {
+    return this.finishCase_(store_id, case_id, "closed", actor, sharedContext)
+  }
+
+  @InjectTransactionManager()
+  protected async finishCase_(
+    store_id: string,
+    case_id: string,
+    to: "resolved" | "closed",
+    actor: SupportActor,
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<CaseRow> {
+    requireId(store_id, "store_id")
+    requireId(case_id, "case_id")
+    const a = requireActor(actor)
+    const sql = sharedContext.transactionManager as unknown as Sql
+    const c = await this.lockCase(sql, store_id, case_id)
+    if (c.status === to) return c
+    const allowed: readonly CaseStatus[] =
+      to === "resolved"
+        ? ["open", "waiting_customer", "waiting_internal", "escalated"]
+        : [
+            "open",
+            "waiting_customer",
+            "waiting_internal",
+            "escalated",
+            "resolved",
+          ]
+    if (!allowed.includes(c.status))
+      throw new SupportError(
+        "invalid_transition",
+        409,
+        `support case cannot go from ${c.status} to ${to}`
+      )
+    const rows = await sql.execute(
+      `update "support_case" set "status" = ?, "updated_at" = now() where "id" = ? returning *`,
+      [to, c.id]
+    )
+    await this.event(sql, c, to, a, { from: c.status })
+    return toCase(rows[0])
+  }
+
+  /**
+   * Intake safety net: escalates (`manual_review`) cases still in `new` after
+   * `olderThanMs`, across stores, at most `limit` per call. Returns how many
+   * were escalated. One failing case does not stop the others.
+   */
+  @InjectManager()
+  async escalateStaleNewCases(
+    olderThanMs: number,
+    limit: number,
+    actor: SupportActor,
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<number> {
+    const sql = sharedContext.manager as unknown as Sql
+    const rows: { id: string; store_id: string }[] = await sql.execute(
+      `select "id", "store_id" from "support_case" where "status" = 'new' and "deleted_at" is null
+         and "created_at" < ? order by "created_at" limit ?`,
+      [new Date(Date.now() - olderThanMs), Math.min(Math.max(limit, 1), 500)]
+    )
+    let n = 0
+    for (const r of rows) {
+      try {
+        await this.escalateCase(r.store_id, r.id, ["manual_review"], actor)
+        n++
+      } catch {
+        // left in `new`; the next sweep tries again
+      }
+    }
+    return n
+  }
+
   // ----- drafts -----------------------------------------------------------------
 
   /** What the draft route needs: the case, rejected drafts, templates used. */
@@ -1095,6 +1485,17 @@ class SupportModuleService extends MedusaService({
     if (TERMINAL.includes(c.status))
       throw new SupportError("case_closed", 409, "support case is closed")
     await this.checkEvidence(sql, c, message_id)
+    // Four eyes (IR-W2-79 L1): the author of a draft cannot approve it.
+    const own = await sql.execute(
+      `select 1 from "support_message" where "id" = ? and "case_id" = ? and "store_id" = ? and "direction" = 'outbound_draft' and "created_by" = ? and "deleted_at" is null`,
+      [message_id, c.id, store_id, user]
+    )
+    if (own[0])
+      throw new SupportError(
+        "self_approval",
+        403,
+        "a draft cannot be approved by its author"
+      )
     const rows = await sql.execute(
       `update "support_message" set "direction" = 'outbound_approved', "approved_by" = ?, "approved_at" = now(), "updated_at" = now()
        where "id" = ? and "case_id" = ? and "store_id" = ? and "direction" = 'outbound_draft' and "rejected_at" is null and "deleted_at" is null

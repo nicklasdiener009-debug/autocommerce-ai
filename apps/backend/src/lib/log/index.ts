@@ -5,6 +5,8 @@
  * such identifiers are dropped, so a payload, email or secret can never be
  * logged by mistake.
  */
+import { currentRequestId } from "../request-context"
+
 const SAFE_VALUE = /^[A-Za-z0-9_.:-]{1,120}$/
 const SECRET_LIKE = /^(sk|rk|pk)_(live|test)_|^whsec_/
 
@@ -14,6 +16,7 @@ export function formatLog(
   fields: Record<string, unknown>
 ): string {
   const parts: string[] = []
+  const requestId = currentRequestId()
   for (const [k, v] of Object.entries(fields)) {
     if (v === undefined || v === null) {
       continue
@@ -24,6 +27,9 @@ export function formatLog(
       continue
     }
     parts.push(`${k}=${s}`)
+  }
+  if (requestId) {
+    parts.push(`request_id=${requestId}`)
   }
   return `[${scope}] ${event}${parts.length ? " " + parts.join(" ") : ""}`
 }

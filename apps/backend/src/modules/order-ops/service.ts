@@ -355,7 +355,7 @@ class OrderOpsModuleService extends MedusaService({
     if (!(await this.markProcessed(sql, input)))
       return { found: true, duplicate: true }
     await sql.execute(
-      `update "order_ops" set "next_attempt_at" = clock_timestamp(), "updated_at" = clock_timestamp()
+      `update "order_ops" set "next_attempt_at" = clock_timestamp(), "wake_requested_at" = clock_timestamp(), "updated_at" = clock_timestamp()
        where "id" = ? and "status" not in ('completed', 'cancelled')`,
       [row.id]
     )
@@ -423,6 +423,33 @@ class OrderOpsModuleService extends MedusaService({
       [...params, limit, offset]
     )
     return { order_ops: rows.map(toOps), count: Number(count) }
+  }
+
+  /** Orders of one store counted per status (every status present, zero when none). */
+  @InjectManager()
+  async statusSummary(
+    store_id: string,
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<{
+    store_id: string
+    total: number
+    by_status: Record<string, number>
+  }> {
+    const sql = sharedContext.manager as unknown as Sql
+    const rows = await sql.execute(
+      `select "status", count(*)::int as count from "order_ops" where "store_id" = ? and "deleted_at" is null group by "status"`,
+      [id(store_id, "store_id")]
+    )
+    const by_status: Record<string, number> = Object.fromEntries(
+      ORDER_OPS_STATUSES.map((s) => [s, 0])
+    )
+    let total = 0
+    for (const r of rows) {
+      const n = Number(r.count)
+      if (r.status in by_status) by_status[r.status] = n
+      total += n
+    }
+    return { store_id, total, by_status }
   }
 
   /** The order's operations row with its transitions and notices (store-scoped, 404 otherwise). */
@@ -510,7 +537,7 @@ class OrderOpsModuleService extends MedusaService({
     const sql = sharedContext.manager as unknown as Sql
     const owner = id(input?.owner, "owner")
     const [row] = await sql.execute(
-      `update "order_ops" set "lease_owner" = ?, "lease_until" = clock_timestamp() + (? * interval '1 millisecond'), "updated_at" = clock_timestamp()
+      `update "order_ops" set "lease_owner" = ?, "lease_until" = clock_timestamp() + (? * interval '1 millisecond'), "wake_requested_at" = null, "updated_at" = clock_timestamp()
        where "order_id" = ? and "deleted_at" is null
          and ("lease_until" is null or "lease_until" < clock_timestamp() or "lease_owner" = ?)
        returning *`,
@@ -546,7 +573,11 @@ class OrderOpsModuleService extends MedusaService({
     @MedusaContext() sharedContext: Context = {}
   ): Promise<OrderOpsRow | null> {
     const sql = sharedContext.manager as unknown as Sql
-    const sets = [`"lease_owner" = null`, `"lease_until" = null`]
+    const sets = [
+      `"lease_owner" = null`,
+      `"lease_until" = null`,
+      `"wake_requested_at" = null`,
+    ]
     const params: unknown[] = []
     if (input?.wait) {
       // A concurrent admin transition (which does not need the lease) wrote
@@ -556,7 +587,9 @@ class OrderOpsModuleService extends MedusaService({
       const st = input.wait.status
       sets.push(
         `"last_reason" = case when "status" = ? then ? else "last_reason" end`,
-        `"next_attempt_at" = case when "status" = ? then ?::timestamptz else "next_attempt_at" end`
+        // An event that woke the order while the lease was held (it ran
+        // after this worker read the state) keeps it due now (B115-03).
+        `"next_attempt_at" = case when "status" = ? then (case when "wake_requested_at" is not null then clock_timestamp() else ?::timestamptz end) else "next_attempt_at" end`
       )
       params.push(st, reason(input.wait.reason), st, input.wait.next_attempt_at)
       if (input.wait.count) {

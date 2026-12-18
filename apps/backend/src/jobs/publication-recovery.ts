@@ -1,6 +1,7 @@
 import type { MedusaContainer } from "@medusajs/framework/types"
 import { containerLaunchDeps } from "../lib/launch/publish/medusa"
 import { recoverPublications } from "../lib/launch/publish/recovery"
+import { recordJobFailure } from "../lib/alerts/medusa"
 
 /**
  * Publication recovery (product-lifecycle.md section 7.2): every 5 minutes,
@@ -18,6 +19,7 @@ export default async function publicationRecovery(container: MedusaContainer) {
     deps.logger.warn("publication.recovery_failed", {
       error: e instanceof Error ? e.name : "unknown",
     })
+    await recordJobFailure(container, config.name)
   }
 }
 

@@ -12,6 +12,8 @@ import type {
 } from "../../lib/ops/exception-port"
 import OpsException from "./models/ops-exception"
 import OpsExceptionEvent from "./models/ops-exception-event"
+import OpsAlertKv from "./models/ops-alert-kv"
+import OpsJobFailure from "./models/ops-job-failure"
 import {
   EXCEPTION_KINDS,
   EXCEPTION_SEVERITIES,
@@ -147,7 +149,12 @@ const OPEN_PREDICATE = `"status" not in ('resolved', 'dismissed') and "deleted_a
  * - Resolve and dismiss need an admin actor; the routes check the user.
  */
 class OpsExceptionModuleService
-  extends MedusaService({ OpsException, OpsExceptionEvent })
+  extends MedusaService({
+    OpsException,
+    OpsExceptionEvent,
+    OpsAlertKv,
+    OpsJobFailure,
+  })
   implements ExceptionPort
 {
   createOpsExceptions = refuse

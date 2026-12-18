@@ -96,3 +96,15 @@ describe("email templates", () => {
     expect(() => render("nope", {}, opts)).toThrow("ac-mail:unknown_template")
   })
 })
+
+describe("email register and coverage", () => {
+  it("nl and de use the informal address and no English copy", () => {
+    for (const locale of ["nl-NL", "de-DE"] as const) {
+      const r = renderOrderConfirmation(order(locale), opts)
+      const text = `${r.subject}\n${r.text}`
+      expect(text).not.toMatch(/\b(Sie|Ihre?|Ihnen|uw|u)\b/)
+      expect(text).not.toMatch(/\b(Thank you|Order number|Subtotal|Shipping)\b/)
+      expect(text).not.toMatch(/undefined|\[object/)
+    }
+  })
+})

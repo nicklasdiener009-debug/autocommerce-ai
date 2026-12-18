@@ -1,5 +1,8 @@
 import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
-import { buildMeasurement } from "../../../../../lib/analytics/read"
+import {
+  buildMeasurement,
+  cartCountsWiring,
+} from "../../../../../lib/analytics/read"
 import { parse } from "../../lifecycle/shared"
 import { productsQuery, requireStore, sendError, source } from "../shared"
 
@@ -14,7 +17,12 @@ export async function GET(req: MedusaRequest, res: MedusaResponse) {
   try {
     if (!(await requireStore(req, res, q.store_id))) return
     res.json({
-      measurement: await buildMeasurement(source(req), q, new Date()),
+      measurement: await buildMeasurement(
+        source(req),
+        q,
+        new Date(),
+        await cartCountsWiring(req.scope, q.store_id)
+      ),
     })
   } catch (e) {
     sendError(res, e)

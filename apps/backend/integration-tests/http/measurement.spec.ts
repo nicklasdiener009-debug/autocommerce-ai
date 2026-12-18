@@ -421,15 +421,21 @@ medusaIntegrationTestRunner({
       await checkRefunds()
       const [before] = await products(seed.sales_channel_id, "nl")
       // € 25.90 incl. 21 %, two units at 3.50 cost and 2.95 shipping, fee once.
-      const fee = Math.ceil((2590 * 150) / 10000) + 25
-      const expected = contribution({
-        gross_price: 2590n,
-        vat_bp: 2100n,
-        net_cost: 700n,
-        shipping_cost: 590n,
-        fee_bp: 0n,
-        fee_fixed: BigInt(fee),
-      }).contribution
+      // The order was paid with EUR 4.95 shipping (D-045): the fee is on the
+      // captured 30.85, and order-contribution-v2 adds the shipping income
+      // without VAT (495 / 1.21 = 409, 4.7.2).
+      const fee = Math.ceil((3085 * 150) / 10000) + 25
+      const expected =
+        BigInt(
+          contribution({
+            gross_price: 2590n,
+            vat_bp: 2100n,
+            net_cost: 700n,
+            shipping_cost: 590n,
+            fee_bp: 0n,
+            fee_fixed: BigInt(fee),
+          }).contribution
+        ) + 409n
       expect(before).toMatchObject({
         contribution_total: String(expected),
         complete_lines: 1,
@@ -519,16 +525,20 @@ medusaIntegrationTestRunner({
           ).status
         ).toBe(201)
       const [p] = await products(seed.sales_channel_id, "nl")
-      const fee = Math.ceil((2590 * 150) / 10000) + 25
+      const fee = Math.ceil((3085 * 150) / 10000) + 25
       expect(p.contribution_total).toBe(
-        contribution({
-          gross_price: 2590n,
-          vat_bp: 2100n,
-          net_cost: 600n,
-          shipping_cost: 500n,
-          fee_bp: 0n,
-          fee_fixed: BigInt(fee),
-        }).contribution
+        String(
+          BigInt(
+            contribution({
+              gross_price: 2590n,
+              vat_bp: 2100n,
+              net_cost: 600n,
+              shipping_cost: 500n,
+              fee_bp: 0n,
+              fee_fixed: BigInt(fee),
+            }).contribution
+          ) + 409n
+        )
       )
     })
 
@@ -575,16 +585,29 @@ medusaIntegrationTestRunner({
       for (const s of [...secret, TEST_EMAIL, "Teststraat", "ordli_", "cus_"])
         expect(text).not.toContain(s)
       // The API key may read a stored report; it reads the same later.
-      const again = await get(`/reports/${report.id}`, apiKey)
+      const scoped = `/reports/${report.id}?store_id=${seed.sales_channel_id}`
+      const again = await get(scoped, apiKey)
       expect(again.data.report).toEqual(report)
+      // Contract 12 (AG-015-08c): the store scope is required, and another
+      // store's report reads as unknown.
+      const unscoped = await get(`/reports/${report.id}`)
+      expect([unscoped.status, unscoped.data.code]).toEqual([
+        400,
+        "store_required",
+      ])
+      const cross = await get(`/reports/${report.id}?store_id=sc_other`)
+      expect([cross.status, cross.data.code]).toEqual([404, "report_not_found"])
       await enter({
         kind: "refund_minor",
         store_id: seed.sales_channel_id,
         order_line_id: nl.line_id,
         value: "100",
       })
-      expect((await get(`/reports/${report.id}`)).data.report).toEqual(report)
-      expect((await get("/reports/mrep_unknown")).status).toBe(404)
+      expect((await get(scoped)).data.report).toEqual(report)
+      expect(
+        (await get(`/reports/mrep_unknown?store_id=${seed.sales_channel_id}`))
+          .status
+      ).toBe(404)
     })
 
     it("answers 401 without authentication", async () => {

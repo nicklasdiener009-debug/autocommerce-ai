@@ -1,7 +1,7 @@
 import { cookies } from "next/headers"
 import { isValidOrderRef, orderCookieName } from "./cookies"
 import { BackendUnavailableError } from "./medusa/client"
-import type { OrderSummary } from "./medusa/types"
+import type { OrderActions, OrderShipment, OrderSummary } from "./medusa/types"
 import { paymentView, type PaymentView } from "./payment-state"
 import { getOrderStatus } from "./store"
 
@@ -10,13 +10,15 @@ export type OrderPageData =
       kind: "status"
       view: PaymentView
       order?: OrderSummary
+      shipments?: OrderShipment[]
+      actions?: OrderActions
       ref: string | null
     }
   | { kind: "unavailable" }
 
 /**
  * Status for an order reference, using the token cookie set when checkout
- * started. Without the cookie the backend is not asked and nothing is shown.
+ * started or by the signed link of the order e-mails (`link/route.ts`). Without the cookie the backend is not asked and nothing is shown.
  */
 export async function loadOrderStatus(ref: unknown): Promise<OrderPageData> {
   if (!isValidOrderRef(ref))
@@ -30,6 +32,8 @@ export async function loadOrderStatus(ref: unknown): Promise<OrderPageData> {
       kind: "status",
       view,
       order: view === "paid" ? status?.order : undefined,
+      shipments: view === "paid" ? (status?.shipments ?? []) : undefined,
+      actions: view === "paid" ? status?.actions : undefined,
       ref,
     }
   } catch (error) {

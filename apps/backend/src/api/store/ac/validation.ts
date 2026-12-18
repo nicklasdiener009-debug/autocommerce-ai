@@ -10,6 +10,7 @@ export type CheckoutErrorCode =
   | "unsupported_country"
   | "item_unavailable"
   | "no_shipping_method"
+  | "below_store_price"
 
 export class CheckoutError extends Error {
   constructor(

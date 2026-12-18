@@ -1,6 +1,6 @@
 import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
 import { z } from "@medusajs/framework/zod"
-import { clientIp, envInt, rateLimit } from "../../../../lib/rate-limit"
+import { clientIpKey, envInt, rateLimit } from "../../../../lib/rate-limit"
 import { LIFECYCLE_MODULE } from "../../../../modules/lifecycle"
 import { APPROVAL_NOTE_CODES } from "../../../../modules/lifecycle/rules"
 import { LifecycleError } from "../../../../modules/lifecycle/errors"
@@ -19,7 +19,7 @@ export const lifecycleAdminRateLimit = rateLimit({
   name: "lifecycle_admin_ip",
   limit: () => envInt("LIFECYCLE_ADMIN_RATE_LIMIT", 60),
   failMode: "closed",
-  key: (req) => clientIp(req),
+  key: (req) => clientIpKey(req),
 })
 
 export const ROUTE_ID = /^[A-Za-z0-9_-]{1,128}$/
@@ -42,6 +42,8 @@ export const approvalsQuery = z.strictObject({
     .enum(["launch", "publication", "price", "campaign", "policy"])
     .optional(),
   subject_id: z.string().regex(ROUTE_ID).optional(),
+  /** Optional store scope (AG-015-50); omitted = all stores. */
+  store_id: z.string().regex(ROUTE_ID).optional(),
   decision: z.enum(["pending", "approved", "rejected", "expired"]).optional(),
   limit: z.coerce.number().int().min(1).max(100).optional(),
   offset: z.coerce.number().int().min(0).max(1_000_000).optional(),

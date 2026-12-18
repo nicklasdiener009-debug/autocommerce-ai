@@ -1,5 +1,6 @@
 // Server-side data access for pages and actions. All calls go to the standard
 // Medusa Store API or the two custom checkout routes (contract sections 3-7).
+import { cache } from "react"
 import { localeTag, marketCountry, type Locale } from "@/i18n/config"
 import { BackendUnavailableError, storeFetch } from "./medusa/client"
 import type {
@@ -17,19 +18,90 @@ const PRODUCT_FIELDS =
 const CART_FIELDS =
   "id,region_id,currency_code,email,completed_at,item_subtotal,subtotal,shipping_total,tax_total,total,*items,*shipping_address,*shipping_methods"
 
-export async function getRegion(locale: Locale): Promise<StoreRegion | null> {
-  const res = await storeFetch<{ regions: StoreRegion[] }>(
+// Regions change only when an operator edits markets, yet every page render
+// asked for them (a product page up to eight times: metadata, body and the
+// hreflang check per locale). Keep the successful list for a few seconds
+// (AG-015-30). Failures are never cached.
+export const REGIONS_TTL_MS = 10_000
+let regionsCache: { at: number; regions: StoreRegion[] } | null = null
+let regionsInFlight: Promise<StoreRegion[] | null> | null = null
+
+export function resetRegionsCache(): void {
+  regionsCache = null
+  regionsInFlight = null
+}
+
+async function loadRegions(): Promise<StoreRegion[] | null> {
+  if (regionsCache && Date.now() - regionsCache.at < REGIONS_TTL_MS) {
+    return regionsCache.regions
+  }
+  // Concurrent renders share one backend call.
+  regionsInFlight ??= storeFetch<{ regions: StoreRegion[] }>(
     "/store/regions?fields=id,name,currency_code,*countries&limit=50"
   )
+    .then((res) => {
+      if (!res.data) return null
+      regionsCache = { at: Date.now(), regions: res.data.regions }
+      return res.data.regions
+    })
+    .finally(() => {
+      regionsInFlight = null
+    })
+  return regionsInFlight
+}
+
+export async function getRegion(locale: Locale): Promise<StoreRegion | null> {
+  const regions = await loadRegions()
   const country = marketCountry[locale]
   return (
-    res.data?.regions.find((region) =>
+    regions?.find((region) =>
       (region.countries ?? []).some((c) => c.iso_2?.toLowerCase() === country)
     ) ?? null
   )
 }
 
-export async function listProducts(locale: Locale): Promise<StoreProduct[]> {
+// Product reads: the backend spends about 35 ms of CPU per /store/products call
+// (AG-015-30), so a read burst saturates it. Reuse a successful answer for a few
+// seconds, with concurrent calls sharing one request. Prices and stock on a page
+// may be this stale; the cart and checkout always ask the backend. A missing
+// product is not cached, so a newly published one shows at once.
+export const PRODUCTS_TTL_MS = 5_000
+const productMemo = new Map<
+  string,
+  { at: number; value: Promise<StoreProduct[]> }
+>()
+
+export function resetProductMemo(): void {
+  productMemo.clear()
+}
+
+function memoProducts(
+  key: string,
+  load: () => Promise<StoreProduct[]>,
+  keep: (products: StoreProduct[]) => boolean
+): Promise<StoreProduct[]> {
+  const hit = productMemo.get(key)
+  if (hit && Date.now() - hit.at < PRODUCTS_TTL_MS) {
+    return hit.value
+  }
+  if (productMemo.size > 200) productMemo.clear()
+  const value = load().then(
+    (products) => {
+      if (!keep(products)) productMemo.delete(key)
+      return products
+    },
+    (error) => {
+      productMemo.delete(key)
+      throw error
+    }
+  )
+  productMemo.set(key, { at: Date.now(), value })
+  return value
+}
+
+export const listProducts = cache(async function listProducts(
+  locale: Locale
+): Promise<StoreProduct[]> {
   const region = await getRegion(locale)
   if (!region) return []
   const query = new URLSearchParams({
@@ -38,14 +110,21 @@ export async function listProducts(locale: Locale): Promise<StoreProduct[]> {
     limit: "50",
     order: "created_at",
   })
-  const res = await storeFetch<{ products: StoreProduct[] }>(
-    `/store/products?${query}`,
-    { locale }
+  return memoProducts(
+    `list:${locale}`,
+    async () => {
+      const res = await storeFetch<{ products: StoreProduct[] }>(
+        `/store/products?${query}`,
+        { locale }
+      )
+      return res.data?.products ?? []
+    },
+    (products) => products.length > 0
   )
-  return res.data?.products ?? []
-}
+})
 
-export async function getProductByHandle(
+// Per-request memo: generateMetadata and the page body ask for the same product.
+export const getProductByHandle = cache(async function getProductByHandle(
   locale: Locale,
   handle: string
 ): Promise<StoreProduct | null> {
@@ -58,12 +137,19 @@ export async function getProductByHandle(
     fields: PRODUCT_FIELDS,
     limit: "1",
   })
-  const res = await storeFetch<{ products: StoreProduct[] }>(
-    `/store/products?${query}`,
-    { locale }
+  const found = await memoProducts(
+    `handle:${locale}:${handle}`,
+    async () => {
+      const res = await storeFetch<{ products: StoreProduct[] }>(
+        `/store/products?${query}`,
+        { locale }
+      )
+      return res.data?.products ?? []
+    },
+    (products) => products.length > 0
   )
-  return res.data?.products[0] ?? null
-}
+  return found[0] ?? null
+})
 
 /**
  * `missing` covers unknown, invalid and completed carts: the backend answers

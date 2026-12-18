@@ -8,7 +8,7 @@ import {
 import { PostPurchaseError } from "../../../../lib/post-purchase/errors"
 import { REFUND_REASON_CODES } from "../../../../lib/post-purchase/refunds"
 import { RETURN_REASON_CODES } from "../../../../lib/post-purchase/returns"
-import { clientIp, envInt, rateLimit } from "../../../../lib/rate-limit"
+import { clientIpKey, envInt, rateLimit } from "../../../../lib/rate-limit"
 import { POST_PURCHASE_MODULE } from "../../../../modules/post-purchase"
 import type PostPurchaseModuleService from "../../../../modules/post-purchase/service"
 import { ROUTE_ID } from "../lifecycle/shared"
@@ -30,7 +30,7 @@ export const postPurchaseAdminRateLimit = rateLimit({
   name: "post_purchase_admin_ip",
   limit: () => envInt("POST_PURCHASE_ADMIN_RATE_LIMIT", 60),
   failMode: "closed",
-  key: (req) => clientIp(req),
+  key: (req) => clientIpKey(req),
 })
 
 export const postPurchaseService = (req: MedusaRequest) =>

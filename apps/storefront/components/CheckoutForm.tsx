@@ -1,5 +1,5 @@
 "use client"
-import { useActionState } from "react"
+import { useActionState, useEffect, useRef } from "react"
 import type { Locale } from "@/i18n/config"
 import type { Dictionary } from "@/i18n/types"
 import { startCheckoutAction } from "@/lib/actions"
@@ -11,10 +11,12 @@ import {
   type CheckoutField,
   type CheckoutFormState,
 } from "@/lib/checkout-form"
+import { legalHref } from "@/lib/legal"
 import { StatusMessage } from "./StatusMessage"
 import styles from "./CheckoutForm.module.css"
 
 type Text = Dictionary["checkout"]
+type LegalText = Dictionary["legal"]
 
 interface FieldSpec {
   name: CheckoutField
@@ -59,6 +61,7 @@ const addressFields: FieldSpec[] = [
 export function CheckoutFormView({
   locale,
   text,
+  legal,
   shownTotalCents,
   state,
   pending,
@@ -66,12 +69,22 @@ export function CheckoutFormView({
 }: {
   locale: Locale
   text: Text
+  legal: LegalText
   shownTotalCents: number | null
   state: CheckoutFormState
   pending: boolean
   action: (formData: FormData) => void
 }) {
   const hasFieldErrors = Object.keys(state.fieldErrors).length > 0
+  const summaryRef = useRef<HTMLDivElement>(null)
+  const erroredFields = [...contactFields, ...addressFields].filter(
+    (field) => state.fieldErrors[field.name]
+  )
+
+  // Move focus to the error summary after each failed submission.
+  useEffect(() => {
+    if (state.formError || hasFieldErrors) summaryRef.current?.focus()
+  }, [state, hasFieldErrors])
 
   const renderField = (field: FieldSpec) => {
     const id = `checkout-${field.name}`
@@ -139,12 +152,36 @@ export function CheckoutFormView({
         value={shownTotalCents ?? ""}
       />
       {state.formError ? (
-        <StatusMessage tone="error" testId="checkout-error">
+        <StatusMessage
+          tone="error"
+          testId="checkout-error"
+          focusRef={summaryRef}
+        >
           <p data-code={state.formError}>{text.errors[state.formError]}</p>
         </StatusMessage>
       ) : hasFieldErrors ? (
-        <StatusMessage tone="error" testId="checkout-error">
+        <StatusMessage
+          tone="error"
+          testId="checkout-error"
+          focusRef={summaryRef}
+        >
           <p>{text.errorSummary}</p>
+          <ul>
+            {erroredFields.map((field) => (
+              <li key={field.name}>
+                <a
+                  href={`#checkout-${field.name}`}
+                  onClick={(event) => {
+                    event.preventDefault()
+                    document.getElementById(`checkout-${field.name}`)?.focus()
+                  }}
+                >
+                  {text[field.label] as string}
+                </a>
+                : {text.errors[state.fieldErrors[field.name]!]}
+              </li>
+            ))}
+          </ul>
         </StatusMessage>
       ) : null}
 
@@ -172,6 +209,39 @@ export function CheckoutFormView({
         <p className={styles.hint}>{text.billingNote}</p>
       </fieldset>
 
+      <section
+        className={styles.legal}
+        aria-label={legal.checkoutLinksIntro}
+        data-testid="checkout-legal"
+      >
+        <p data-testid="checkout-prices-note">{legal.checkoutPricesNote}</p>
+        <p data-testid="checkout-withdrawal-note">
+          {legal.checkoutWithdrawalNote}
+        </p>
+        <p>{legal.checkoutIntro}</p>
+        <ul>
+          <li>
+            <a href={legalHref(locale, "terms")}>{legal.terms}</a>
+          </li>
+          <li>
+            <a href={legalHref(locale, "privacy")}>{legal.privacy}</a>
+          </li>
+          <li>
+            <a href={legalHref(locale, "withdrawal")}>{legal.withdrawal}</a>
+          </li>
+          <li>
+            <a href={legalHref(locale, "withdrawal-form")}>
+              {legal.withdrawalFormLink}
+            </a>
+          </li>
+          <li>
+            <a href={legalHref(locale, "shipping")}>{legal.shipping}</a>
+          </li>
+          <li>
+            <a href={legalHref(locale, "imprint")}>{legal.imprint}</a>
+          </li>
+        </ul>
+      </section>
       <p className={styles.testNote}>{text.testPaymentNote}</p>
       <button
         type="submit"
@@ -179,7 +249,7 @@ export function CheckoutFormView({
         disabled={pending}
         data-testid="checkout-submit"
       >
-        {pending ? text.submitting : text.submit}
+        {pending ? text.submitting : legal.orderWithObligation}
       </button>
     </form>
   )
@@ -189,10 +259,12 @@ export function CheckoutFormView({
 export function CheckoutForm({
   locale,
   text,
+  legal,
   shownTotalCents,
 }: {
   locale: Locale
   text: Text
+  legal: LegalText
   shownTotalCents: number | null
 }) {
   const [state, action, pending] = useActionState(
@@ -203,6 +275,7 @@ export function CheckoutForm({
     <CheckoutFormView
       locale={locale}
       text={text}
+      legal={legal}
       shownTotalCents={shownTotalCents}
       state={state}
       pending={pending}

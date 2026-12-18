@@ -1,3 +1,4 @@
+import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
 import {
   routeOrder,
   type RoutingInput,
@@ -8,6 +9,12 @@ import {
   resolveGovernance,
   type Authorization,
 } from "../../lib/ops/governance-port"
+import type { EntryInput } from "../../lib/finance"
+import { formatLog } from "../../lib/log"
+import {
+  cancelLedgerEntries,
+  type CancelOutcome,
+} from "../../lib/supplier-orders/cancel"
 import { SupplierOrderError } from "../../lib/supplier-orders/errors"
 import { requestHash } from "../../lib/supplier-orders/hash"
 import { resolveConnectors } from "../../lib/supplier-orders/registry"
@@ -16,6 +23,7 @@ import type {
   SupplierOrderConnector,
   SupplierOrderRequest,
 } from "../../lib/supplier-orders/types"
+import { FINANCE_LEDGER_MODULE } from "../../modules/finance-ledger"
 import { SupplierOrderModuleError } from "../../modules/supplier-order/errors"
 import type {
   Actor,
@@ -662,5 +670,167 @@ export async function syncShipmentsFromSupplier(
     shipments_recorded: recorded,
     shipments_refused: refused,
     tracking: statuses,
+  }
+}
+
+// ----- cancel (B111-01) ----------------------------------------------------------------
+
+/** Time a connector may take to answer a cancel before the answer counts as unknown. */
+export const CANCEL_TIMEOUT_MS = 15_000
+
+type LedgerPort = {
+  record(
+    input: EntryInput
+  ): Promise<{ entry: { id: string }; created: boolean }>
+}
+
+/**
+ * Books the cancelled purchase in the ledger (cost and refund, idempotent;
+ * see lib/supplier-orders/cancel.ts). Never throws: a failure is logged and
+ * reported as `failed`; calling the cancel again retries it.
+ */
+async function recordCancelLedger(
+  container: Container,
+  order: SupplierOrderRow,
+  opts: { costOnly?: boolean; refunded_minor?: number | null } = {}
+): Promise<"recorded" | "none" | "failed"> {
+  const all = cancelLedgerEntries(order, new Date(), opts.refunded_minor)
+  const entries = opts.costOnly
+    ? all.filter((e) => e.kind === "supplier_cost")
+    : all
+  if (entries.length === 0) return "none"
+  try {
+    const ledger = container.resolve(FINANCE_LEDGER_MODULE) as LedgerPort
+    for (const e of entries) {
+      try {
+        await ledger.record(e)
+      } catch (err) {
+        // A repeat call cannot know the supplier's stated amount: the refund
+        // booked by the first call (confirmed, or since progressed) stands.
+        if (
+          e.kind === "supplier_refund" &&
+          (err as { code?: string })?.code === "idempotency_conflict"
+        )
+          continue
+        throw err
+      }
+    }
+    return "recorded"
+  } catch (e) {
+    const log = (() => {
+      try {
+        return container.resolve(ContainerRegistrationKeys.LOGGER) as {
+          warn(m: string): void
+        }
+      } catch {
+        return null
+      }
+    })()
+    log?.warn(
+      formatLog("supplier_order", "cancel.ledger_failed", {
+        supplier_order_id: order.id,
+        code: (e as { code?: string })?.code ?? "ledger_failed",
+      })
+    )
+    return "failed"
+  }
+}
+
+/**
+ * Cancels one supplier order (B111-01). Order of steps, each durable on
+ * its own so a crash or a retry resumes safely:
+ * 1. requestCancellation (row lock): before purchase -> cancelled locally;
+ *    a live purchase -> `cancellation_requested`; in flight / shipped -> 409.
+ * 2. connector.cancelOrder (outside any transaction). Asking twice is safe:
+ *    a supplier cancel is idempotent, and only the first definite answer is
+ *    recorded. A missing connector, an unsupported capability, an error or
+ *    a timeout is `unknown`: the order stays parked for a retry.
+ * 3. recordCancelOutcome (row lock): cancelled / refused / parked.
+ * 4. Ledger: a cancelled purchase books its cost and an equal supplier
+ *    refund, idempotent per supplier order (also on a repeat call).
+ */
+export async function cancelSupplierOrder(
+  container: Container,
+  input: {
+    supplier_order_id: string
+    store_id: string
+    actor: Actor
+    reason_code?: string
+  }
+) {
+  const service = supplierOrders(container)
+  const req = await service.requestCancellation({
+    supplier_order_id: input.supplier_order_id,
+    store_id: input.store_id,
+    actor: input.actor,
+    reason_code: input.reason_code ?? "admin_cancel",
+  })
+  await settle(container, req)
+  if (req.phase === "cancelled") {
+    return {
+      supplier_order: req.order,
+      result: "cancelled" as const,
+      supplier_called: false,
+      ledger: req.purchased
+        ? await recordCancelLedger(container, req.order)
+        : ("none" as const),
+    }
+  }
+  const order = req.order
+  const connector = resolveConnectors(container).byId(order.connector_id)
+  let outcome: CancelOutcome = "unknown"
+  let code: string | null = null
+  let called = false
+  let refunded_minor: number | null = null
+  if (!connector) code = "connector_unavailable"
+  else if (!connector.capabilities.cancel_order) code = "capability_unsupported"
+  else if (!order.external_order_ref) code = "no_external_ref"
+  else {
+    let timer: NodeJS.Timeout | undefined
+    called = true
+    try {
+      const answer = await Promise.race([
+        connector.cancelOrder({ external_order_ref: order.external_order_ref }),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(
+            () => reject(new SupplierOrderError("timeout", "maybe_sent", true)),
+            CANCEL_TIMEOUT_MS
+          )
+        }),
+      ])
+      outcome = answer.outcome
+      refunded_minor = answer.refunded_minor ?? null
+      code = `supplier_${answer.outcome}`
+    } catch (e) {
+      code =
+        e instanceof SupplierOrderError && /^[a-z0-9_.-]{1,64}$/.test(e.code)
+          ? e.code
+          : "cancel_failed"
+    } finally {
+      if (timer) clearTimeout(timer)
+    }
+  }
+  const r = await service.recordCancelOutcome({
+    supplier_order_id: order.id,
+    store_id: input.store_id,
+    actor: input.actor,
+    outcome,
+    code,
+  })
+  await settle(container, r)
+  return {
+    supplier_order: r.order,
+    result: r.result,
+    supplier_called: called,
+    code,
+    // A refused or conflicting cancel keeps the purchase: its cost is booked
+    // here too, because the accepted-event producer skips an order that was
+    // in cancellation when it ran (idempotent with the producer's entry).
+    ledger:
+      r.result === "cancelled"
+        ? await recordCancelLedger(container, r.order, { refunded_minor })
+        : r.result === "parked"
+          ? ("none" as const)
+          : await recordCancelLedger(container, r.order, { costOnly: true }),
   }
 }

@@ -1,6 +1,6 @@
 import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
 import { readBusinessState } from "../../../../../workflows/commerce-ceo/sources"
-import { parse, storeQuery, scoped } from "../shared"
+import { storeQuery, scoped } from "../shared"
 
 /**
  * GET /admin/ac/commerce-ceo/state?store_id: the business state read model

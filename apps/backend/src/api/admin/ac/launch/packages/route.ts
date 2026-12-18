@@ -4,6 +4,7 @@ import { buildPackage } from "../../../../../lib/launch/publish/package"
 import { parse } from "../../lifecycle/shared"
 import { actorOf } from "../../research/shared"
 import { id, launchDeps, page, sendError } from "../shared"
+import { refuseDeletedUser } from "../../live-actor"
 
 const buildBody = z.strictObject({ link_id: id, store_id: id })
 const listQuery = z.strictObject({
@@ -19,6 +20,7 @@ const listQuery = z.strictObject({
  * unless every check is ready and the link is eligible for the store.
  */
 export async function POST(req: MedusaRequest, res: MedusaResponse) {
+  if (!(await refuseDeletedUser(req, res))) return
   const body = parse(buildBody, req.body, res)
   if (!body) return
   try {

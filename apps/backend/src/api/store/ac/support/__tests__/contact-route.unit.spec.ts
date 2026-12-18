@@ -234,6 +234,22 @@ describe("POST /store/ac/support/contact", () => {
     expect(again.code).toBe(429)
   })
 
+  it("limits per store after the per-address check, and creates nothing for the refused request", async () => {
+    process.env.SUPPORT_CONTACT_STORE_RATE_LIMIT = "1"
+    process.env.RATE_LIMIT_PREFIX = "contact-store-limit"
+    try {
+      expect((await send(valid())).code).toBe(202)
+      world.calls.length = 0
+      const limited = await send(valid())
+      expect([limited.code, limited.body.code]).toEqual([429, "rate_limited"])
+      expect(Number(limited.headers["Retry-After"])).toBeGreaterThan(0)
+      expect(world.calls).toEqual([])
+    } finally {
+      delete process.env.SUPPORT_CONTACT_STORE_RATE_LIMIT
+      delete process.env.RATE_LIMIT_PREFIX
+    }
+  })
+
   it("is unavailable, not unsafe, without the hash key outside development", async () => {
     process.env.AC_ENVIRONMENT = "production"
     const r = await send(valid())

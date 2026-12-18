@@ -165,6 +165,22 @@
           "enumItems": [],
           "mappedType": "datetime"
         },
+        "wake_requested_at": {
+          "name": "wake_requested_at",
+          "type": "timestamptz",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": false,
+          "nullable": true,
+          "unique": false,
+          "length": 6,
+          "precision": null,
+          "scale": null,
+          "default": null,
+          "comment": null,
+          "enumItems": [],
+          "mappedType": "datetime"
+        },
         "last_reason": {
           "name": "last_reason",
           "type": "text",
@@ -284,6 +300,15 @@
           "primary": false,
           "unique": false,
           "expression": "CREATE INDEX IF NOT EXISTS \"IDX_order_ops_status_next_attempt_at\" ON \"order_ops\" (\"status\", \"next_attempt_at\") WHERE deleted_at IS NULL"
+        },
+        {
+          "keyName": "IDX_order_ops_store_id_created_at",
+          "columnNames": [],
+          "composite": false,
+          "constraint": false,
+          "primary": false,
+          "unique": false,
+          "expression": "CREATE INDEX IF NOT EXISTS \"IDX_order_ops_store_id_created_at\" ON \"order_ops\" (\"store_id\", \"created_at\") WHERE deleted_at IS NULL"
         },
         {
           "keyName": "order_ops_pkey",

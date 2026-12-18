@@ -5,7 +5,6 @@ import {
   cancelResultSchema,
   fulfilmentSchema,
   parseResponse,
-  refundInfoSchema,
   returnAckSchema,
   snapshotSchema,
   supplierOrderRequestSchema,

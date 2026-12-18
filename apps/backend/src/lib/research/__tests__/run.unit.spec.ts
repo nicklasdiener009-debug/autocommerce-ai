@@ -288,7 +288,9 @@ describe("scoring", () => {
 
     const again = await scoreCandidates(deps, { actor: ACTOR })
     expect(again.transitions).toEqual([])
-    expect(store.scores).toHaveLength(4) // append-only history
+    // RS-L4: identical results add no score row.
+    expect(again.scored.every((x) => x.unchanged)).toBe(true)
+    expect(store.scores).toHaveLength(2)
   })
 
   it("a section 2 trigger change moves 4 → 3 → 4; a new disqualifier moves 4 → 3", async () => {
@@ -543,5 +545,92 @@ describe("reports", () => {
     })
     const empty = await createReport({ ...deps, store: new FakeStore() })
     expect(empty.scoring_version).toBe("research-v1")
+  })
+})
+
+describe("RS-L3 actor, RS-L4 unchanged scores, RS-L5 run lock", () => {
+  const OTHER = { actor_type: "admin" as const, actor_id: "user_01ABC" }
+
+  it("records the actor on candidates, score rows, candidate updates and reports", async () => {
+    const { deps, store } = setup(2)
+    await generateCandidates(deps, OTHER)
+    expect(store.candidates.every((c) => c.actor_id === "user_01ABC")).toBe(
+      true
+    )
+    await scoreCandidates(deps, { actor: ACTOR })
+    expect(store.scores.every((s) => s.actor_id === "test")).toBe(true)
+    expect(store.scores[0].actor_type).toBe("system")
+    expect(store.candidates.every((c) => c.actor_id === "test")).toBe(true)
+    const r = await createReport(deps, { actor: OTHER })
+    expect(r.actor_id).toBe("user_01ABC")
+    expect(r.actor_type).toBe("admin")
+  })
+
+  it("adds a score row only when the result changed", async () => {
+    const { deps, store, source } = setup(2)
+    await generateCandidates(deps, ACTOR)
+    await scoreCandidates(deps, { actor: ACTOR })
+    const again = await scoreCandidates(deps, { actor: OTHER })
+    expect(store.scores).toHaveLength(2)
+    expect(again.scored.map((s) => s.score_id).sort()).toEqual(
+      store.scores.map((s) => s.id).sort()
+    )
+    source.facts.set("splink_2", { supplier: { status: "paused" } })
+    const changed = await scoreCandidates(deps, { actor: OTHER })
+    expect(store.scores).toHaveLength(3)
+    expect(changed.disqualified[0].unchanged).toBeUndefined()
+    expect(changed.scored[0].unchanged).toBe(true)
+  })
+
+  it("a concurrent run gets 409 run_in_progress and the lock is released after a run or a failure", async () => {
+    const { deps, store } = setup(2)
+    await generateCandidates(deps, ACTOR)
+    const token = await store.acquireRunLock("research_run:store", 60_000)
+    expect(token).toBeTruthy()
+    for (const run of [
+      () => scoreCandidates(deps, { actor: ACTOR }),
+      () => generateCandidates(deps, ACTOR),
+    ]) {
+      await expect(run()).rejects.toMatchObject({
+        code: "run_in_progress",
+        status: 409,
+      })
+    }
+    await store.releaseRunLock(token!)
+    await expect(scoreCandidates(deps, { actor: ACTOR })).resolves.toBeTruthy()
+    expect(store.locks.size).toBe(0)
+    deps.source.listLinksWithProduct = async () => {
+      throw new Error("boom")
+    }
+    await expect(generateCandidates(deps, ACTOR)).rejects.toThrow("boom")
+    expect(store.locks.size).toBe(0)
+  })
+
+  it("a failed lock release neither masks the run's error nor fails a good run", async () => {
+    const { deps, store } = setup(1)
+    const spy = jest.spyOn(console, "error").mockImplementation(() => {})
+    store.releaseRunLock = async () => {
+      throw new Error("db down")
+    }
+    await expect(scoreCandidates(deps, { actor: ACTOR })).resolves.toBeTruthy()
+    store.locks.clear()
+    deps.source.listLinksWithProduct = async () => {
+      throw new Error("boom")
+    }
+    await expect(generateCandidates(deps, ACTOR)).rejects.toThrow("boom")
+    expect(spy).toHaveBeenCalledTimes(2)
+    spy.mockRestore()
+  })
+
+  it("an invalid score request never takes the lock", async () => {
+    const { deps, store } = setup(1)
+    const token = await store.acquireRunLock("research_run:store", 60_000)
+    await expect(
+      scoreCandidates(deps, {
+        actor: ACTOR,
+        candidate_ids: Array.from({ length: MAX_IDS + 1 }, (_, i) => `c${i}`),
+      })
+    ).rejects.toMatchObject({ code: "invalid_request" })
+    await store.releaseRunLock(token!)
   })
 })

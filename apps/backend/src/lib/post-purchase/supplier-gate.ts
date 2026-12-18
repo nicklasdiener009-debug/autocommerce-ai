@@ -6,7 +6,11 @@
  * module.
  */
 export type SupplierGateReason =
-  "order_cancelled" | "order_status_unknown" | "refund_pending" | "risk_review"
+  | "order_cancelled"
+  | "order_status_unknown"
+  | "refund_pending"
+  | "risk_review"
+  | "cancellation_requested"
 
 export function supplierSubmissionBlockers(input: {
   /** Medusa order status ("pending", "completed", "canceled", ...); null when unread. */
@@ -15,6 +19,13 @@ export function supplierSubmissionBlockers(input: {
   has_pending_refund: boolean
   /** The order is held in order_ops `risk_review` (an admin has not released it). */
   risk_review_open?: boolean
+  /**
+   * order_ops is `cancellation_requested` (a customer asked to cancel; the
+   * request parks supplier submission until an admin decides, contract
+   * section 9 self-service) or `cancelled` (an admin approved the
+   * cancellation, which never cancels the Medusa order itself).
+   */
+  cancellation_open?: boolean
 }): SupplierGateReason[] {
   const out: SupplierGateReason[] = []
   const status = input.order_status
@@ -29,5 +40,6 @@ export function supplierSubmissionBlockers(input: {
   }
   if (input.has_pending_refund) out.push("refund_pending")
   if (input.risk_review_open) out.push("risk_review")
+  if (input.cancellation_open) out.push("cancellation_requested")
   return out
 }
