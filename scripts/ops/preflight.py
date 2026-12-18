@@ -61,6 +61,8 @@ SPECS = [
     ("STRIPE_WEBHOOK_SECRET", "webhook", True, None, "Stripe webhook signing secret"),
     ("CHECKOUT_RETURN_SECRET", "secret", True, None, "branch: signs checkout return links"),
     ("CHECKOUT_RETURN_SECRET_PREVIOUS", "secret", False, None, "branch: rotation, optional"),
+    ("ORDER_LINK_SECRET", "secret", True, None, "signs order-status links in mails"),
+    ("ORDER_LINK_SECRET_PREVIOUS", "secret", False, None, "rotation, verify-only, optional"),
     ("LOG_HASH_SECRET", "secret", True, None, "branch: hashes identifiers in logs"),
     ("PII_HASH_SECRET", "secret", True, None, "branch: HMAC of sender e-mail"),
     ("SUPPORT_EMAIL_HASH_KEY", "secret", True, None, "support e-mail hashing"),
