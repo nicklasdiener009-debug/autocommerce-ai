@@ -635,7 +635,10 @@ class PostPurchaseModuleService extends MedusaService({
       governance_key: string
       authorization: Authorization
       actor: Actor
-      /** Fresh payment facts; required to resubmit a failed refund (admin only). */
+      /**
+       * Fresh payment facts of the refund's payment: the amount is re-checked
+       * against them (B132-02). Required to resubmit a failed refund.
+       */
       retry_payment?: PaymentFacts | null
     },
     @MedusaContext() sharedContext: Context = {}
@@ -652,7 +655,10 @@ class PostPurchaseModuleService extends MedusaService({
       governance_key: string
       authorization: Authorization
       actor: Actor
-      /** Fresh payment facts; required to resubmit a failed refund (admin only). */
+      /**
+       * Fresh payment facts of the refund's payment: the amount is re-checked
+       * against them (B132-02). Required to resubmit a failed refund.
+       */
       retry_payment?: PaymentFacts | null
     },
     @MedusaContext() sharedContext: Context = {}
@@ -698,18 +704,24 @@ class PostPurchaseModuleService extends MedusaService({
       requireAdmin(actor)
       if (!input.retry_payment)
         throw invalidState("a failed refund is resubmitted with payment facts")
-      const payment = check(paymentSchema, input.retry_payment)
-      if (
-        payment.payment_id !== r.payment_id ||
-        payment.currency !== r.currency
-      )
-        throw invalidState("the payment facts do not belong to this refund")
       if (r.governance_key && !r.governance_confirmed_at)
         throw new PostPurchaseError(
           "governance_unconfirmed",
           409,
           "the previous attempt is not confirmed to governance; reconcile first"
         )
+    }
+    // B132-02: the captured money may have been refunded elsewhere since the
+    // request was created (Medusa admin, Stripe dashboard), so every
+    // submission with fresh payment facts re-checks the amount under the
+    // order lock, before anything is sent to Stripe.
+    if (input.retry_payment) {
+      const payment = check(paymentSchema, input.retry_payment)
+      if (
+        payment.payment_id !== r.payment_id ||
+        payment.currency !== r.currency
+      )
+        throw invalidState("the payment facts do not belong to this refund")
       checkRefundAmount(
         r.amount_minor,
         refundCapacity({

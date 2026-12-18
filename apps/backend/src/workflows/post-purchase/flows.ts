@@ -328,6 +328,10 @@ async function executeRefundLocked(
       409,
       "the payment has no provider reference to refund"
     )
+  // B132-02: every submission re-checks the amount against fresh payment
+  // facts (money may have been refunded elsewhere since the request).
+  if (!retry_payment && refund.payment_id)
+    retry_payment = singlePayment(facts, refund.payment_id)
   const attempt = refund.attempt + 1
   // SEC-0915-58: refuse a self-approved approval before governance consumes it.
   if (input.approval_id)
