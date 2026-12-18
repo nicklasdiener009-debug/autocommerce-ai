@@ -21,6 +21,7 @@ Paths are relative to `apps/backend` unless they start with `apps/`; run command
 
 | dir | key | § | entry | targeted test |
 |---|---|---|---|---|
+| admin-audit | admin_audit | - | index.ts,service.ts,models,migrations | pnpm test:integration:modules -- src/modules/admin-audit |
 | catalogue-import | catalogue_import | - | index.ts,service.ts,models,migrations | pnpm test:integration:modules -- src/modules/catalogue-import |
 | commerce-analytics | commerce_analytics | PL§2 | index.ts,service.ts,models,migrations | pnpm test:integration:modules -- src/modules/commerce-analytics |
 | commerce-ceo | commerce_ceo | - | index.ts,service.ts,models,migrations | pnpm test:integration:modules -- src/modules/commerce-ceo |
@@ -65,7 +66,7 @@ Paths are relative to `apps/backend` unless they start with `apps/`; run command
 | catalogue-import | 3 | catalogue-import |
 | commerce-ceo | 11 | commerce-ceo |
 | exceptions | 5 | finance-exceptions |
-| finance | 4 | finance-exceptions, finance-ledger-producers |
+| finance | 5 | finance-exceptions, finance-ledger-producers |
 | governance | 14 | governance, order-ops-governance, supplier-orders-governance |
 | invoices | 3 | invoices |
 | launch | 10 | launch-candidates, store-launch |
