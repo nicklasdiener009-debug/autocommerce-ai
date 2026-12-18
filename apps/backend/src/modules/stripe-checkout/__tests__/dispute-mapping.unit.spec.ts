@@ -149,6 +149,58 @@ describe("mapDisputeEvent (B157-02)", () => {
     ).toMatchObject({ action: "dispute", reason: null, charge_id: null })
   })
 
+  it("unusual shapes fall back or are refused (branch coverage)", () => {
+    // object without a string id, or a non-string/non-object reference
+    expect(
+      mapDisputeEvent(
+        ev("charge.dispute.created", { payment_intent: { id: 5 } })
+      )
+    ).toMatchObject({ reason: "missing_payment_intent" })
+    expect(
+      mapDisputeEvent(ev("charge.dispute.created", { payment_intent: 7 }))
+    ).toMatchObject({ reason: "missing_payment_intent" })
+    expect(
+      mapDisputeEvent(ev("charge.dispute.created", { charge: {} }))
+    ).toMatchObject({ action: "dispute", charge_id: null })
+    expect(
+      mapDisputeEvent(ev("charge.dispute.created", { charge: 7 }))
+    ).toMatchObject({ action: "dispute", charge_id: null })
+    // no data, non-string id, missing currency / status / reason / dates
+    expect(
+      mapDisputeEvent({
+        id: "evt_1",
+        type: "charge.dispute.created",
+        livemode: false,
+      } as unknown as Stripe.Event)
+    ).toMatchObject({ reason: "not_a_dispute" })
+    expect(
+      mapDisputeEvent(ev("charge.dispute.created", { id: 5 }))
+    ).toMatchObject({ reason: "invalid_dispute_id" })
+    expect(
+      mapDisputeEvent(ev("charge.dispute.created", { currency: undefined }))
+    ).toMatchObject({ reason: "invalid_currency" })
+    expect(
+      mapDisputeEvent(ev("charge.dispute.created", { status: undefined }))
+    ).toMatchObject({ reason: "invalid_status" })
+    expect(
+      mapDisputeEvent(ev("charge.dispute.created", { amount: NaN }))
+    ).toMatchObject({ reason: "invalid_amount" })
+    const m = mapDisputeEvent(
+      ev(
+        "charge.dispute.created",
+        { reason: 5, created: 1.5 },
+        { created: "x" }
+      ),
+      NOW
+    )
+    expect(m).toMatchObject({
+      action: "dispute",
+      reason: null,
+      dispute_created_at: NOW,
+      event_created_at: NOW,
+    })
+  })
+
   it("dispute events never map to a payment-session action", () => {
     for (const t of [
       "charge.dispute.created",
