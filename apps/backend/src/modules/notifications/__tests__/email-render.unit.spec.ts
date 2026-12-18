@@ -298,3 +298,34 @@ describe("order status link in the confirmation (AG-016-05)", () => {
     )
   })
 })
+
+describe.each(
+  (["nl-NL", "de-DE"] as const).flatMap((l) =>
+    ["return-received", "refund-issued", "return-rejected"].map(
+      (t) => [l, t] as const
+    )
+  )
+)("returns flow mail snapshot %s %s (B128-05)", (loc, tpl) => {
+  const r = render(
+    tpl,
+    {
+      locale: loc,
+      display_id: 1042,
+      currency_code: "eur",
+      amount: 12.1,
+      reason: "Artikel gebruikt <b>",
+    },
+    opts
+  )
+  it("matches the snapshot", () => {
+    expect(r.subject).toMatchSnapshot()
+    expect(r.text).toMatchSnapshot()
+  })
+  it("never promises a shipping refund or an amount before the check", () => {
+    expect(r.text).not.toMatch(/verzend|shipping|versandkosten|porto/i)
+    if (tpl === "return-received") expect(r.text).not.toMatch(/12[,.]10/)
+  })
+  it("escapes the rejection reason in html", () => {
+    expect(r.html).not.toContain("<b>")
+  })
+})
