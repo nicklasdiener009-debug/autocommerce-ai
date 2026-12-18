@@ -137,6 +137,8 @@ function setup(
     send?: () => Promise<any>
     isPaused?: DispatchDeps["isPaused"]
     onPauseExpired?: DispatchDeps["onPauseExpired"]
+    isHardBounced?: DispatchDeps["isHardBounced"]
+    onHardBounced?: DispatchDeps["onHardBounced"]
   } = {}
 ) {
   const clock = { t: 1_000_000 }
@@ -164,6 +166,8 @@ function setup(
     now: () => clock.t,
     isPaused: opts.isPaused,
     onPauseExpired: opts.onPauseExpired,
+    isHardBounced: opts.isHardBounced,
+    onHardBounced: opts.onHardBounced,
   }
   return { clock, store, logs, sends, deps }
 }
@@ -716,5 +720,117 @@ describe("reasonFromError with non-Error values", () => {
   )
   it("reads the code from a plain object message", () => {
     expect(reasonFromError({ message: "x ac-mail:smtp_4xx" })).toBe("smtp_4xx")
+  })
+})
+
+describe("hard bounce gate (B115-01)", () => {
+  const customer = (): Prepared => ({
+    kind: "ready",
+    to: "guest@example.com",
+    data: { display_id: 1 },
+    pause: { action: "customer_message.send", sales_channel_id: "sc_1" },
+  })
+  const run = (
+    isHardBounced: DispatchDeps["isHardBounced"],
+    prepared = customer,
+    onHardBounced: DispatchDeps["onHardBounced"] = async () => {}
+  ) => {
+    const s = setup({
+      prepared,
+      isPaused: async () => false,
+      isHardBounced,
+      onHardBounced,
+    })
+    return enqueueAndAttempt(s.deps, "order-confirmation", "order_1").then(
+      (r) => ({ r, s })
+    )
+  }
+
+  it("a hard-bounced recipient gets no customer mail", async () => {
+    const seen: unknown[] = []
+    const { r, s } = await run(async (to, subject) => {
+      seen.push([to, subject])
+      return true
+    })
+    expect(r).toBe("skipped")
+    expect(s.sends).toHaveLength(0)
+    expect([...s.store.rows.values()][0]).toMatchObject({
+      status: "skipped",
+      last_error: "hard_bounced",
+    })
+    expect(seen[0]).toEqual([
+      "guest@example.com",
+      { action: "customer_message.send", sales_channel_id: "sc_1" },
+    ])
+  })
+  it("opens an exception for the skipped mail (IR-W2-102 M1)", async () => {
+    const opened: unknown[] = []
+    const { r } = await run(
+      async () => true,
+      customer,
+      async (row, subject) => {
+        opened.push([row.template, row.subject_id, subject.action])
+      }
+    )
+    expect(r).toBe("skipped")
+    expect(opened).toEqual([
+      ["order-confirmation", "order_1", "customer_message.send"],
+    ])
+  })
+  it("if the exception cannot be opened the row is retried, never dropped silently", async () => {
+    for (const hook of [
+      async () => {
+        throw new Error("port down")
+      },
+      undefined,
+    ]) {
+      const s = setup({
+        prepared: customer,
+        isPaused: async () => false,
+        isHardBounced: async () => true,
+        onHardBounced: hook,
+      })
+      expect(
+        await enqueueAndAttempt(s.deps, "order-confirmation", "order_1")
+      ).toBe("retry")
+      expect([...s.store.rows.values()][0]).toMatchObject({
+        status: "retry",
+        last_error: "hard_bounce_exception_failed",
+      })
+      expect(s.sends).toHaveLength(0)
+    }
+  })
+  it("a suppressed but not hard-bounced recipient still gets order mail", async () => {
+    const { r, s } = await run(async () => false)
+    expect(r).toBe("sent")
+    expect(s.sends).toHaveLength(1)
+  })
+  it("a failing check never loses the mail", async () => {
+    const { r, s } = await run(async () => {
+      throw new Error("db down")
+    })
+    expect(r).toBe("sent")
+    expect(s.logs.join("\n")).toContain("bounce_check_failed")
+  })
+  it("a lost lease while skipping changes nothing", async () => {
+    const s = setup({
+      prepared: customer,
+      isPaused: async () => false,
+      isHardBounced: async () => true,
+      onHardBounced: async () => {},
+    })
+    s.store.markFinal = async () => false
+    expect(
+      await enqueueAndAttempt(s.deps, "order-confirmation", "order_1")
+    ).toBe("busy")
+  })
+  it("operator mail without a pause subject is never checked", async () => {
+    let called = false
+    const { r } = await run(
+      async () => ((called = true), true),
+      () => ({ kind: "ready", to: "ops@example.com", data: {} })
+    )
+    expect(r).toBe("sent")
+    expect(called).toBe(false)
   })
 })
