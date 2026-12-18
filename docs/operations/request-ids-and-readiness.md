@@ -32,6 +32,12 @@ Each check times out after 2 s. The body holds only `ok`/`fail`/`skipped` (no ho
 
 Use `/health` for "is the process alive" (restart decision) and `/ready` for "should it receive traffic / is the pipeline working" (alerting, deploy gates).
 
+## External uptime monitor and deep health (B156-07/08)
+- An external uptime checker (any outside service) calls the public `GET /health` only. It answers `OK` and exposes nothing else. `/ready` is also public and returns only up/down per check, but the uptime monitor does not need it.
+- `GET /health/deep` is not for outside monitors. It needs the header `x-ac-health-token` equal to `HEALTH_DEEP_TOKEN` (at least 32 random characters, kept in the secret store, never in git). A missing, wrong or short token, or an unset `HEALTH_DEEP_TOKEN`, returns 404 with no database or Redis call.
+- Send the token only from the private on-VM probe ([observability.md section 3](observability.md#3-alert-proposal-free-tooling-only)). Never put it in a third-party monitor's config.
+- Owner to-do at launch: generate `HEALTH_DEEP_TOKEN` (`openssl rand -hex 32`) and store it as a secret. `scripts/ops/preflight.py` lists it as an optional secret.
+
 Honest limits:
 - The queue check measures backlog, not worker liveness: a dead worker shows up only once the backlog passes the limit. A heartbeat is a follow-up.
 - The key `RedisEventBusService:events-queue:wait` is read from the code of `@medusajs/event-bus-redis` 2.23.1 (`new Queue("events-queue", { prefix: this.constructor.name })`), not the default `bull:` prefix. Re-check it on every Medusa upgrade (staging: `redis-cli keys 'RedisEventBusService:*'`).
