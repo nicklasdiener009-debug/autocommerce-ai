@@ -135,6 +135,8 @@ Paths are relative to `apps/backend` unless they start with `apps/`; run command
 - Spreading a Medusa service (`{...svc}`) loses its methods; use `Object.create(svc)`.
 
 ## Reporting
+Agent-to-agent messages and worker reports use the one-line A2A format (DONE, REV, FAIL, Q, ASSIGN, DEC): see the A2A section and rules 1-7 in [07-token-efficiency-policy.md](07-token-efficiency-policy.md). Human-facing posts stay plain language.
+
 Report once: branch, head SHA, base, gates with counts, what was simulated, interpretations, and open points. Mark nothing verified yourself; the lead and an independent reviewer do. Template: [completion-report.md](templates/completion-report.md).
 
 ## Change log
