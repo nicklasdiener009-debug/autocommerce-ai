@@ -73,6 +73,7 @@ SPECS = [
     ("CHECKOUT_RETURN_SECRET_PREVIOUS", "secret", False, None, "branch: rotation, optional"),
     ("ORDER_LINK_SECRET", "secret", True, None, "signs order-status links in mails"),
     ("ORDER_LINK_SECRET_PREVIOUS", "secret", False, None, "rotation, verify-only, optional"),
+    ("HEALTH_DEEP_TOKEN", "secret", False, None, "x-ac-health-token for GET /health/deep; unset = route answers 404"),
     ("LOG_HASH_SECRET", "secret", True, None, "branch: hashes identifiers in logs"),
     ("PII_HASH_SECRET", "secret", True, None, "branch: HMAC of sender e-mail"),
     ("SUPPORT_EMAIL_HASH_KEY", "secret", True, None, "support e-mail hashing"),

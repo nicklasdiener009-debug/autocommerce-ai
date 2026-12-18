@@ -70,6 +70,35 @@ medusaIntegrationTestRunner({
       expect((await get(`orders?store_id=${A}`, {})).status).toBe(401)
     })
 
+    it("refuses a secret API key on every kind and records the refusal (B156-07)", async () => {
+      const key = await container.resolve(Modules.API_KEY).createApiKeys({
+        title: "exports secret key",
+        type: "secret",
+        created_by: "user_exports",
+      })
+      const apiKey = {
+        headers: {
+          authorization: `Basic ${Buffer.from(`${key.token}:`).toString("base64")}`,
+        },
+      }
+      for (const kind of ["orders", "refunds", "exceptions", "ORDERS"]) {
+        const r = await get(`${kind}?store_id=${A}`, apiKey)
+        expect(r.status).toBe(403)
+        expect(String(JSON.stringify(r.data))).not.toContain("buyer-a@")
+      }
+      // Case and trailing-slash variants reach the same handler.
+      expect((await get(`orders/?store_id=${A}`, apiKey)).status).toBe(403)
+      await new Promise((r) => setTimeout(r, 200))
+      const rows = (await (
+        container.resolve("admin_audit") as any
+      ).listAdminAudits({ actor_id: key.id, method: "GET" }, { take: 20 })) as {
+        status: number
+        route: string
+      }[]
+      expect(rows.length).toBeGreaterThanOrEqual(1)
+      expect(rows.every((x) => x.status === 403)).toBe(true)
+    })
+
     it("orders: only this store's orders, csv headers, e-mail present", async () => {
       const r = await get(`orders?store_id=${A}`)
       expect(r.status).toBe(200)
