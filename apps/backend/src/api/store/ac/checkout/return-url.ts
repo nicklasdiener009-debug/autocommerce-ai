@@ -13,6 +13,8 @@ import { stripeOptionsFromEnv } from "../../../../modules/stripe-checkout/client
 import {
   assertLivePaymentsForStore,
   LivePaymentsStoreError,
+  LiveStripeConfigError,
+  providerStripeKey,
   LiveStripeKeyError,
 } from "../../../../modules/stripe-checkout/guard"
 import { formatLog } from "../../../../lib/log"
@@ -50,16 +52,18 @@ export async function resolveReturnBase(
   // B115-02: with a live Stripe key only stores on AC_LIVE_PAYMENT_STORES
   // may start checkout; the demo store (no profile) never pays live.
   try {
-    assertLivePaymentsForStore(
-      profile?.id ?? null,
-      stripeOptionsFromEnv().apiKey
-    )
+    // B132-08 (IR-W2-101 A3): check the request-time key AND the key the
+    // provider was built with at boot, so the two can never disagree.
+    for (const key of [stripeOptionsFromEnv().apiKey, providerStripeKey()]) {
+      assertLivePaymentsForStore(profile?.id ?? null, key)
+    }
   } catch (e) {
     // LiveStripeKeyError: stripeOptionsFromEnv refused the key under the
     // policy (IR-W2-101 L1); same 409 + log as an unlisted store, never a 500.
     if (
       e instanceof LivePaymentsStoreError ||
-      e instanceof LiveStripeKeyError
+      e instanceof LiveStripeKeyError ||
+      e instanceof LiveStripeConfigError
     ) {
       logger.warn(
         formatLog("checkout", "start.live_payments_refused", {

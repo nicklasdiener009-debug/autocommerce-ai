@@ -1,4 +1,7 @@
-import { EMAIL_EVENTS_PATH } from "./hooks/email-events/route"
+import {
+  EMAIL_EVENTS_PATH,
+  emailEventsRateLimit,
+} from "./hooks/email-events/route"
 import {
   authenticate,
   defineMiddlewares,
@@ -418,6 +421,8 @@ export default defineMiddlewares({
       method: ["POST"],
       matcher: EMAIL_EVENTS_PATH,
       bodyParser: { preserveRawBody: true },
+      // B132-08 (IR-W2-102 L3): per-IP limit before the HMAC work.
+      middlewares: [emailEventsRateLimit],
     },
     // Stripe webhook body parser (B115-05): raw bytes for the signature and
     // an explicit 1 MB limit. A STATIC entry, so it wins Medusa's body-parser

@@ -29,7 +29,11 @@ import type {
   WebhookActionResult,
 } from "@medusajs/framework/types"
 import { createStripeClient, type StripeCheckoutOptions } from "./client"
-import { assertStripeKeyAllowed } from "./guard"
+import {
+  assertStripeKeyAllowed,
+  isLiveStripeSecret,
+  recordProviderStripeKey,
+} from "./guard"
 import { toCents } from "./money"
 import { verifyStripeEvent, WORKER_TOLERANCE_SECONDS } from "./signature"
 import {
@@ -111,12 +115,20 @@ class StripeCheckoutProviderService extends AbstractPaymentProvider<StripeChecko
     this.logger_ = container.logger
     this.options_ = options
     this.stripe_ = createStripeClient(options)
+    // B132-08 (IR-W2-101 A3): checkout start also checks this key.
+    recordProviderStripeKey(options.apiKey)
+  }
+
+  protected keyName(): string {
+    return isLiveStripeSecret(this.options_.apiKey)
+      ? "STRIPE_LIVE_SECRET_KEY"
+      : "STRIPE_TEST_SECRET_KEY"
   }
 
   protected client(): Stripe {
     // B119-10 (IR-W2-101 I-1): every Stripe call (create, retrieve, expire)
     // goes through here, so the live policy is re-checked before each one.
-    assertStripeKeyAllowed(this.options_.apiKey, "STRIPE_TEST_SECRET_KEY")
+    assertStripeKeyAllowed(this.options_.apiKey, this.keyName())
     if (!this.stripe_) {
       throw new MedusaError(
         MedusaError.Types.INVALID_DATA,
@@ -204,7 +216,21 @@ class StripeCheckoutProviderService extends AbstractPaymentProvider<StripeChecko
     // B119-10 (IR-W2-101 H1): re-check the key against the live policy
     // BEFORE any Stripe call, so a live Checkout Session is never created
     // while the payment paths are TEST-only (guard.ts LIVE_PAYMENT_PATHS_READY).
-    assertStripeKeyAllowed(this.options_.apiKey, "STRIPE_TEST_SECRET_KEY")
+    assertStripeKeyAllowed(this.options_.apiKey, this.keyName())
+    // B132-08 (IR-W2-101 L2): provider-side store check. A live session needs
+    // a return base signed by the checkout start route (which ran the
+    // per-store allowlist); the STOREFRONT_URL fallback (demo store, or a
+    // core workflow that skipped the start route) never pays live.
+    if (isLiveStripeSecret(this.options_.apiKey) && !input.returnTo.signed) {
+      this.warn("checkout_session.live_without_store", {
+        payment_session_id: sessionId,
+        order_ref: orderRef,
+      })
+      throw new MedusaError(
+        MedusaError.Types.NOT_ALLOWED,
+        "This store cannot take payments right now"
+      )
+    }
     const client = this.client()
     const session = await client.checkout.sessions.create(
       {

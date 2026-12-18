@@ -33,7 +33,8 @@ Generate each secret with `openssl rand -hex 32`, different per environment, sto
 | `STOREFRONT_URL` | links in mails | |
 | `MEDUSA_WORKER_MODE` | `shared`, `server` or `worker` | jobs run only in worker or shared |
 | `TRUSTED_PROXY_HOPS` | proxies in front of the backend | rate limits need the real client IP |
-| `STRIPE_TEST_SECRET_KEY` | Stripe secret key | TEST key only until D-020 is superseded (section E) |
+| `STRIPE_TEST_SECRET_KEY` | Stripe secret key | TEST key only, always; a live key here never boots (B132-08) |
+| `STRIPE_LIVE_SECRET_KEY`, `STRIPE_LIVE_WEBHOOK_SECRET` | Live key and its webhook secret | Leave unset until D-020 is superseded (section E); code-gated off |
 | `STRIPE_WEBHOOK_SECRET` | `whsec_...` | new one per environment; rotate for live |
 | `CHECKOUT_RETURN_SECRET` (branch) | signs checkout return links | `_PREVIOUS` only during rotation |
 | `LOG_HASH_SECRET` (branch) | hashes identifiers in logs | rotating breaks matching of old hashes |
