@@ -1085,23 +1085,32 @@ medusaIntegrationTestRunner({
       // The supplier sells its last unit elsewhere; our sync writes 0 while
       // the customer is on the Stripe page.
       await setStock(SKU, 0)
-      const ps = (await cartState(cartId)).payment_collection.payment_sessions[0]
+      const ps = (await cartState(cartId)).payment_collection
+        .payment_sessions[0]
       const e = signedEvent(
         "checkout.session.completed",
         stripe.markPaid(ps.data.checkout_session_id)
       )
       expect((await deliver(e.payload, e.header)).status).toBe(200)
       expect(await settledOrderCount([cartId])).toBe(0)
-      expect(await stock(SKU)).toEqual({ stocked: 0, reserved: 0, reservationRows: 0 })
+      expect(await stock(SKU)).toEqual({
+        stocked: 0,
+        reserved: 0,
+        reservationRows: 0,
+      })
       const previous = process.env.PAYMENT_UNRECONCILED_MINUTES
       process.env.PAYMENT_UNRECONCILED_MINUTES = "0"
       try {
-        const st = await get(`/store/ac/orders/${started.data.order_ref}/status`, {
-          "x-ac-order-token": started.data.access_token,
-        })
+        const st = await get(
+          `/store/ac/orders/${started.data.order_ref}/status`,
+          {
+            "x-ac-order-token": started.data.access_token,
+          }
+        )
         expect(st.data.state).toBe("needs_attention")
       } finally {
-        if (previous === undefined) delete process.env.PAYMENT_UNRECONCILED_MINUTES
+        if (previous === undefined)
+          delete process.env.PAYMENT_UNRECONCILED_MINUTES
         else process.env.PAYMENT_UNRECONCILED_MINUTES = previous
       }
     })
@@ -1134,7 +1143,8 @@ medusaIntegrationTestRunner({
       try {
         // The AG8-21 state: supplier has none, stocked held at the order's 2.
         await setStock(SKU, 2)
-        const { createOrderWorkflow } = await import("@medusajs/medusa/core-flows")
+        const { createOrderWorkflow } =
+          await import("@medusajs/medusa/core-flows")
         const { result: order } = await createOrderWorkflow(container).run({
           input: {
             region_id: seed.region_ids.nl,
@@ -1159,13 +1169,23 @@ medusaIntegrationTestRunner({
             quantity: 2,
           },
         ])
-        expect(await stock(SKU)).toEqual({ stocked: 2, reserved: 2, reservationRows: 2 })
-        expect((await adminPost(`/admin/orders/${order.id}/cancel`)).status).toBe(200)
+        expect(await stock(SKU)).toEqual({
+          stocked: 2,
+          reserved: 2,
+          reservationRows: 2,
+        })
+        expect(
+          (await adminPost(`/admin/orders/${order.id}/cancel`)).status
+        ).toBe(200)
         // order.canceled: the release subscriber lowers stocked to the supplier's 0.
         await waitFor(async () => (await stock(SKU)).stocked === 0, {
           timeoutMs: 30_000,
         })
-        expect(await stock(SKU)).toEqual({ stocked: 0, reserved: 0, reservationRows: 0 })
+        expect(await stock(SKU)).toEqual({
+          stocked: 0,
+          reserved: 0,
+          reservationRows: 0,
+        })
       } finally {
         await offers.deleteSupplierOffers([offer.id])
         await products.updateProducts(productId, { external_id: oldExternal })
