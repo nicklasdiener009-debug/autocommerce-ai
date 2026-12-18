@@ -51,6 +51,29 @@ describe("B135-08 M2: supplier stock release sweep job", () => {
     )
   })
 
+  it("logs an anonymous batch failure and continues with the remaining variants", async () => {
+    const variants = Array.from({ length: SWEEP_BATCH + 1 }, (_, i) => `v${i}`)
+    ids.mockResolvedValue(variants)
+    reconcile
+      .mockRejectedValueOnce({ message: "private details" })
+      .mockResolvedValueOnce(variants.slice(SWEEP_BATCH))
+    expect(await sweep(container)).toEqual({ lowered: 1, failed: 1 })
+    expect(logger.error.mock.calls).toEqual([
+      ["[supplier] stock_release_sweep.batch_failed code=error"],
+    ])
+    expect(recordJobFailure).toHaveBeenCalledTimes(1)
+  })
+
+  it("records a nameless offer lookup failure without attempting a batch", async () => {
+    ids.mockRejectedValueOnce(null)
+    expect(await sweep(container)).toEqual({ lowered: 0, failed: 1 })
+    expect(reconcile).not.toHaveBeenCalled()
+    expect(logger.error.mock.calls).toEqual([
+      ["[supplier] stock_release_sweep.failed code=error"],
+    ])
+    expect(recordJobFailure).toHaveBeenCalledTimes(1)
+  })
+
   it("never throws when the offer list cannot be read", async () => {
     ids.mockRejectedValue(new Error("down"))
     expect(await sweep(container)).toEqual({ lowered: 0, failed: 1 })

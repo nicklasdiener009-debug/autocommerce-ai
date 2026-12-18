@@ -1,0 +1,157 @@
+#!/usr/bin/env python3
+"""Draft release notes from the agent ledger and worker reports.
+
+Usage (Python 3.11+ stdlib only):
+  python3 scripts/org/release_notes.py [--ledger F] [--reports DIR] [--out F] [--since ISO]
+
+Sections separate accepted work from pending reviews, review history,
+decisions and owner to-dos. No deployment status is inferred.
+The output is a draft for the lead to edit; it is regenerated, not merged by hand.
+"""
+import argparse
+import re
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import ledger  # noqa: E402
+
+ROOT = Path(__file__).resolve().parents[2]
+DEFAULT_OUT = ROOT / "docs/RELEASE-NOTES-draft.md"
+DEFAULT_REPORTS = Path("/mnt/project-files")
+OWNER_TODO = re.compile(r"owner(?:'s)?\s*(?:to-?do|must|action)", re.I)
+# Never copy anything key-shaped into the notes.
+SECRETISH = re.compile(r"(?:(?:sk|rk|pk)_(?:live|test)_|whsec_)[A-Za-z0-9_]{6,}|[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[a-z]{2,}", re.I)
+
+
+def _clean(text, limit=160):
+    text = SECRETISH.sub("[redacted]", " ".join(str(text).split()))
+    return text if len(text) <= limit else text[: limit - 1] + "…"
+
+
+def _report_path(ref, reports):
+    if not isinstance(ref, str) or not ref or "\x00" in ref:
+        return None
+    p = Path(ref)
+    root = Path(reports).resolve()
+    candidates = [root / p]
+    if p.name == ref:
+        candidates.append(root / "reports-0915" / p)
+    for candidate in candidates:
+        try:
+            resolved = candidate.resolve()
+            if resolved.is_relative_to(root) and resolved.is_file():
+                return resolved
+        except (OSError, RuntimeError):
+            continue
+    return None
+
+
+BOILERPLATE = re.compile(r"^(branch|base|gates|ci|pushed|no pr|head)\b", re.I)
+
+
+def summary_line(path, brief_id=""):
+    """The report title (H1 without the brief ID), else the first prose line."""
+    first = ""
+    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        s = line.strip()
+        if s.startswith("# "):
+            title = s[2:].strip()
+            if brief_id and title.startswith(brief_id):
+                title = title[len(brief_id):].lstrip(" :.-")
+            if title:
+                return _clean(title)
+        s = s.lstrip("-* ").strip()
+        if not first and s and not s.startswith("#") and not BOILERPLATE.match(s):
+            if brief_id and s.startswith(brief_id):
+                s = s[len(brief_id):].lstrip(" :.-")
+            first = _clean(s)
+    return first
+
+
+def ref_of(e):
+    return str(e.get("ref") or e.get("rep") or "")
+
+
+def ir_of(e):
+    if e.get("ir"):
+        return str(e["ir"])
+    m = re.search(r"IR-W2-(\d+)", ref_of(e))
+    return m.group(1) if m else ""
+
+
+def owner_todos(path):
+    out = []
+    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        if OWNER_TODO.search(line):
+            s = _clean(line.strip().lstrip("-* ").strip(), 240)
+            if s and not re.search(r"\bnone\b", s, re.I):
+                out.append(s)
+    return out
+
+
+def build(events, reports, since=""):
+    def in_window(event):
+        return event is not None and str(event.get("t", "")) >= since
+
+    # Earlier events establish branch ownership and ambiguous commit prefixes.
+    rows = ledger.status(events)
+    events = [e for e in events if in_window(e)]
+    approved, pending, todos, seen = [], [], [], set()
+    for r in rows:
+        d = r["done"]
+        if d is None or r["state"] in ("dropped", "superseded", "FAIL"):
+            continue
+        rev = r["rev"]
+        if not (in_window(d) or in_window(rev)):
+            continue
+        tag = f" (IR-{ir_of(rev)} {rev.get('v')})" if rev is not None and ir_of(rev) else ""
+        rp = None
+        for report in reversed(r["reports"]):
+            rp = _report_path(ref_of(report), reports)
+            if rp:
+                break
+        text = summary_line(rp, r["id"]) if rp else ""
+        sha = ledger._short(d.get("sha"))
+        section = approved if r["accepted_done"] else pending
+        section.append(f"- {r['id']} `{sha}` {r['state']}{tag}" + (f": {text}" if text else ""))
+        if rp:
+            for t in owner_todos(rp):
+                if t not in seen:
+                    seen.add(t)
+                    todos.append(f"- {t} ({r['id']})")
+    fixes = []
+    for e in events:
+        if e["ev"] == "REV" and ir_of(e):
+            counts = f"H{e.get('h', 0)} M{e.get('m', 0)} L{e.get('l', 0)}"
+            line = f"- IR-{ir_of(e)} {e['id']} `{ledger._short(e.get('sha'))}` {e.get('v', '?')} {counts}"
+            if line not in fixes:
+                fixes.append(line)
+    decisions = []
+    for e in events:
+        if e["ev"] == "DEC":
+            why = f": {_clean(e['why'])}" if e.get("why") else ""
+            decisions.append(f"- {e['id']} = {_clean(e.get('pick', '?'))}{why}")
+    parts = ["# Release notes (draft)", "",
+             "Generated by `python3 scripts/org/release_notes.py` from the agent ledger. Draft: edit before publishing.", ""]
+    for title, items in (("Accepted", approved), ("Awaiting review or fixes", pending),
+                         ("Reviews (history)", fixes), ("Decisions", decisions), ("Owner to-dos", todos)):
+        parts += [f"## {title}", ""] + (items or ["- none"]) + [""]
+    return SECRETISH.sub("[redacted]", "\n".join(parts))
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    p.add_argument("--ledger", default=ledger.path())
+    p.add_argument("--reports", default=str(DEFAULT_REPORTS))
+    p.add_argument("--out", default=str(DEFAULT_OUT))
+    p.add_argument("--since", default="", help="only events at or after this ISO time")
+    a = p.parse_args(argv)
+    text = build(ledger.load(a.ledger), Path(a.reports), a.since)
+    Path(a.out).write_text(text, encoding="utf-8")
+    print(f"wrote {a.out} ({text.count(chr(10))} lines)")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,5 +1,10 @@
 import { MedusaError } from "@medusajs/framework/utils"
 import {
+  attributeBudgetIds,
+  cartUsageActions,
+  cartUsageContext,
+  num,
+  PROMOTION_LIMIT_MESSAGE,
   isUsageLimitError,
   overrunEvidence,
   promotionLimitProblem,
@@ -239,7 +244,10 @@ describe("honourPaidOverrun (decision F1)", () => {
     const { svc } = fakeModule({ limit: 1, used: 1 })
     const other = honourPaidOverrun(
       async () => {
-        throw new MedusaError(MedusaError.Types.NOT_ALLOWED, "Promotion X is not active.")
+        throw new MedusaError(
+          MedusaError.Types.NOT_ALLOWED,
+          "Promotion X is not active."
+        )
       },
       () => jest.fn()
     )
@@ -352,5 +360,80 @@ describe("grantRoom for per-attribute budgets", () => {
     expect(
       await overrunNeeds(svc, a, { customer_email: "y@example.test" })
     ).toHaveLength(0)
+  })
+})
+
+describe("promotion inputs and campaign aggregation", () => {
+  it("normalises stored counters and Medusa decimal representations", () => {
+    expect(
+      [
+        null,
+        undefined,
+        "3",
+        { numeric: 4 },
+        { value: "5" },
+        { toJSON: () => "6" },
+        { valueOf: () => 7 },
+      ].map(num)
+    ).toEqual([0, 0, 3, 4, 5, 6, 7])
+    expect(PROMOTION_LIMIT_MESSAGE).toContain("remove it")
+  })
+  it("ignores incomplete carts, missing codes and unrelated budget types", () => {
+    expect(cartUsageContext({ email: "g@example.test" })).toEqual({
+      customer_email: "g@example.test",
+      customer_id: null,
+    })
+    expect(promotionLimitProblem(undefined)).toBeNull()
+    expect(
+      cartUsageActions({ items: [null, {}, { adjustments: [null, {}] }] })
+    ).toEqual([])
+    const promos = ["future", "spend_by_attribute"].map((type) =>
+      promo({ code: type, campaign: { budget: { id: type, type, limit: 1 } } })
+    )
+    expect(
+      usageNeeds(
+        promos,
+        [
+          ...promos.map((p) => ({ code: p.code!, amount: 2 })),
+          { code: "", amount: 1 },
+        ],
+        {},
+        jest.fn()
+      )
+    ).toEqual([])
+  })
+  it("combines item and shipping spend per customer and looks up one usage", () => {
+    const budget = {
+      id: "b",
+      type: "spend_by_attribute",
+      limit: 6,
+      attribute: "customer_id",
+    }
+    const promotions = ["A", "B"].map((code) =>
+      promo({ code, id: code, campaign: { budget } })
+    )
+    const c = {
+      ...cart(promotions),
+      items: [{ adjustments: [{ code: "A", amount: "2" }] }],
+      shipping_methods: [{ adjustments: [{ code: "B", amount: 3 }] }],
+    }
+    expect(promotionLimitProblem(c)).toBeNull()
+    const lookup = jest.fn().mockReturnValue(2)
+    expect(promotionLimitProblem(c, lookup)).toMatchObject({
+      scope: "budget_attribute",
+      add: 5,
+      used: 2,
+      limit: 6,
+    })
+    expect(lookup).toHaveBeenCalledTimes(1)
+    expect(lookup).toHaveBeenCalledWith("b", "cus_1")
+    expect(
+      attributeBudgetIds([
+        ...promotions,
+        promo(),
+        promo({ campaign: { budget: { id: "u", type: "use_by_attribute" } } }),
+        promo({ campaign: { budget: { id: "s", type: "usage" } } }),
+      ])
+    ).toEqual(["b", "u"])
   })
 })

@@ -1,6 +1,7 @@
 import StripeCheckoutProviderService from "../service"
 import {
   normalizeReturnBase,
+  ReturnSecretConfigError,
   returnSigningKeys,
   signReturnBase,
   verifyReturnBase,
@@ -89,6 +90,7 @@ describe("normalizeReturnBase", () => {
     "https://store.example/?next=evil",
     "https://store.example/#x",
     "https://store.example?",
+    "https://store.example:99999",
     "not a url",
     "",
     `https://store.example/${"a".repeat(2048)}`,
@@ -377,6 +379,12 @@ describe("return URL key rotation", () => {
     }
     expect(message).toContain("CHECKOUT_RETURN_SECRET_PREVIOUS")
     expect(message).not.toContain("short-previous-value")
+  })
+
+  it("rejects a short dedicated secret with a configuration error", () => {
+    expect(() =>
+      stripeOptionsFromEnv({ CHECKOUT_RETURN_SECRET: "short" })
+    ).toThrow(ReturnSecretConfigError)
   })
 
   it("requires CHECKOUT_RETURN_SECRET in production when a Stripe key is set", () => {
