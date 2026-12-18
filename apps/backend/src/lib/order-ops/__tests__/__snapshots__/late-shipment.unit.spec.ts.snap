@@ -1,0 +1,49 @@
+// Jest Snapshot v1, https://goo.gl/fbAQLP
+
+exports[`delay mail de: snapshot, no promise, informal 1`] = `
+{
+  "subject": "Deine Bestellung ist noch nicht versendet",
+  "text": "Hallo,
+
+Deine Bestellung wurde noch nicht versendet, und das dauert länger als erwartet. Wir sprechen mit dem Lieferanten und melden uns, sobald es Neuigkeiten gibt.
+
+Dein Widerrufsrecht bleibt bestehen. Fragen? Antworte über den sicheren Link in deiner Bestellbestätigung.
+
+Bestellung: order_01
+
+Mit freundlichen Grüßen
+Kundenservice",
+}
+`;
+
+exports[`delay mail en: snapshot, no promise, informal 1`] = `
+{
+  "subject": "Your order has not shipped yet",
+  "text": "Hello,
+
+Your order has not shipped yet and it is taking longer than we expected. We are talking to the supplier and will let you know as soon as there is news.
+
+Your right of withdrawal is unchanged. Questions? Reply through the secure link in your order confirmation.
+
+Order: order_01
+
+Kind regards,
+Customer service",
+}
+`;
+
+exports[`delay mail nl: snapshot, no promise, informal 1`] = `
+{
+  "subject": "Je bestelling is nog niet verzonden",
+  "text": "Hallo,
+
+Je bestelling is nog niet verzonden en dat duurt langer dan we verwacht hadden. We spreken met de leverancier en laten het je weten zodra er nieuws is.
+
+Je herroepingsrecht blijft gelden. Vragen? Antwoord via de beveiligde link in je orderbevestiging.
+
+Bestelling: order_01
+
+Met vriendelijke groet,
+Klantenservice",
+}
+`;
