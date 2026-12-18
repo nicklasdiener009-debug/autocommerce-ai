@@ -65,7 +65,7 @@ SPECS = [
     ("PII_HASH_SECRET", "secret", True, None, "branch: HMAC of sender e-mail"),
     ("SUPPORT_EMAIL_HASH_KEY", "secret", True, None, "support e-mail hashing"),
     ("MARKETING_CONSENT_HASH_KEY", "secret", True, None, "consent e-mail hashing"),
-    ("MAIL_TRANSPORT", "enum", True, ("smtp", "log", "off"), "real mail needs smtp"),
+    ("MAIL_TRANSPORT", "enum", True, ("smtp", "noop"), "real mail needs smtp (noop renders only; memory is tests only)"),
     ("MAIL_FROM", "text", True, None, "sender address"),
     ("MAIL_SUPPORT_CONTACT", "text", True, None, "support contact in mails"),
     ("SMTP_HOST", "text", False, None, "required when MAIL_TRANSPORT=smtp"),
