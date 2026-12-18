@@ -122,7 +122,7 @@
         "salesUnreadable": "{{count}} Bestellung(en) mit unlesbarer Zahlung fehlen im Umsatz.",
         "exceptionsBySeverity": "Offene Ausnahmen",
         "approvalsPending": "Offene Freigaben",
-        "pausesTitle": "Pause-Schalter",
+        "pausesTitle": "Pausen",
         "pausesNone": "Keine Pause aktiv.",
         "supportTitle": "Support (7 Tage)",
         "supportEscalatedNow": "Aktuell eskaliert: {{count}}",
@@ -279,6 +279,9 @@
     },
     "support": {
       "cases": "Supportfälle ({{count}})",
+      "range": "{{from}}-{{to}} von {{count}}",
+      "prev": "Zurück",
+      "next": "Weiter",
       "priority": "Priorität",
       "category": "Kategorie",
       "language": "Sprache",
