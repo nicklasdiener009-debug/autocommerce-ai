@@ -1,12 +1,19 @@
 import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
 import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
-import { deepHealth, type DeepPorts } from "../../../lib/ready/deep"
+import {
+  HEALTH_DEEP_HEADER,
+  deepHealth,
+  deepProbeAllowed,
+  type DeepPorts,
+} from "../../../lib/ready/deep"
 import { redisPorts } from "../../../lib/ready/redis"
 
 /**
  * GET /health/deep (B138-03c): 200 when Postgres, Redis (if configured),
- * migrations and Stripe config presence are fine, 503 otherwise. Public, so
- * ok/fail only. Never calls Stripe.
+ * migrations and Stripe config presence are fine, 503 otherwise. ok/fail
+ * only, never calls Stripe. B156-07: needs the probe secret (header
+ * x-ac-health-token = HEALTH_DEEP_TOKEN); without it, or with the token
+ * unset, 404 like an unknown route, and no check runs.
  */
 export const deepPortsOf = (req: MedusaRequest): DeepPorts => {
   const pg = () =>
@@ -37,7 +44,11 @@ export const deepPortsOf = (req: MedusaRequest): DeepPorts => {
 }
 
 export async function GET(req: MedusaRequest, res: MedusaResponse) {
-  const result = await deepHealth(deepPortsOf(req), process.env)
   res.setHeader("Cache-Control", "no-store")
+  if (!deepProbeAllowed(req.get?.(HEALTH_DEEP_HEADER), process.env)) {
+    res.status(404).json({ code: "not_found", message: "not found" })
+    return
+  }
+  const result = await deepHealth(deepPortsOf(req), process.env)
   res.status(result.healthy ? 200 : 503).json(result)
 }

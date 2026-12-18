@@ -15,6 +15,7 @@ import { exceptions } from "../../exceptions/shared"
 import { parse } from "../../lifecycle/shared"
 import { id, sendError } from "../../finance/shared"
 import { postPurchaseService } from "../../post-purchase/shared"
+import { requireUser } from "../../order-ops/shared"
 
 const isoDate = z.iso.datetime({ offset: true })
 const query = z.strictObject({
@@ -34,11 +35,15 @@ function tooLarge(res: MedusaResponse) {
 
 /**
  * GET /admin/ac/exports/{orders|refunds|exceptions}?store_id&from&to
- * CSV for the owner (admin users and admin API keys, store-scoped). RFC 4180,
+ * CSV for the owner (signed-in admin users only, store-scoped; B156-07: a
+ * secret API key gets 403, the orders file holds buyer e-mails and names;
+ * every download, refused ones too, is audited as admin.sensitive_read).
+ * RFC 4180,
  * injection-safe; 400 `range_too_large` above EXPORT_MAX_ROWS rows. Only the
  * orders export carries personal data (buyer e-mail and shipping name).
  */
 export async function GET(req: MedusaRequest, res: MedusaResponse) {
+  if (!(await requireUser(req, res))) return
   const kind = req.params?.kind as ExportKind
   if (!EXPORT_KINDS.includes(kind)) {
     res.status(404).json({ code: "not_found", message: "export not found" })
