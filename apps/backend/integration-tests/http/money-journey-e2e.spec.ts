@@ -43,7 +43,10 @@ import {
 } from "../../src/lib/supplier-orders/registry"
 import { SimulationSupplierOrderConnector } from "../../src/lib/supplier-orders/simulation"
 import { ensureInvoice } from "../../src/lib/invoicing/issue"
-import { releaseSupplierCancelledReservations } from "../../src/lib/supplier-orders/release-cancelled"
+import {
+  releaseSupplierCancelledReservations,
+  reReserveRoutedLines,
+} from "../../src/lib/supplier-orders/release-cancelled"
 import { FINANCE_LEDGER_MODULE } from "../../src/modules/finance-ledger"
 import { INVOICING_MODULE } from "../../src/modules/invoicing"
 import { STORE_LAUNCH_MODULE } from "../../src/modules/store-launch"
@@ -706,6 +709,100 @@ medusaIntegrationTestRunner({
         expect(
           (list.data.refunds as any[]).every((r) => r.status === "succeeded")
         ).toBe(true)
+    })
+
+    it("a line cancelled at one supplier and re-routed is reserved again, once (IR-W2-172 M1)", async () => {
+      const cart = await spost("/store/carts", {
+        region_id: seed.region_ids.nl,
+      })
+      const cartId = cart.data.cart.id as string
+      for (const [sku, quantity] of [
+        [SKU_A, 1],
+        [SKU_B, 2],
+      ] as const)
+        expect(
+          (
+            await spost(`/store/carts/${cartId}/line-items`, {
+              variant_id: variants[sku],
+              quantity,
+            })
+          ).status
+        ).toBe(200)
+      await spost(`/store/carts/${cartId}`, {
+        email: TEST_EMAIL,
+        shipping_address: NL_ADDRESS,
+        billing_address: NL_ADDRESS,
+      })
+      const opts = await sget(`/store/shipping-options?cart_id=${cartId}`)
+      await spost(`/store/carts/${cartId}/shipping-methods`, {
+        option_id: opts.data.shipping_options[0].id,
+      })
+      expect((await spost(`/store/ac/checkout/${cartId}/start`)).status).toBe(
+        200
+      )
+      const session = stripe.markPaid([...stripe.sessions.keys()][0])
+      const { payload, header } = signedEvent(
+        "checkout.session.completed",
+        session
+      )
+      expect((await deliver(payload, header)).status).toBe(200)
+      const [link] = await waitFor(async () => {
+        const l = await ordersForCart(container, cartId)
+        return l.length ? l : null
+      })
+      const order_id = link.order_id as string
+      const query = container.resolve(ContainerRegistrationKeys.QUERY)
+      const { data } = await query.graph({
+        entity: "order",
+        fields: ["items.id", "items.variant_id"],
+        filters: { id: order_id },
+      })
+      const lineB = data[0].items.find(
+        (i: any) => i.variant_id === variants[SKU_B]
+      ).id as string
+      expect((await reservations([lineB])).get(lineB)).toBe(2)
+
+      const created = await apost(SO, { store_id: store(), order_id })
+      expect(created.status).toBe(201)
+      let soB: any
+      for (const so of created.data.supplier_orders as any[]) {
+        const read = await aget(`${SO}/${so.id}?store_id=${store()}`)
+        if (
+          read.data.supplier_order.items.some(
+            (i: any) => i.order_line_id === lineB
+          )
+        )
+          soB = read.data.supplier_order
+      }
+      await apost(`${SO}/${soB.id}/submit`, { store_id: store() })
+      await waitFor(async () => {
+        const read = await aget(`${SO}/${soB.id}?store_id=${store()}`)
+        return read.data.supplier_order?.status === "accepted" ? true : null
+      })
+      const cancel = await apost(`${SO}/${soB.id}/cancel`, {
+        store_id: store(),
+        reason_code: "supplier_out_of_stock",
+      })
+      expect([cancel.status, cancel.data.result]).toEqual([200, "cancelled"])
+      await waitFor(async () =>
+        (await reservations([lineB])).get(lineB) === 0 ? true : null
+      )
+
+      // Re-route: a new supplier-order generation for line B.
+      const again = await apost(SO, { store_id: store(), order_id })
+      expect(again.status).toBe(201)
+      const fresh = (again.data.supplier_orders as any[]).filter(
+        (s) => s.id !== soB.id && s.status !== "cancelled"
+      )
+      expect(fresh.length).toBeGreaterThan(0)
+      await waitFor(async () =>
+        (await reservations([lineB])).get(lineB) === 2 ? true : null
+      )
+      // A replay reserves nothing more.
+      for (const s of fresh)
+        expect(await reReserveRoutedLines(container, store(), s.id)).toEqual([])
+      await settle(4)
+      expect((await reservations([lineB])).get(lineB)).toBe(2)
     })
   },
 })

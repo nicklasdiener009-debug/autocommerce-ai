@@ -18,6 +18,7 @@ Last verified: 33cb9017 (PR 120 head, branch claude/prompt-009-015-wave-2c). Pat
 - Everything scoped by store_id; reads without store_id are refused.
 - Events ac.supplier_order.* are emitted from the service with the idempotency key.
 - A line cancelled at every supplier holding it releases its Medusa reservation once (subscriber supplier-order-cancelled-release, lib/supplier-orders/release-cancelled.ts, B156-01).
+- A re-routed line (new generation after a cancel) is reserved again once (subscriber supplier-order-created-reserve, IR-W2-172 M1).
 - A parcel on a cancellation_requested or bought-then-cancelled supplier order raises one cancellation_conflict/shipment_after_cancel (holds refunds); a local cancel before purchase raises nothing (B156-01).
 
 ## Test commands

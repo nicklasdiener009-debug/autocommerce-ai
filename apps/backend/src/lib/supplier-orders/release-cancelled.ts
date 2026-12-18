@@ -2,7 +2,10 @@ import type { MedusaContainer } from "@medusajs/framework/types"
 import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
 import { supplierCancelledUnits } from "../post-purchase/returns"
 import { SUPPLIER_ORDER_MODULE } from "../../modules/supplier-order"
-import { reconcileReleasedStock } from "../supplier/sync/medusa"
+import {
+  reconcileReleasedStock,
+  restoreReservedFloor,
+} from "../supplier/sync/medusa"
 
 type SupplierOrders = {
   listScoped: (
@@ -46,6 +49,9 @@ export async function releaseSupplierCancelledReservations(
   const full = await Promise.all(
     supplier_orders.map((o) => so.getSupplierOrder(o.id, store_id))
   )
+  // Routing assigns whole lines to one supplier order (routing.ts), so a
+  // line cancelled at every supplier holding it is cancelled in full and its
+  // whole reservation goes (IR-W2-172 L1).
   const lines = supplierCancelledUnits(full).map((l) => l.order_line_id)
   if (!lines.length) return []
   const inventory = container.resolve(Modules.INVENTORY) as any
@@ -71,4 +77,114 @@ export async function releaseSupplierCancelledReservations(
     await inventory.deleteReservationItemsByLineItem(released)
   })
   return released
+}
+
+/**
+ * IR-W2-172 M1: a line released after a supplier cancel and then re-routed
+ * (a new supplier-order generation, createFromRouting) is held for the order
+ * again: every line of the new supplier order that has no reservation gets
+ * one for its full quantity, at a location of the order's sales channel
+ * holding the item (else any location holding it). Supplier-owned levels are
+ * then raised to their reservations (floor, never above), as B135-08 does
+ * after a refused cancel. A first generation finds the checkout's
+ * reservations and changes nothing; a replay finds the new ones. Returns the
+ * re-reserved line ids.
+ */
+export async function reReserveRoutedLines(
+  container: MedusaContainer,
+  store_id: string,
+  supplier_order_id: string
+): Promise<string[]> {
+  const so = container.resolve(SUPPLIER_ORDER_MODULE) as {
+    getSupplierOrder: (
+      id: string,
+      store_id: string
+    ) => Promise<{
+      order_id: string
+      status: string
+      items: { order_line_id: string; quantity: number }[]
+    }>
+  }
+  const row = await so.getSupplierOrder(supplier_order_id, store_id)
+  if (!row || row.status === "cancelled" || !row.items?.length) return []
+  const lineIds = [...new Set(row.items.map((i) => i.order_line_id))]
+  const query = container.resolve(ContainerRegistrationKeys.QUERY) as any
+  const { data } = await query.graph({
+    entity: "order",
+    fields: [
+      "sales_channel_id",
+      "items.id",
+      "items.quantity",
+      "items.variant_id",
+      "items.variant.manage_inventory",
+      "items.variant.inventory_items.inventory_item_id",
+      "items.variant.inventory_items.required_quantity",
+    ],
+    filters: { id: row.order_id },
+  })
+  const order = data?.[0]
+  const items = ((order?.items ?? []) as any[]).filter(
+    (i) => lineIds.includes(i?.id) && i?.variant?.manage_inventory
+  )
+  if (!items.length) return []
+  let channelLocations: string[] = []
+  if (typeof order.sales_channel_id === "string") {
+    const sc = await query.graph({
+      entity: "sales_channel",
+      fields: ["stock_locations.id"],
+      filters: { id: order.sales_channel_id },
+    })
+    channelLocations = ((sc.data?.[0]?.stock_locations ?? []) as any[]).map(
+      (l) => l.id as string
+    )
+  }
+  const inventory = container.resolve(Modules.INVENTORY) as any
+  const wanted = items.flatMap((i) =>
+    ((i.variant.inventory_items ?? []) as any[]).map((inv) => ({
+      line_item_id: i.id as string,
+      variant_id: i.variant_id as string,
+      inventory_item_id: inv.inventory_item_id as string,
+      quantity: Number(i.quantity) * Number(inv.required_quantity ?? 1),
+    }))
+  )
+  if (!wanted.length) return []
+  const keys = [...new Set(wanted.map((w) => w.inventory_item_id))]
+  const levels = (await inventory.listInventoryLevels(
+    { inventory_item_id: keys },
+    { take: null }
+  )) as { inventory_item_id: string; location_id: string }[]
+  const locationOf = (item: string) => {
+    const at = levels.filter((l) => l.inventory_item_id === item)
+    return (at.find((l) => channelLocations.includes(l.location_id)) ?? at[0])
+      ?.location_id
+  }
+  const done: string[] = []
+  await (container.resolve(Modules.LOCKING) as any).execute(keys, async () => {
+    const held = (await inventory.listReservationItems(
+      { line_item_id: lineIds },
+      { take: null }
+    )) as { line_item_id: string }[]
+    const create = wanted.filter(
+      (w) =>
+        !held.some((h) => h.line_item_id === w.line_item_id) &&
+        locationOf(w.inventory_item_id)
+    )
+    if (!create.length) return
+    await inventory.createReservationItems(
+      create.map((w) => ({
+        line_item_id: w.line_item_id,
+        inventory_item_id: w.inventory_item_id,
+        location_id: locationOf(w.inventory_item_id),
+        quantity: w.quantity,
+      }))
+    )
+    done.push(...new Set(create.map((w) => w.line_item_id)))
+  })
+  if (done.length) {
+    const variantIds = wanted
+      .filter((w) => done.includes(w.line_item_id))
+      .map((w) => w.variant_id)
+    await restoreReservedFloor(container, variantIds)
+  }
+  return done
 }
