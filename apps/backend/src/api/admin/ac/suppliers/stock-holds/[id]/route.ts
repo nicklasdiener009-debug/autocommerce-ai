@@ -19,7 +19,7 @@ const ackBody = z.strictObject({ decision: z.literal("acknowledge") })
  */
 export async function POST(req: MedusaRequest, res: MedusaResponse) {
   if (!ROUTE_ID.test(req.params.id ?? "")) return notFound(res, "hold")
-  const actor = requireUser(req, res)
+  const actor = await requireUser(req, res)
   if (!actor) return
   const body = parseBody(ackBody, req, res)
   if (!body) return
