@@ -13,6 +13,7 @@ type AuthClass =
 
 const NON_ADMIN: Record<string, AuthClass> = {
   "ready/route.ts": "public-probe",
+  "ac/unsubscribe/route.ts": "public-token",
   "store/ac/storefront-config/route.ts": "public-probe",
   "store/ac/feed/route.ts": "public-rate-limited",
   "store/ac/checkout/[cart_id]/start/route.ts": "public-rate-limited",

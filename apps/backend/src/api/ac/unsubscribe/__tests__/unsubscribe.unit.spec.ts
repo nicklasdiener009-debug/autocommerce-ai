@@ -1,25 +1,24 @@
-import { POST } from "../consent/unsubscribe/route"
-import { unsubscribeFlow } from "../../../../../workflows/marketing-ops/flows"
+import { POST } from "../route"
+import { unsubscribeFlow } from "../../../../workflows/marketing-ops/flows"
 import {
   signUnsubscribeToken,
   verifyUnsubscribeToken,
-} from "../../../../../lib/marketing-ops/unsubscribe-link"
+} from "../../../../lib/marketing-ops/unsubscribe-link"
 
-jest.mock("../../../../../workflows/marketing-ops/flows", () => ({
+jest.mock("../../../../workflows/marketing-ops/flows", () => ({
   unsubscribeFlow: jest.fn(),
 }))
 
 const SUBJECT = `msub_${"a".repeat(64)}`
 const KEY = "k".repeat(40)
 
-function call(query: Record<string, string>, channels: string[] = ["sc_A"]) {
+function call(query: Record<string, string>) {
   const res: any = { statusCode: 0, body: undefined }
   res.status = (c: number) => ((res.statusCode = c), res)
   res.json = (b: unknown) => ((res.body = b), res)
   const req: any = {
     query,
     scope: {},
-    publishable_key_context: { sales_channel_ids: channels },
   }
   return POST(req, res).then(() => res)
 }
@@ -52,7 +51,7 @@ describe("one-click unsubscribe", () => {
     )
   })
 
-  it("answers the same 400 for bad token, wrong store channel or bad shape", async () => {
+  it("answers the same 400 for bad token, token for another store or bad shape", async () => {
     const token = signUnsubscribeToken("sc_A", SUBJECT)!
     const bad = [
       await call({
@@ -60,7 +59,7 @@ describe("one-click unsubscribe", () => {
         subject_key: SUBJECT,
         token: "y".repeat(43),
       }),
-      await call({ store_id: "sc_A", subject_key: SUBJECT, token }, ["sc_Z"]),
+      await call({ store_id: "sc_Z", subject_key: SUBJECT, token }),
       await call({ store_id: "sc_A", subject_key: "nope", token }),
     ]
     for (const r of bad) {

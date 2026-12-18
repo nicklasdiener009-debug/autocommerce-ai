@@ -14,8 +14,14 @@ export async function proxy(request: NextRequest) {
     process.env
   )
   if (down) return down as NextResponse
-  const [, locale, , handle] = request.nextUrl.pathname.split("/")
-  if (!isLocale(locale) || !handle) return NextResponse.next()
+  const [, locale, section, handle, extra] = request.nextUrl.pathname.split("/")
+  if (
+    !isLocale(locale) ||
+    section !== "products" ||
+    !handle ||
+    extra !== undefined
+  )
+    return NextResponse.next()
   if ((await productGate(locale, handle)) === "ok") return NextResponse.next()
   const url = request.nextUrl.clone()
   url.pathname = `/${locale}/products/${handle}/not-found`
