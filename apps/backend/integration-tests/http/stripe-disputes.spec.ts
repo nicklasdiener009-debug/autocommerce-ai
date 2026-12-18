@@ -213,6 +213,82 @@ medusaIntegrationTestRunner({
       expect(all).toHaveLength(0)
     })
 
+    it("inquiry -> funds_withdrawn books once when the money moves; closed lost adds nothing (IR-W2-173 M1)", async () => {
+      const pi = `pi_test_disp_g_${Date.now()}`
+      const o = await disputedOrder(pi)
+      const d = dispute(`dp_test_g_${Date.now()}`, pi, {
+        status: "warning_needs_response",
+      })
+      expect((await deliver("charge.dispute.created", d)).status).toBe(200)
+      expect(await rowsOf(o.order_id)).toHaveLength(0)
+
+      const withdrawn = { ...d, status: "needs_response" }
+      expect(
+        (await deliver("charge.dispute.funds_withdrawn", withdrawn)).status
+      ).toBe(200)
+      expect(
+        (await deliver("charge.dispute.funds_withdrawn", withdrawn)).status
+      ).toBe(200)
+      let rows = await rowsOf(o.order_id)
+      expect(rows.map((r) => [r.kind, Number(r.amount_minor)])).toEqual([
+        ["chargeback", -5000],
+      ])
+
+      expect(
+        (await deliver("charge.dispute.closed", { ...d, status: "lost" }))
+          .status
+      ).toBe(200)
+      rows = await rowsOf(o.order_id)
+      expect(rows).toHaveLength(1)
+      expect(await exceptionsOf(o.order_id)).toHaveLength(1)
+    })
+
+    it("funds_reinstated then closed won: one reversal, net zero", async () => {
+      const pi = `pi_test_disp_h_${Date.now()}`
+      const o = await disputedOrder(pi)
+      const d = dispute(`dp_test_h_${Date.now()}`, pi)
+      expect((await deliver("charge.dispute.created", d)).status).toBe(200)
+      expect(
+        (
+          await deliver("charge.dispute.funds_reinstated", {
+            ...d,
+            status: "under_review",
+          })
+        ).status
+      ).toBe(200)
+      expect(
+        (await deliver("charge.dispute.closed", { ...d, status: "won" })).status
+      ).toBe(200)
+      const rows = await rowsOf(o.order_id)
+      expect(rows.map((r) => [r.kind, Number(r.amount_minor)]).sort()).toEqual([
+        ["chargeback", -5000],
+        ["chargeback_reversal", 5000],
+      ])
+    })
+
+    it("closed with another amount keeps the first row and opens a finance exception (IR-W2-173 L1)", async () => {
+      const pi = `pi_test_disp_i_${Date.now()}`
+      const o = await disputedOrder(pi)
+      const d = dispute(`dp_test_i_${Date.now()}`, pi)
+      expect((await deliver("charge.dispute.created", d)).status).toBe(200)
+      expect(
+        (
+          await deliver("charge.dispute.closed", {
+            ...d,
+            status: "lost",
+            amount: 3000,
+          })
+        ).status
+      ).toBe(200)
+      const rows = await rowsOf(o.order_id)
+      expect(rows.map((r) => Number(r.amount_minor))).toEqual([-5000])
+      const ex = await exceptionsOf(o.order_id)
+      expect(ex.map((e: any) => e.reason_code).sort()).toEqual([
+        "stripe_dispute_amount_conflict",
+        "stripe_dispute_opened",
+      ])
+    })
+
     it("a live-mode dispute is refused and books nothing", async () => {
       const pi = `pi_test_disp_f_${Date.now()}`
       const o = await disputedOrder(pi)

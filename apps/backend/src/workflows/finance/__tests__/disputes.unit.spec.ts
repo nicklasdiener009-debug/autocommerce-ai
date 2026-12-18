@@ -53,8 +53,9 @@ class FakeLedger {
       throw err
     }
     const prev = this.rows.get(e.idempotency_key)
-    const same = ({ id: _id, ...a }: any) =>
-      JSON.stringify({ ...a, occurred_at: new Date(a.occurred_at) })
+    // like sameEntry(): occurred_at, recorded_by and the key are not compared
+    const same = ({ id: _id, occurred_at: _o, recorded_by: _r, ...a }: any) =>
+      JSON.stringify(a)
     if (prev) {
       if (same(prev) !== same(e))
         throw new FinanceError("idempotency_conflict", 409, "conflict")
@@ -89,6 +90,7 @@ function container(opts: { paymentRows?: any[]; links?: any[] } = {}) {
     [ContainerRegistrationKeys.LOGGER]: {
       info: (m: string) => logs.push(m),
       warn: (m: string) => logs.push(m),
+      error: (m: string) => logs.push(`ERROR ${m}`),
     },
     [FINANCE_LEDGER_MODULE]: ledger,
     [EXCEPTION_PORT_KEY]: port,
@@ -230,20 +232,96 @@ describe("recordStripeDispute (B157-02)", () => {
     ])
   })
 
-  it("closed with a changed amount keeps the first chargeback and logs the conflict", async () => {
+  it("closed with a changed amount keeps the first chargeback and opens a finance exception", async () => {
     const t = container()
     await recordStripeDispute(t.c, dispute("charge.dispute.created"))
-    const r = await recordStripeDispute(
-      t.c,
-      dispute("charge.dispute.closed", { status: "lost", amount: 1000 })
-    )
-    expect(r).toMatchObject({ created: [], existing: [] })
+    const closed = dispute("charge.dispute.closed", {
+      status: "lost",
+      amount: 1000,
+    })
+    const r = await recordStripeDispute(t.c, closed)
+    expect(r).toMatchObject({
+      created: [],
+      existing: [],
+      conflicts: ["sc_store_a:chargeback:dp_test_1:v1"],
+    })
     expect(
       t.ledger.rows.get("sc_store_a:chargeback:dp_test_1:v1").amount_minor
     ).toBe(-2590)
-    expect(t.logs.some((l) => l.includes("dispute.chargeback_conflict"))).toBe(
-      true
+    expect(t.logs.some((l) => l.includes("dispute.amount_conflict"))).toBe(true)
+    expect(t.port.opened.map((x) => x.dedupe_key)).toEqual([
+      "stripe_dispute_opened:dp_test_1",
+      "stripe_dispute_amount_conflict:dp_test_1",
+    ])
+    // a replay does not loop or add anything
+    await recordStripeDispute(t.c, closed)
+    expect(t.ledger.rows.size).toBe(1)
+    expect(t.port.opened).toHaveLength(2)
+  })
+
+  it("inquiry -> funds_withdrawn -> closed lost: one chargeback, booked when the money moved", async () => {
+    const t = container()
+    await recordStripeDispute(
+      t.c,
+      dispute("charge.dispute.created", { status: "warning_needs_response" })
     )
+    expect(t.ledger.rows.size).toBe(0)
+    const w = await recordStripeDispute(
+      t.c,
+      dispute("charge.dispute.funds_withdrawn", { status: "needs_response" })
+    )
+    expect(w).toMatchObject({
+      created: ["sc_store_a:chargeback:dp_test_1:v1"],
+      exception: { created: false },
+    })
+    const lost = await recordStripeDispute(
+      t.c,
+      dispute("charge.dispute.closed", { status: "lost" })
+    )
+    expect(lost).toMatchObject({
+      created: [],
+      existing: ["sc_store_a:chargeback:dp_test_1:v1"],
+      exception: null,
+    })
+    expect([...t.ledger.rows.values()].map((e) => e.amount_minor)).toEqual([
+      -2590,
+    ])
+    expect(t.port.opened).toHaveLength(1)
+  })
+
+  it("funds_withdrawn without a created event opens the dispute exception", async () => {
+    const t = container()
+    await recordStripeDispute(t.c, dispute("charge.dispute.funds_withdrawn"))
+    expect(t.port.opened.map((x) => x.reason_code)).toEqual([
+      "stripe_dispute_opened",
+    ])
+  })
+
+  it("funds_reinstated then closed won: one reversal, net zero, replays add nothing", async () => {
+    const t = container()
+    await recordStripeDispute(t.c, dispute("charge.dispute.created"))
+    const rein = await recordStripeDispute(
+      t.c,
+      dispute("charge.dispute.funds_reinstated", { status: "under_review" })
+    )
+    expect(rein).toMatchObject({
+      created: ["sc_store_a:chargeback_reversal:dp_test_1:v1"],
+      existing: ["sc_store_a:chargeback:dp_test_1:v1"],
+      exception: null,
+    })
+    for (let i = 0; i < 2; i++) {
+      const won = await recordStripeDispute(
+        t.c,
+        dispute("charge.dispute.closed", { status: "won" })
+      )
+      expect(won).toMatchObject({ created: [], conflicts: [] })
+    }
+    const rows = [...t.ledger.rows.values()]
+    expect(rows.map((e) => e.kind)).toEqual([
+      "chargeback",
+      "chargeback_reversal",
+    ])
+    expect(rows.reduce((a, e) => a + e.amount_minor, 0)).toBe(0)
   })
 
   it("an inquiry opens the exception but books no money", async () => {
@@ -277,7 +355,7 @@ describe("recordStripeDispute (B157-02)", () => {
     expect(r).toEqual({ status: "orphaned" })
     expect(t.ledger.rows.size).toBe(0)
     expect(t.port.opened).toHaveLength(0)
-    expect(t.logs.some((l) => l.includes("dispute.orphaned"))).toBe(true)
+    expect(t.logs.some((l) => /^ERROR .*dispute\.orphaned/.test(l))).toBe(true)
   })
 
   it("a ledger failure throws (webhook answers 500, Stripe retries) and opens nothing", async () => {

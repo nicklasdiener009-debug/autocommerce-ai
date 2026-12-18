@@ -43,7 +43,7 @@ describe("mapDisputeEvent (B157-02)", () => {
       status: "needs_response",
       reason: "fraudulent",
       funds_withdrawn: true,
-      won: false,
+      funds_reinstated: false,
       dispute_created_at: new Date(1765000000 * 1000),
       event_created_at: new Date(1765100000 * 1000),
     })
@@ -61,11 +61,36 @@ describe("mapDisputeEvent (B157-02)", () => {
     ["lost", true, false],
     ["warning_closed", false, false],
     ["prevented", false, false],
-  ])("closed %s: funds_withdrawn=%s won=%s", (status, withdrawn, won) => {
-    expect(
-      mapDisputeEvent(ev("charge.dispute.closed", { status }))
-    ).toMatchObject({ action: "dispute", funds_withdrawn: withdrawn, won })
-  })
+  ])(
+    "closed %s: funds_withdrawn=%s funds_reinstated=%s",
+    (status, withdrawn, reinstated) => {
+      expect(
+        mapDisputeEvent(ev("charge.dispute.closed", { status }))
+      ).toMatchObject({
+        action: "dispute",
+        funds_withdrawn: withdrawn,
+        funds_reinstated: reinstated,
+      })
+    }
+  )
+
+  it.each([
+    ["charge.dispute.funds_withdrawn", "needs_response", true, false],
+    // an inquiry turning into a chargeback: the event says the money moved
+    ["charge.dispute.funds_withdrawn", "warning_needs_response", true, false],
+    ["charge.dispute.funds_reinstated", "under_review", true, true],
+    ["charge.dispute.funds_reinstated", "won", true, true],
+  ])(
+    "%s (%s): funds_withdrawn=%s funds_reinstated=%s",
+    (type, status, withdrawn, reinstated) => {
+      expect(mapDisputeEvent(ev(type, { status }))).toMatchObject({
+        action: "dispute",
+        event_type: type,
+        funds_withdrawn: withdrawn,
+        funds_reinstated: reinstated,
+      })
+    }
+  )
 
   it("expanded payment_intent and charge objects give their ids", () => {
     expect(
@@ -80,7 +105,7 @@ describe("mapDisputeEvent (B157-02)", () => {
 
   it.each([
     ["charge.dispute.updated", {}, {}, "unhandled_event_type"],
-    ["charge.dispute.funds_withdrawn", {}, {}, "unhandled_event_type"],
+    ["charge.dispute.updated", { status: "won" }, {}, "unhandled_event_type"],
     ["charge.dispute.created", { object: "charge" }, {}, "not_a_dispute"],
     ["charge.dispute.created", { id: "bad id" }, {}, "invalid_dispute_id"],
     ["charge.dispute.created", {}, { livemode: true }, "livemode"],
@@ -125,7 +150,12 @@ describe("mapDisputeEvent (B157-02)", () => {
   })
 
   it("dispute events never map to a payment-session action", () => {
-    for (const t of ["charge.dispute.created", "charge.dispute.closed"]) {
+    for (const t of [
+      "charge.dispute.created",
+      "charge.dispute.closed",
+      "charge.dispute.funds_withdrawn",
+      "charge.dispute.funds_reinstated",
+    ]) {
       expect(mapStripeEvent(ev(t)).action).toBe("not_supported")
     }
   })

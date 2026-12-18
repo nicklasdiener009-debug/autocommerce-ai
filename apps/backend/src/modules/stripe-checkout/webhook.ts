@@ -176,6 +176,10 @@ export function checkoutOutcome(
 export const DISPUTE_EVENT_TYPES = [
   "charge.dispute.created",
   "charge.dispute.closed",
+  // Stripe's money events (IR-W2-173 M1): an inquiry that becomes a
+  // chargeback sends funds_withdrawn, never a second created.
+  "charge.dispute.funds_withdrawn",
+  "charge.dispute.funds_reinstated",
 ] as const
 
 export type DisputeEventType = (typeof DISPUTE_EVENT_TYPES)[number]
@@ -209,8 +213,11 @@ export type MappedDispute =
       reason: string | null
       /** True when Stripe has taken the amount out of the balance. */
       funds_withdrawn: boolean
-      /** Closed and won: Stripe has given the amount back. */
-      won: boolean
+      /**
+       * True when Stripe has given the amount back: closed as won, or a
+       * funds_reinstated event.
+       */
+      funds_reinstated: boolean
       dispute_created_at: Date
       event_created_at: Date
     }
@@ -308,10 +315,14 @@ export function mapDisputeEvent(
     currency,
     status,
     reason,
-    funds_withdrawn: (FUNDS_WITHDRAWN_STATUSES as readonly string[]).includes(
-      status
-    ),
-    won: event.type === "charge.dispute.closed" && status === "won",
+    // a money event says by itself that the funds moved, whatever the status
+    funds_withdrawn:
+      event.type === "charge.dispute.funds_withdrawn" ||
+      event.type === "charge.dispute.funds_reinstated" ||
+      (FUNDS_WITHDRAWN_STATUSES as readonly string[]).includes(status),
+    funds_reinstated:
+      event.type === "charge.dispute.funds_reinstated" ||
+      (event.type === "charge.dispute.closed" && status === "won"),
     dispute_created_at: unixDate(d.created, now),
     event_created_at: unixDate(event.created, now),
   }
