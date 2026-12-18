@@ -167,3 +167,152 @@ export function checkoutOutcome(
       return "error"
   }
 }
+
+/**
+ * Stripe disputes (chargebacks), B157-02. They are not payment-session
+ * events: the guard books them in the finance ledger and never passes them
+ * to Medusa's payment workflow (which would answer not_supported anyway).
+ */
+export const DISPUTE_EVENT_TYPES = [
+  "charge.dispute.created",
+  "charge.dispute.closed",
+] as const
+
+export type DisputeEventType = (typeof DISPUTE_EVENT_TYPES)[number]
+
+/**
+ * Dispute statuses where Stripe has withdrawn the disputed amount from the
+ * balance. Inquiries (`warning_*`) and `prevented` move no money (an appeal follows
+ * a lost dispute, so the money is already out); any status
+ * Stripe adds later is treated as "no money moved" until mapped here.
+ */
+export const FUNDS_WITHDRAWN_STATUSES = [
+  "needs_response",
+  "under_review",
+  "appeal_needs_response",
+  "appeal_under_review",
+  "won",
+  "lost",
+] as const
+
+export type MappedDispute =
+  | {
+      action: "dispute"
+      event_type: DisputeEventType
+      dispute_id: string
+      payment_intent_id: string
+      charge_id: string | null
+      amount_minor: number
+      currency: string
+      status: string
+      /** Stripe's reason code (for example `fraudulent`), no personal data. */
+      reason: string | null
+      /** True when Stripe has taken the amount out of the balance. */
+      funds_withdrawn: boolean
+      /** Closed and won: Stripe has given the amount back. */
+      won: boolean
+      dispute_created_at: Date
+      event_created_at: Date
+    }
+  | { action: "not_supported"; reason: string; dispute_id?: string }
+
+/** Statuses a closed dispute can carry. */
+const FINAL_STATUSES: readonly string[] = [
+  "won",
+  "lost",
+  "warning_closed",
+  "prevented",
+]
+
+const DISPUTE_ID = /^dp_[A-Za-z0-9_]{1,250}$/
+const PI_ID = /^pi_[A-Za-z0-9_]{1,250}$/
+const CH_ID = /^(ch|py)_[A-Za-z0-9_]{1,250}$/
+const CODE = /^[a-z][a-z0-9_]{0,63}$/
+
+const idOf = (v: unknown): string | null =>
+  typeof v === "string"
+    ? v
+    : v && typeof v === "object" && typeof (v as any).id === "string"
+      ? (v as any).id
+      : null
+
+const unixDate = (v: unknown, fallback: Date): Date =>
+  typeof v === "number" && Number.isInteger(v) && v > 0
+    ? new Date(v * 1000)
+    : fallback
+
+export const isDisputeEventType = (t: unknown): t is DisputeEventType =>
+  (DISPUTE_EVENT_TYPES as readonly unknown[]).includes(t)
+
+/** Pure mapping of a verified `charge.dispute.*` event; fails closed. */
+export function mapDisputeEvent(
+  event: Stripe.Event,
+  now: Date = new Date()
+): MappedDispute {
+  if (!isDisputeEventType(event.type)) {
+    return { action: "not_supported", reason: "unhandled_event_type" }
+  }
+  const d = event.data?.object as Partial<Stripe.Dispute> | undefined
+  if (!d || d.object !== "dispute") {
+    return { action: "not_supported", reason: "not_a_dispute" }
+  }
+  const dispute_id = typeof d.id === "string" ? d.id : ""
+  if (!DISPUTE_ID.test(dispute_id)) {
+    return { action: "not_supported", reason: "invalid_dispute_id" }
+  }
+  if (event.livemode !== false || d.livemode !== false) {
+    return { action: "not_supported", reason: "livemode", dispute_id }
+  }
+  const pi = idOf(d.payment_intent)
+  if (!pi || !PI_ID.test(pi)) {
+    return {
+      action: "not_supported",
+      reason: "missing_payment_intent",
+      dispute_id,
+    }
+  }
+  const amount = d.amount
+  if (
+    typeof amount !== "number" ||
+    !Number.isSafeInteger(amount) ||
+    amount <= 0
+  ) {
+    return { action: "not_supported", reason: "invalid_amount", dispute_id }
+  }
+  const currency = String(d.currency ?? "").toLowerCase()
+  if (!/^[a-z]{3}$/.test(currency)) {
+    return { action: "not_supported", reason: "invalid_currency", dispute_id }
+  }
+  const status = String(d.status ?? "")
+  if (!CODE.test(status)) {
+    return { action: "not_supported", reason: "invalid_status", dispute_id }
+  }
+  if (
+    event.type === "charge.dispute.closed" &&
+    !FINAL_STATUSES.includes(status)
+  ) {
+    // A closed event always carries a final status; anything else is refused
+    // rather than guessed.
+    return { action: "not_supported", reason: "status_not_final", dispute_id }
+  }
+  const charge = idOf(d.charge)
+  const reason =
+    typeof d.reason === "string" && CODE.test(d.reason) ? d.reason : null
+  return {
+    action: "dispute",
+    event_type: event.type,
+    dispute_id,
+    payment_intent_id: pi,
+    charge_id: charge && CH_ID.test(charge) ? charge : null,
+    amount_minor: amount,
+    currency,
+    status,
+    reason,
+    funds_withdrawn: (FUNDS_WITHDRAWN_STATUSES as readonly string[]).includes(
+      status
+    ),
+    won: event.type === "charge.dispute.closed" && status === "won",
+    dispute_created_at: unixDate(d.created, now),
+    event_created_at: unixDate(event.created, now),
+  }
+}
