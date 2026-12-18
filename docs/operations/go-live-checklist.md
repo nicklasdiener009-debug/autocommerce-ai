@@ -60,6 +60,8 @@ Order and evidence: [activation-checklist step 4](activation-checklist.md#4-sche
 - [ ] No value is a placeholder (`replace-with-...`, `example`, `changeme`).
 - [ ] Secrets differ between staging and production.
 
+Day-to-day routine after launch: [owner-guide.md](owner-guide.md).
+
 ## C. Preflight, backup drill, alerts
 - [ ] **Preflight passes.** Run `python3 -I scripts/ops/preflight.py <env-file>` (details: [staging runbook, Go-live preflight](staging-runbook.md#go-live-preflight-ag-015-22)). Verify: exit code 0, no `BLOCK` line, and the printed "jobs that would run" list is the one you intend. A live Stripe key is a BLOCK unless you approved it (section E).
 - [ ] **Backup runs nightly.** Timer and script: [staging runbook section 9](staging-runbook.md#9-backup-procedure-backblaze-b2-p3-04). Verify: `backup-status` is younger than 26 h and not `BACKUP_FAILED`.
