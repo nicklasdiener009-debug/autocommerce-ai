@@ -164,6 +164,7 @@ type World = {
   record: any
   logger: Record<string, jest.Mock>
   orderAccess: Record<string, jest.Mock>
+  promotion: { listPromotions: jest.Mock; listCampaignBudgetUsages: jest.Mock }
 }
 
 let world: World
@@ -184,6 +185,10 @@ function setup(carts: any[] = [validCart()], variants = [variant()]) {
       findByCart: jest.fn(async () => world.record),
       setBinding: jest.fn(async () => undefined),
       rotateToken: jest.fn(async () => "token_1"),
+    },
+    promotion: {
+      listPromotions: jest.fn(async () => []),
+      listCampaignBudgetUsages: jest.fn(async () => []),
     },
   }
 }
@@ -214,6 +219,7 @@ function req(cartId = CART, ip = "203.0.113.9") {
       execute: async (_k: string, fn: () => Promise<unknown>) => fn(),
     },
     [ORDER_ACCESS_MODULE]: world.orderAccess,
+    [Modules.PROMOTION]: world.promotion,
   }
   return {
     params: { cart_id: cartId },
@@ -649,6 +655,57 @@ describe("start: validation codes", () => {
     )
     expect(mockFlows.createSessions).not.toHaveBeenCalled()
     expect(world.orderAccess.rotateToken).not.toHaveBeenCalled()
+  })
+
+  describe("promotion usage limit (B126-02, decision F1)", () => {
+    const promoCart = () =>
+      validCart({
+        items: [
+          {
+            id: "item_1",
+            quantity: 1,
+            variant_id: "variant_1",
+            unit_price: 12.95,
+            adjustments: [{ code: "TENOFF", amount: 1 }],
+          },
+        ],
+      })
+
+    it("a promotion with no use left is refused before payment", async () => {
+      setup([promoCart()])
+      world.promotion.listPromotions.mockResolvedValue([
+        { id: "promo_1", code: "TENOFF", limit: 5, used: 5 },
+      ])
+      const r = await start()
+      expect(r.code).toBe(409)
+      expect(r.body.code).toBe("promotion_limit_reached")
+      expect(r.body.message).toMatch(/usage limit/)
+      expect(world.promotion.listPromotions).toHaveBeenCalledWith(
+        { code: ["TENOFF"] },
+        expect.anything()
+      )
+      const line = JSON.stringify(world.logger.info.mock.calls)
+      expect(line).toContain("start.promotion_limit_reached")
+      expect(line).toContain("promo_1")
+      expect(mockFlows.createSessions).not.toHaveBeenCalled()
+      expect(world.orderAccess.rotateToken).not.toHaveBeenCalled()
+    })
+
+    it("the last use left still starts checkout", async () => {
+      setup([promoCart()])
+      world.promotion.listPromotions.mockResolvedValue([
+        { id: "promo_1", code: "TENOFF", limit: 5, used: 4 },
+      ])
+      const r = await start()
+      expect(r.body.code).not.toBe("promotion_limit_reached")
+      expect(world.promotion.listPromotions).toHaveBeenCalled()
+    })
+
+    it("a cart without promotion codes reads no counters", async () => {
+      setup([validCart()])
+      await start()
+      expect(world.promotion.listPromotions).not.toHaveBeenCalled()
+    })
   })
 
   it("a malformed cart id is refused before any read", async () => {
