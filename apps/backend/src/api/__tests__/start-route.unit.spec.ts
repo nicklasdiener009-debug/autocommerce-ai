@@ -250,6 +250,9 @@ beforeAll(() => {
   delete process.env.REDIS_URL
   process.env.START_RATE_LIMIT = "100000"
   process.env.START_IP_RATE_LIMIT = "100000"
+  // B135-03 per-buyer velocity limit: every test here uses the same e-mail,
+  // so without this the 21st start in file order answers 429 (B156-04).
+  process.env.START_EMAIL_RATE_LIMIT = "100000"
 })
 
 afterAll(async () => {
