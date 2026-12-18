@@ -92,7 +92,7 @@ None of these is granted today. Each needs your decision naming scope and date. 
 - Do not set `STOREFRONT_INDEXING=1` until D is done.
 - Backend `/store/products` reaches about 26 requests/s (Medusa hydration); a proxy cache versus more processes is undecided: [load-test-reads.md](load-test-reads.md).
 - Medusa `/health` is liveness only; use `/ready` (see [request-ids-and-readiness.md](request-ids-and-readiness.md)).
-- External uptime checks use the public `/health` only; `/health/deep` needs the `x-ac-health-token` secret (`HEALTH_DEEP_TOKEN`, owner generates it at launch): [request-ids-and-readiness.md](request-ids-and-readiness.md#external-uptime-monitor-and-deep-health-b156-07-08).
+- External uptime checks use the public `/health` only; `/health/deep` needs the `x-ac-health-token` secret (`HEALTH_DEEP_TOKEN`, owner generates it at launch): [request-ids-and-readiness.md](request-ids-and-readiness.md#external-uptime-monitor-and-deep-health).
 
 ## G. Pause switches (the stop buttons)
 Stopping is always allowed, for anyone and any system. Only a signed-in admin user can lift a pause. When unsure, pause first and investigate second; a paused action waits and nothing is lost.
