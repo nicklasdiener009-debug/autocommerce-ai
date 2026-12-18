@@ -82,6 +82,7 @@ The staging design keeps the VM private (SSH tunnel only, [staging runbook](stag
 | exception backlog | more than 20 open exceptions, or any open longer than 24 h | SEV3 |
 | unreconciled payment | a new `[notifications] payment.unreconciled` line | SEV2 |
 | webhook signature failures | more than 5 `webhook.rejected` in 15 min | SEV2 |
+| held stock feed | any `supplier_stock_hold` with status `open` (log `[supplier-sync] supplier_stock_mass_zero_held`, B130-08); an admin reviews `GET /admin/ac/suppliers/stock-holds` | SEV2 |
 | uncertain spend | any governance reservation in state `uncertain` | SEV2 |
 | stuck work | `workflow_execution` not done for more than 30 min (G7) | SEV3 |
 | disk | root filesystem over 85 % | SEV2 |
@@ -120,3 +121,4 @@ Code: [apps/backend/src/lib/alerts](../../apps/backend/src/lib/alerts/index.ts) 
 - 2026-12-11 PROMPT-015 AG-015-03a: created; inventory of health checks, logs and correlation ids with file references, gaps G1-G9, outbound alert proposal with free tooling and anti-flood rules, proposed SLOs.
 - 2026-12-11 AG-015-03a review fixes (IR-W2-04): `supplier-sync` and `validation` log scopes added, G8 narrowed to catalogue import and scripts (L1); evidence re-checked on `main` 4076b02 (L4).
 - 2026-12-12 AG-015-21: alerting module (rules, dedupe, sinks), job, banner route and control-centre section, section 4.
+- 2026-12-12 B130-08: probe rule "held stock feed" (`stock_mass_zero`).

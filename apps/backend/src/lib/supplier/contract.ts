@@ -112,6 +112,14 @@ export type MappingConfig = {
   stock_max_age_minutes?: number
   cost_max_age_minutes?: number
   price_alert_threshold_bp?: number
+  /**
+   * B130-08 stock_mass_zero guard: a stock sync that would set more than
+   * this share (basis points, default 8000) of the supplier's in-stock SKUs
+   * to zero, and at least `stock_mass_zero_min_skus` (default 10) of them,
+   * is held for an admin. 10000 disables the share check.
+   */
+  stock_mass_zero_threshold_bp?: number
+  stock_mass_zero_min_skus?: number
   quarantine_fail_ratio?: number
   rest?: RestConfig
 }
