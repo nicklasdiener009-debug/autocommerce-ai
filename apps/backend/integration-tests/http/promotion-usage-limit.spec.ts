@@ -92,7 +92,10 @@ medusaIntegrationTestRunner({
     }
 
     /** Waits for the counters (usage registers next to the order link). */
-    async function settled(code: string, want: { limit: number; used: number }) {
+    async function settled(
+      code: string,
+      want: { limit: number; used: number }
+    ) {
       await waitFor(
         async () => {
           const c = await counters(code)
@@ -151,8 +154,7 @@ medusaIntegrationTestRunner({
       return id
     }
 
-    const start = (cartId: string) =>
-      post(`/store/ac/checkout/${cartId}/start`)
+    const start = (cartId: string) => post(`/store/ac/checkout/${cartId}/start`)
 
     function sessionFor(url: string) {
       const s = [...stripe.sessions.values()].find((x) => x.url === url)
@@ -227,9 +229,12 @@ medusaIntegrationTestRunner({
       const startedA = await start(a)
       expect(startedA.status).toBe(200)
       expect((await pay(startedA.data.checkout_url)).status).toBe(200)
-      await waitFor(async () => (await ordersForCart(container, a)).length > 0, {
-        timeoutMs: 40000,
-      })
+      await waitFor(
+        async () => (await ordersForCart(container, a)).length > 0,
+        {
+          timeoutMs: 40000,
+        }
+      )
       expect(await settled("LASTONE", { limit: 1, used: 1 })).toEqual({
         limit: 1,
         used: 1,

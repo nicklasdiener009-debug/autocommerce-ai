@@ -92,7 +92,9 @@ export async function overrunNeeds(
 export async function grantRoom(svc: PromotionModuleLike, needs: UsageNeed[]) {
   for (const n of needs) {
     if (n.scope === "promotion") {
-      await svc.updatePromotions([{ id: n.promotion_id, limit: n.used + n.add }])
+      await svc.updatePromotions([
+        { id: n.promotion_id, limit: n.used + n.add },
+      ])
     } else if (n.scope === "budget") {
       await svc.updateCampaignBudgets([
         { id: n.budget_id, limit: n.used + n.add },
@@ -209,7 +211,9 @@ export function containerReporter(cradle: any): OverrunReporter {
   }
   return async (needs) => {
     const logger: Logger = resolve(ContainerRegistrationKeys.LOGGER) ?? console
-    const knex: Knex | undefined = resolve(ContainerRegistrationKeys.PG_CONNECTION)
+    const knex: Knex | undefined = resolve(
+      ContainerRegistrationKeys.PG_CONNECTION
+    )
     const at = Date.now()
     for (const n of needs) {
       logger.warn(

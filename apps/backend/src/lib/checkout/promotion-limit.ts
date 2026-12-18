@@ -36,10 +36,7 @@ export const PROMOTION_LIMIT_CART_FIELDS = [
 
 /** Medusa's CampaignBudgetType values. */
 export type BudgetType =
-  | "spend"
-  | "usage"
-  | "use_by_attribute"
-  | "spend_by_attribute"
+  "spend" | "usage" | "use_by_attribute" | "spend_by_attribute"
 
 export type LimitPromotion = {
   id: string
@@ -97,7 +94,11 @@ export function num(v: unknown): number {
   if (typeof v === "number") return v
   if (typeof v === "string") return Number(v)
   if (typeof v === "object") {
-    const o = v as { numeric?: unknown; value?: unknown; toJSON?: () => unknown }
+    const o = v as {
+      numeric?: unknown
+      value?: unknown
+      toJSON?: () => unknown
+    }
     if (typeof o.numeric === "number") return o.numeric
     if (o.value !== undefined) return Number(o.value)
     if (typeof o.toJSON === "function") return Number(o.toJSON())
