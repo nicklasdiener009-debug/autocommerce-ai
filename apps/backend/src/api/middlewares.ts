@@ -6,6 +6,7 @@ import {
   type MedusaResponse,
 } from "@medusajs/framework/http"
 import { ADMIN_AC_PATH, liveAdminActor } from "./admin/ac/live-actor"
+import { AUDITED_METHODS, adminMutationAudit } from "./admin/ac/audit"
 import {
   blockStorePaymentCreation,
   hideCompletedCart,
@@ -189,6 +190,12 @@ export default defineMiddlewares({
     {
       matcher: ADMIN_AC_PATH,
       middlewares: [liveAdminActor as never],
+    },
+    // Audit line for every admin mutation (B128-03), after the actor check.
+    {
+      method: [...AUDITED_METHODS],
+      matcher: ADMIN_AC_PATH,
+      middlewares: [adminMutationAudit as never],
     },
     // Catalogue import (catalogue-import.md section 2): admin-only (Medusa
     // authenticates every /admin route), larger JSON body for the 5 MB file.
