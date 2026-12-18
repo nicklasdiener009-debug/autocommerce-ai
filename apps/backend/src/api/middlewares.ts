@@ -543,7 +543,10 @@ export default defineMiddlewares({
         // refund_required and a cancellation_conflict exception (AG-015-F01,
         // commerce-operations.md 4.8 and 12), checked inside the lock.
         matcher === "/admin/orders/:id/*"
-          ? orderMoneyLock(target, [paidCancelInsideLock, stockReleaseInsideLock])
+          ? orderMoneyLock(target, [
+              paidCancelInsideLock,
+              stockReleaseInsideLock,
+            ])
           : matcher === "/admin/payments/:id/*"
             ? // IR-W2-131: no refund while a shipment_after_cancel exception is open.
               orderMoneyLock(target, [refuseHeldPaymentRefund])
