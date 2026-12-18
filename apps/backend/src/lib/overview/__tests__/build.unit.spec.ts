@@ -59,11 +59,15 @@ describe("salesFrom", () => {
         orders: 2,
         captured_minor: 1000,
         unreadable_orders: 1,
+        complete: true,
+        orders_exact: true,
       })
       expect(s.last_7_days).toEqual({
         orders: 3,
         captured_minor: 3500,
         unreadable_orders: 1,
+        complete: true,
+        orders_exact: true,
       })
     })
   })
