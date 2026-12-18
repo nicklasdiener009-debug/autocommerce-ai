@@ -17,6 +17,8 @@ Last verified: 33cb9017 (PR 120 head, branch claude/prompt-009-015-wave-2c). Pat
 - Connector calls capped per supplier order, then manual intervention (contract 4.4).
 - Everything scoped by store_id; reads without store_id are refused.
 - Events ac.supplier_order.* are emitted from the service with the idempotency key.
+- A line cancelled at every supplier holding it releases its Medusa reservation once (subscriber supplier-order-cancelled-release, lib/supplier-orders/release-cancelled.ts, B156-01).
+- A parcel on a cancellation_requested or bought-then-cancelled supplier order raises one cancellation_conflict/shipment_after_cancel (holds refunds); a local cancel before purchase raises nothing (B156-01).
 
 ## Test commands
 - Targeted: `cd apps/backend && TEST_TYPE=unit NODE_OPTIONS=--experimental-vm-modules npx jest --runInBand src/modules/supplier-order` (path under apps/backend)
@@ -27,7 +29,8 @@ Last verified: 33cb9017 (PR 120 head, branch claude/prompt-009-015-wave-2c). Pat
 - Supplier-cancel path 2ecfd92c (IR-92/99), B121-05 stack; B111-01 cancel path.
 
 ## Gotchas
-- Cancelled lines feed order_ops and finance (cost reversal); change all three together.
+- Cancelled lines feed order_ops, finance (cost reversal) and inventory (reservation release); change them together.
+- Journey test: integration-tests/http/money-journey-e2e.spec.ts (B156-01).
 
 ## Update rule
 - Whoever changes this module updates this file and bumps Last verified to their head sha.

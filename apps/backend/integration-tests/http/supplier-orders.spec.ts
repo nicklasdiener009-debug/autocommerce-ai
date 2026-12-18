@@ -899,7 +899,9 @@ medusaIntegrationTestRunner({
         expect(exceptions.opened).toEqual([
           expect.objectContaining({
             kind: "cancellation_conflict",
-            reason_code: "supplier_cancelled_after_shipment",
+            // B143-01 merge: B133-06's shipment_after_cancel (also holds
+            // refunds) is the one exception for this case (IR-W2-131).
+            reason_code: "shipment_after_cancel",
             severity: "high",
           }),
         ])
