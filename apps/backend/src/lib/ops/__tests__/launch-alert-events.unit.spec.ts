@@ -56,11 +56,7 @@ describe("webhook guard alert lines", () => {
       headers: { "stripe-signature": "x" },
       scope: {
         resolve: (k: string) =>
-          k === "logger"
-            ? logger
-            : k === "query"
-              ? query
-              : orderAccess,
+          k === "logger" ? logger : k === "query" ? query : orderAccess,
       },
     }) as any
 
