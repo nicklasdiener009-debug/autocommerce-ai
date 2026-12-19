@@ -123,7 +123,7 @@
         "salesUnreadable": "{{count}} bestelling(en) met onleesbare betaling zitten niet in de omzet.",
         "exceptionsBySeverity": "Open uitzonderingen",
         "approvalsPending": "Openstaande goedkeuringen",
-        "pausesTitle": "Pauzeschakelaars",
+        "pausesTitle": "Pauzes",
         "pausesNone": "Geen pauze actief.",
         "supportTitle": "Support (7 dagen)",
         "supportEscalatedNow": "Nu geëscaleerd: {{count}}",
@@ -280,6 +280,9 @@
     },
     "support": {
       "cases": "Klantcases ({{count}})",
+      "range": "{{from}}-{{to}} van {{count}}",
+      "prev": "Vorige",
+      "next": "Volgende",
       "priority": "Prioriteit",
       "category": "Categorie",
       "language": "Taal",

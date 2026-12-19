@@ -354,6 +354,7 @@ export const de: Dictionary = {
     carrier: "Versanddienstleister",
     trackingNumber: "Sendungsnummer",
     trackParcel: "Sendung verfolgen",
+    opensInNewTab: "öffnet in einem neuen Tab",
     expectedDelivery: "Voraussichtliche Zustellung",
     deliveredOn: "Zugestellt am",
     shipmentStatus: {

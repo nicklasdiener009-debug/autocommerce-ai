@@ -100,6 +100,10 @@ export function OrderFulfilment({
                       data-testid="track-parcel"
                     >
                       {t.trackParcel}
+                      <span className="visually-hidden">
+                        {" "}
+                        ({t.opensInNewTab})
+                      </span>
                     </a>
                   ) : null}
                 </li>

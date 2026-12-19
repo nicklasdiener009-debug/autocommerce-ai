@@ -51,6 +51,17 @@ class PreflightTest(unittest.TestCase):
         rows = pf.check_all(good_env())
         self.assertEqual([r for r in rows if r[0] == "BLOCK"], [])
 
+    def test_mail_transport_matches_runtime_values(self):
+        for ok in ("smtp", "noop"):
+            env = good_env()
+            env["MAIL_TRANSPORT"] = ok
+            self.assertNotEqual(statuses(pf.check_all(env))["MAIL_TRANSPORT"], "BLOCK")
+        self.assertEqual(statuses(pf.check_all({**good_env(), "MAIL_TRANSPORT": "noop"}))["MAIL_TRANSPORT"], "WARN")
+        for bad in ("log", "off", "memory"):
+            env = good_env()
+            env["MAIL_TRANSPORT"] = bad
+            self.assertEqual(statuses(pf.check_all(env))["MAIL_TRANSPORT"], "BLOCK")
+
     def test_missing_secret_blocks(self):
         env = good_env()
         del env["CHECKOUT_RETURN_SECRET"]

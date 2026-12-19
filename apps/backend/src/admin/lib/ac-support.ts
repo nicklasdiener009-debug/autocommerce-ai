@@ -24,3 +24,22 @@ export function hasInjectionMarkers(
 
 /** A hand-written reply is sendable to the check only when it has text. */
 export const canCheck = (text: string): boolean => text.trim().length > 0
+
+export const CASE_PAGE_SIZE = 25
+
+/** Paging window of the case list: 1-based first/last shown row and whether prev/next exist. */
+export function pageWindow(
+  offset: number,
+  size: number,
+  count: number
+): { from: number; to: number; hasPrev: boolean; hasNext: boolean } {
+  const o = Math.max(0, Math.floor(Number.isFinite(offset) ? offset : 0))
+  const n = Math.max(0, Math.floor(Number.isFinite(count) ? count : 0))
+  if (n === 0) return { from: 0, to: 0, hasPrev: false, hasNext: false }
+  return {
+    from: Math.min(o + 1, n),
+    to: Math.min(o + size, n),
+    hasPrev: o > 0,
+    hasNext: o + size < n,
+  }
+}
