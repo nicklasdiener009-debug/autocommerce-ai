@@ -128,3 +128,16 @@ Briefs whose latest verdict is not ACCEPT come first. A fix round normally carri
 | B180-04 | 251 | ACCEPT | 0 | 0 | 2 | 80c160f6 |
 | B184-08 | 252 | ACCEPT | 0 | 0 | 4 | 5867a441 |
 | B182-01 | 253 | ACCEPT-WITH-FIX | 0 | 1 | 2 | 83ea256f |
+
+## Closing evidence for the ten CHANGES/FIX lines (B185-01, 2026-12-19 12:30Z)
+| Brief | Last verdict | Closing evidence or status |
+|---|---|---|
+| B134-10 (B130-08) | CHANGES IR-130 | Fix 2d7488a3, delta ACCEPT IR-137: closed |
+| B136-03 | CHANGES IR-174 (M1) | Fix 339fe39b; PR 126 merged, CI green on exact head: closed |
+| B157-09 | CHANGES IR-179 (H1, M1) | H1, M1 fixed at 8066bf1f (IR-181 accepts code); IR-181 M1 (route-inventory entries for the invoice routes) present on main, PR 133 merged with 21/21 checks: closed |
+| B157-09-rereview | CHANGES IR-181 | Same as above: closed |
+| B168-04, B168-04b | CHANGES IR-210, IR-221 | Fix 16863dd8, ACCEPT IR-225: closed |
+| B179-08 | FIX IR-245 | F1 b810be5 ACCEPT; F2 60a6e23 (preflight script, M1) has no delta review: OPEN, low risk, sonnet delta check |
+| B184-09 | CHANGES IR-254 (M1) | Fix 97ea4768 on PR 192 is exactly the max(calendar end, +days*24h) change plus tightened property; IR-254 says ACCEPT without new review if exactly M1: closed |
+| B170-02 | CHANGES IR-206 (M1 stale-claim retake) | F1 6d5f850 pushed on task/B170-01-replay-fix, no delta review recorded: OPEN, money, opus delta review |
+| B169-13 | CHANGES IR-207 (M1 outage watch without stock lock) | No fix recorded: OPEN, concurrency/oversell, opus (original worker fix, then opus delta) |
