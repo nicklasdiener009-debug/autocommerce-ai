@@ -128,8 +128,6 @@ export const PHASE_A_STEPS: Step[] = defineSteps([
     ref: "26.12",
     title: "A Stripe TEST refund is reconciled",
     stand_ins: ["stripe-fixture", SD],
-    blocked_by:
-      "AG-009-03 (refund_request storage and refund execution) is not on the base; the Stripe fixture has no refund endpoint",
   },
   {
     id: "A-13",
@@ -178,7 +176,6 @@ export const PHASE_A_ADVERSARIAL: Step[] = defineSteps([
     ref: "26 partial refunds / 121 concurrent refunds",
     title: "Partial refund ceiling: refunds never exceed the captured amount",
     stand_ins: ["stripe-fixture", SD],
-    blocked_by: "AG-009-03 (refund package) is not on the base",
   },
   {
     id: "X-06",
