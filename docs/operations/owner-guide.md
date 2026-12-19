@@ -3,13 +3,13 @@
 Status: proposed
 Owner: CEO (PROMPT-009..015 lead)
 
-A plain-language guide for the shop owner. It explains what you see in the Medusa admin under "Control centre", what needs your decision, how to stop things, and how to read the reports. Nothing here switches anything on. State 2026-12-12: only wave 2a is on main; some pages described here arrive with waves 2b and 2c. To go live, follow [activation-checklist.md](activation-checklist.md). The technical rules are in [commerce-operations.md](../architecture/commerce-operations.md).
+A plain-language guide for the shop owner. It explains what you see in the Medusa admin under "Control centre", what needs your decision, how to stop things, and how to read the reports. Nothing here switches anything on. State 2026-12-19: the control centre pages below are on main (Approvals, Budgets, Pauses, Exceptions, Finance, Supplier orders, Support, Launch, Chargebacks, Self-service, Audit and the wave 2 areas). To go live, follow [activation-checklist.md](activation-checklist.md). The technical rules are in [commerce-operations.md](../architecture/commerce-operations.md).
 
 ## The idea in one minute
 The system proposes and does routine work. Anything that spends money, changes a price, contacts a customer or orders from a supplier is checked by a rule engine ("governance") first. The rule engine says allow, ask the owner, or deny. Today everything runs in simulation or Stripe TEST mode, so no real money moves and no real customer is contacted.
 
 ## Where to find things
-Open the Medusa admin and choose "Control centre". Pages (some are still being completed; a control that has no working route is shown as unavailable, not as a button that does nothing):
+Open the Medusa admin and choose "Control centre". Pages (a control that has no working route is shown as unavailable, not as a button that does nothing):
 - **Overview.** The current environment, what needs attention, and how fresh the data is.
 - **Approvals.** Requests waiting for your decision.
 - **Budgets.** Spending limits per category (ai, advertising, supplier purchase, refund, infrastructure) and how much is used.
@@ -56,11 +56,11 @@ Profit lines say what they leave out. A figure with something left out is capped
 2. Clear Approvals (decide or reject).
 3. Look at Exceptions; resolve or escalate.
 4. Skim the daily report and check the labels.
-5. If anything looks wrong: pause first, then investigate. For a serious event follow the incident procedure (`docs/operations/incident-response.md` once the wave 2 branch is merged).
+5. If anything looks wrong: pause first, then investigate. For a serious event follow the incident procedure ([incident-response.md](incident-response.md); step-by-step commands in [rollback-playbooks.md](rollback-playbooks.md)).
 
 ## What it will not do
 - It will not spend above a budget limit, and an overrun opens an exception.
-- It will not use a live Stripe key (D-020) or send support replies on its own; support auto-handling is not ready (blind set 10 found a safety miss; see the activation checklist step 7).
+- It will not use a live Stripe key (D-020) or send support replies on its own; support auto-handling stays off: the evaluation shows zero safety failures but only 51 to 99 percent category accuracy, so every reply is a draft for you ([support evaluation report](../org/reports/FINAL/FINAL-07-support-eval-acceptance.md); activation checklist step 7).
 - It will not apply promotions below the store price (D-043, recorded in the decisions register; the code is not on main yet).
 - It will not message customers for marketing without proven consent.
 - It will not change anything you did not approve at the level you set.
