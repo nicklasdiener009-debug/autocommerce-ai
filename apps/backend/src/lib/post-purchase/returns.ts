@@ -139,3 +139,187 @@ export function evaluateReturn(
     supplier_return_required: policy.supplier_return_required,
   }
 }
+
+// ----- return quantities and the refund cap of a return (B119-08) ----------------
+
+/** Return statuses whose lines still count as returned (or about to be). */
+export const LIVE_RETURN_STATUSES = [
+  "requested",
+  "under_review",
+  "authorised",
+  "escalated",
+  "in_transit",
+  "received",
+  "closed",
+] as const
+
+type QtyLine = { order_line_id: string; quantity: number }
+export type ValuedLine = QtyLine & {
+  /** The line's total as the customer paid it (VAT and discounts included). */
+  total_minor: number | null
+}
+
+const sumQty = (returns: readonly (readonly QtyLine[])[]) => {
+  const m = new Map<string, number>()
+  for (const r of returns)
+    for (const l of r)
+      m.set(l.order_line_id, (m.get(l.order_line_id) ?? 0) + l.quantity)
+  return m
+}
+
+/**
+ * B119-08 D2: a line cannot be returned more often than it was ordered,
+ * counting every live return of the order. Throws 409
+ * `quantity_exceeds_returnable` with the returnable quantity per line.
+ */
+export function assertReturnable(
+  ordered: readonly QtyLine[],
+  earlier: readonly (readonly QtyLine[])[],
+  lines: readonly QtyLine[]
+): void {
+  const done = sumQty(earlier)
+  for (const l of lines) {
+    const o = ordered.find((x) => x.order_line_id === l.order_line_id)
+    const left = Math.max(
+      (o?.quantity ?? 0) - (done.get(l.order_line_id) ?? 0),
+      0
+    )
+    if (l.quantity > left)
+      throw new PostPurchaseError(
+        "quantity_exceeds_returnable",
+        409,
+        "a returned quantity is more than is left to return on the line",
+        { order_line_id: l.order_line_id, returnable: left }
+      )
+  }
+}
+
+/**
+ * B119-08 D1: the most a refund linked to a return may be. Lines: the
+ * returned share of each line's paid total; a line's value for n units is
+ * round_half_up(total * n / quantity), and a return gets value(earlier +
+ * this) - value(earlier), so successive returns of one line add up to its
+ * total exactly. Shipping (the standard delivery the customer paid,
+ * `shipping_total_minor`) is added once, by the return that completes the
+ * withdrawal of every unit of the order (EU withdrawal: standard delivery
+ * is refunded on a full withdrawal; a partial return refunds no shipping).
+ * "Every unit" counts only returns already refunded plus this one, so
+ * shipping waits until the goods of every return are back (IR-W2-109 M1),
+ * plus units the supplier cancelled and the customer was refunded for
+ * (B125-07).
+ * Unreadable totals answer 409 `return_value_unreadable` (fail closed).
+ */
+export function returnRefundCap(input: {
+  ordered: readonly ValuedLine[]
+  shipping_total_minor: number | null
+  /**
+   * The order's other returns that already have a linked refund (goods
+   * back and refunded; IR-W2-109). Not pending returns: those can still be
+   * rejected or cancelled.
+   */
+  earlier: readonly (readonly QtyLine[])[]
+  lines: readonly QtyLine[]
+  /**
+   * Committed refunds of the order other than this one (any reason,
+   * goodwill included). Shipping refunds across the order never exceed the
+   * shipping paid: refunds are attributed to lines first, and whatever
+   * they took beyond the order's line totals counts as shipping already
+   * refunded (coordinator rule on IR-W2-109 L3). The service always passes it.
+   */
+  other_refunds_minor?: number
+  /**
+   * Units of the order that the supplier cancelled and that the customer was
+   * refunded for (B125-07, coordinator rule on IR-W2-111 L3'). They count as
+   * already back and refunded: they are in the line base (a return of them
+   * adds nothing) and towards the full withdrawal that earns the shipping.
+   * The service passes them only when the order has a committed
+   * `order_cancelled` refund.
+   */
+  cancelled?: readonly QtyLine[]
+}): { lines_minor: number; shipping_minor: number; max_minor: number } {
+  const unreadable = () =>
+    new PostPurchaseError(
+      "return_value_unreadable",
+      409,
+      "the order's line or shipping totals could not be read"
+    )
+  const settled = [
+    ...input.earlier,
+    ...(input.cancelled?.length ? [input.cancelled] : []),
+  ]
+  const done = sumQty(settled)
+  const value = (l: ValuedLine, n: number) => {
+    if (
+      l.total_minor === null ||
+      !Number.isSafeInteger(l.total_minor) ||
+      l.total_minor < 0 ||
+      !(l.quantity > 0)
+    )
+      throw unreadable()
+    return Math.floor((l.total_minor * n * 2 + l.quantity) / (2 * l.quantity))
+  }
+  let lines_minor = 0
+  for (const r of input.lines) {
+    const o = input.ordered.find((x) => x.order_line_id === r.order_line_id)
+    if (!o) throw unreadable()
+    const before = Math.min(done.get(r.order_line_id) ?? 0, o.quantity)
+    const after = Math.min(before + r.quantity, o.quantity)
+    lines_minor += value(o, after) - value(o, before)
+  }
+  const all = sumQty([...settled, input.lines])
+  const complete = input.ordered.every(
+    (o) => (all.get(o.order_line_id) ?? 0) >= o.quantity
+  )
+  let shipping_minor = 0
+  if (complete) {
+    const s = input.shipping_total_minor
+    if (s === null || !Number.isSafeInteger(s) || s < 0) throw unreadable()
+    shipping_minor = s
+    const other = input.other_refunds_minor
+    if (other !== undefined) {
+      if (!Number.isSafeInteger(other) || other < 0) throw unreadable()
+      let order_total = s
+      for (const o of input.ordered) order_total += value(o, o.quantity)
+      // Room left in the order once earlier refunds and this return's lines
+      // are taken; shipping gets at most that.
+      shipping_minor = Math.min(
+        s,
+        Math.max(order_total - other - lines_minor, 0)
+      )
+    }
+  }
+  return {
+    lines_minor,
+    shipping_minor,
+    max_minor: lines_minor + shipping_minor,
+  }
+}
+
+/**
+ * B125-07: the order's units that the supplier cancelled, for
+ * `returnRefundCap({ cancelled })`. A line counts only while every supplier
+ * order that holds it is `cancelled`: a line that another supplier order
+ * still holds (re-routed, rejected, shipped, ...) may reach the customer,
+ * so it is not counted (conservative: no early shipping refund).
+ */
+export function supplierCancelledUnits(
+  supplierOrders: readonly {
+    status: string
+    items: readonly QtyLine[]
+  }[]
+): QtyLine[] {
+  const held = new Set<string>()
+  const cancelled = new Map<string, number>()
+  for (const so of supplierOrders)
+    for (const i of so.items ?? []) {
+      if (so.status !== "cancelled") held.add(i.order_line_id)
+      else if (Number.isSafeInteger(i.quantity) && i.quantity > 0)
+        cancelled.set(
+          i.order_line_id,
+          (cancelled.get(i.order_line_id) ?? 0) + i.quantity
+        )
+    }
+  return [...cancelled]
+    .filter(([line]) => !held.has(line))
+    .map(([order_line_id, quantity]) => ({ order_line_id, quantity }))
+}

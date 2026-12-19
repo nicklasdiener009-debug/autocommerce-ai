@@ -60,6 +60,44 @@ moduleIntegrationTestRunner<OpsExceptionModuleService>({
       }
     })
 
+    it("listOpenForOrder finds open shipment_after_cancel exceptions of an order in any store (IR-W2-131)", async () => {
+      const conflict = (n: number, over: Record<string, unknown> = {}) =>
+        input({
+          kind: "cancellation_conflict",
+          order_id: "order_hold",
+          subject_id: `so_h${n}`,
+          dedupe_key: `cancellation_conflict:so_h${n}:shipment_after_cancel`,
+          reason_code: "shipment_after_cancel",
+          retry_eligible: false,
+          ...over,
+        })
+      const filter = {
+        kind: "cancellation_conflict" as const,
+        reason_code: "shipment_after_cancel",
+      }
+      const a = await service.open(conflict(1))
+      const b = await service.open(conflict(2, { store_id: "sc_b" }))
+      await service.open(
+        conflict(3, { reason_code: "paid_order_cancel", dedupe_key: "pc:h3" })
+      )
+      await service.open(conflict(4, { order_id: "order_other" }))
+      const open = await service.listOpenForOrder("order_hold", filter)
+      expect(open.map((x) => x.id).sort()).toEqual([a.id, b.id].sort())
+      const admin = { type: "admin" as const, id: "user_1" }
+      await service.resolve(
+        a.id,
+        { store_id: "sc_a", note_code: "investigated" },
+        admin
+      )
+      await service.dismiss(
+        b.id,
+        { store_id: "sc_b", note_code: "duplicate" },
+        admin
+      )
+      expect(await service.listOpenForOrder("order_hold", filter)).toEqual([])
+      expect(await service.listOpenForOrder("", filter)).toEqual([])
+    })
+
     it("open is idempotent on dedupe_key while open", async () => {
       const a = await service.open(input())
       expect(a).toMatchObject({
