@@ -13,7 +13,11 @@ import { prepareCustomer, statusLinkFor } from "./customer-container"
 import type { StatusLinkFn } from "./customer-container"
 import type { DispatchDeps, Prepared } from "./dispatch"
 import { attemptDispatch, enqueueAndAttempt } from "./dispatch"
-import { openUnreconciledException } from "./unreconciled-exception"
+import {
+  cartForGoneSession,
+  openUnreconciledException,
+} from "./unreconciled-exception"
+import type { GoneSessionHint } from "./unreconciled-exception"
 import type AcNotificationsModuleService from "./service"
 import {
   emailLocale,
@@ -271,10 +275,29 @@ async function orderIdForCart(
   return data[0]?.order_id ?? null
 }
 
+/** True when one of the order's payments came from this payment session. */
+async function orderPaidBySession(
+  query: Query,
+  orderId: string,
+  paymentSessionId: string
+): Promise<boolean> {
+  const { data } = await query.graph({
+    entity: "order",
+    fields: ["id", "payment_collections.payments.payment_session_id"],
+    filters: { id: orderId },
+  })
+  return (data[0]?.payment_collections ?? []).some((pc: any) =>
+    (pc?.payments ?? []).some(
+      (p: any) => p?.payment_session_id === paymentSessionId
+    )
+  )
+}
+
 export async function prepareOpsUnreconciled(
   query: Query,
   paymentSessionId: string,
-  env: NodeJS.ProcessEnv = process.env
+  env: NodeJS.ProcessEnv = process.env,
+  goneCart?: (paymentSessionId: string) => Promise<string | null>
 ): Promise<Prepared> {
   const to = env.NOTIFY_OPERATOR_EMAIL
   if (!to || !EMAIL.test(to)) {
@@ -287,36 +310,56 @@ export async function prepareOpsUnreconciled(
       "amount",
       "currency_code",
       "payment_collection_id",
+      "deleted_at",
       "payment.id",
       "payment.captured_at",
     ],
     filters: { id: paymentSessionId },
+    // B171-01: a paid session that was deleted (replaced) is still alerted.
+    withDeleted: true,
   })
   const session = data[0]
-  if (!session) {
+  // B171-01: Medusa hard-deletes replaced sessions; a paid one is still
+  // alerted, with the cart from the checkout-start binding.
+  const goneCartId = session
+    ? null
+    : ((await goneCart?.(paymentSessionId)) ?? null)
+  if (!session && !goneCartId) {
     return { kind: "skip", reason: "session_not_found" }
   }
-  const { data: links } = await query.graph({
-    entity: "cart_payment_collection",
-    fields: ["cart_id"],
-    filters: { payment_collection_id: session.payment_collection_id },
-  })
-  const cartId = links[0]?.cart_id
+  let cartId: string | undefined = goneCartId ?? undefined
+  if (session) {
+    const { data: links } = await query.graph({
+      entity: "cart_payment_collection",
+      fields: ["cart_id"],
+      filters: { payment_collection_id: session.payment_collection_id },
+    })
+    cartId = links[0]?.cart_id
+  }
   if (!cartId) {
     return { kind: "skip", reason: "cart_not_found" }
   }
-  if (await orderIdForCart(query, cartId)) {
-    // Reconciled in the meantime (e.g. a late webhook completed the cart).
-    return { kind: "skip", reason: "reconciled" }
+  const orderId = await orderIdForCart(query, cartId)
+  if (orderId) {
+    // IR-W2-231 M1: a gone or replaced session whose cart got an order from
+    // ANOTHER session is a second charge (double submit), not reconciled.
+    const replaced = !session || !!session.deleted_at
+    if (
+      !replaced ||
+      (await orderPaidBySession(query, orderId, paymentSessionId))
+    ) {
+      // Reconciled in the meantime (e.g. a late webhook completed the cart).
+      return { kind: "skip", reason: "reconciled" }
+    }
   }
-  const capturedAt = session.payment?.captured_at
+  const capturedAt = session?.payment?.captured_at
   const payload: OpsUnreconciledData = {
     cart_id: cartId,
-    payment_session_id: session.id,
-    payment_id: session.payment?.id ?? null,
+    payment_session_id: paymentSessionId,
+    payment_id: session?.payment?.id ?? null,
     captured_at: capturedAt ? new Date(capturedAt).toISOString() : null,
-    amount: session.amount === undefined ? null : num(session.amount),
-    currency_code: session.currency_code ?? null,
+    amount: session?.amount === undefined ? null : num(session.amount),
+    currency_code: session?.currency_code ?? null,
     source: "worker",
   }
   return {
@@ -357,7 +400,9 @@ export function dispatchDeps(container: MedusaContainer): DispatchDeps {
             statusLinkFor(container, query)
           )
         case OPS_PAYMENT_UNRECONCILED:
-          return prepareOpsUnreconciled(query, subjectId)
+          return prepareOpsUnreconciled(query, subjectId, process.env, (id) =>
+            cartForGoneSession(container, id)
+          )
         default:
           return (
             prepareCustomer(container, isCapturedOrder, template, subjectId) ??
@@ -463,21 +508,24 @@ export async function sendOrderConfirmation(
 export async function alertUnreconciled(
   container: MedusaContainer,
   paymentSessionId: string,
-  source: string
+  source: string,
+  hint?: GoneSessionHint
 ) {
   if (!SESSION_ID.test(paymentSessionId)) {
     return "skipped" as const
   }
   const deps = safeDispatchDeps(container)
   if (!deps) return "busy" as const
+  // AG-015-12b: also an operational exception for the control centre,
+  // deduplicated per payment session like the alert. Opened FIRST: for a
+  // replaced session its evidence is where the alert finds the cart
+  // (IR-W2-231 M1). Never throws.
+  await openUnreconciledException(container, paymentSessionId, source, hint)
   const result = await enqueueAndAttempt(
     deps,
     OPS_PAYMENT_UNRECONCILED,
     paymentSessionId
   )
-  // AG-015-12b: also an operational exception for the control centre,
-  // deduplicated per payment session like the alert.
-  await openUnreconciledException(container, paymentSessionId, source)
   if (result !== "duplicate") {
     deps.logger.warn(
       formatLog("notifications", "payment.unreconciled", {

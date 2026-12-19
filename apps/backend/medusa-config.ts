@@ -49,7 +49,17 @@ const redisModules = redisUrl
         // removeOnFail: a failed job (e.g. a payment webhook after its last
         // retry) must not keep its payload, which holds personal data, in
         // Redis (security review B-02). Failures are still logged.
-        options: { redisUrl, jobOptions: { removeOnFail: true } },
+        // AC_EVENTS_QUEUE (B171-01): integration test runs set a queue per
+        // process, so a delayed job (payment webhooks wait 5 s) left by one
+        // run is never taken by another run's worker on another database.
+        // Unset everywhere else: Medusa's default "events-queue".
+        options: {
+          redisUrl,
+          jobOptions: { removeOnFail: true },
+          ...(process.env.AC_EVENTS_QUEUE
+            ? { queueName: process.env.AC_EVENTS_QUEUE }
+            : {}),
+        },
       },
       {
         resolve: "@medusajs/medusa/workflow-engine-redis",
