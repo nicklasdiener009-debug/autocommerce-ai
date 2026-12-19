@@ -51,6 +51,27 @@ class PreflightTest(unittest.TestCase):
         rows = pf.check_all(good_env())
         self.assertEqual([r for r in rows if r[0] == "BLOCK"], [])
 
+    def test_production_go_live_needs_ac_environment_and_seller(self):
+        # B179-08 / IR-W2-245 M1
+        self.assertEqual(statuses(pf.check_all(good_env()))["AC_ENVIRONMENT"], "OK")
+        for bad in ("staging", "e2e", "prod"):
+            self.assertEqual(statuses(pf.check_all({**good_env(), "AC_ENVIRONMENT": bad}))["AC_ENVIRONMENT"], "BLOCK")
+        env = good_env()
+        del env["AC_ENVIRONMENT"]
+        self.assertEqual(statuses(pf.check_all(env))["AC_ENVIRONMENT"], "BLOCK")
+        for name in ("LEGAL_SELLER_NAME", "LEGAL_SELLER_STREET", "LEGAL_SELLER_POSTAL_CODE",
+                     "LEGAL_SELLER_CITY", "LEGAL_SELLER_VAT_ID"):
+            self.assertEqual(statuses(pf.check_all(good_env()))[name], "OK")
+            for bad in ("", "[not configured]", "TODO", "xxx", "<vat id>", "replace-me"):
+                env = good_env()
+                env[name] = bad
+                self.assertEqual(statuses(pf.check_all(env))[name], "BLOCK", f"{name}={bad!r}")
+            env = good_env()
+            del env[name]
+            self.assertEqual(statuses(pf.check_all(env))[name], "BLOCK")
+        for real in ("Shop Test B.V.", "Teststraat 1", "1234 AB", "NL000000000B01"):
+            self.assertEqual(statuses(pf.check_all({**good_env(), "LEGAL_SELLER_NAME": real}))["LEGAL_SELLER_NAME"], "OK")
+
     def test_mail_transport_matches_runtime_values(self):
         for ok in ("smtp", "noop"):
             env = good_env()

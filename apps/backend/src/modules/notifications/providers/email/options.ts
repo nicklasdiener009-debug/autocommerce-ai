@@ -3,6 +3,9 @@
  * Read from the environment by medusa-config.ts; SMTP_PASSWORD is referenced
  * by name only and never logged.
  */
+import { sellerFromEnv } from "../../../../lib/invoicing/seller"
+import type { MailSeller } from "../../templates/legal-footer"
+
 export type MailTransportKind = "smtp" | "noop" | "memory"
 
 export type AcEmailOptions = {
@@ -10,6 +13,8 @@ export type AcEmailOptions = {
   from: string
   envLabel: string
   supportContact: string
+  /** LEGAL_SELLER_* identity for the customer mail footer (B179-08). */
+  seller?: MailSeller
   smtp?: {
     host: string
     port: number
@@ -34,6 +39,7 @@ export function mailOptionsFromEnv(
     from: env.MAIL_FROM || DEFAULT_FROM,
     envLabel: env.MAIL_ENV_LABEL || "TEST",
     supportContact: env.MAIL_SUPPORT_CONTACT || DEFAULT_SUPPORT,
+    seller: sellerFromEnv(env),
   }
   if (transport === "smtp") {
     opts.smtp = {

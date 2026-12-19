@@ -6,6 +6,7 @@ import { stripeOptionsFromEnv } from "./src/modules/stripe-checkout/client"
 import { mailOptionsFromEnv } from "./src/modules/notifications/providers/email/options"
 import { agentActionsMap } from "./src/lib/governance/agents"
 import { assertPiiHashSecret } from "./src/lib/support/sender"
+import { assertMailSeller } from "./src/modules/notifications/templates/legal-footer"
 
 loadEnv(process.env.NODE_ENV || "development", process.cwd())
 
@@ -27,6 +28,9 @@ assertPiiHashSecret(process.env)
 // Asserted only when the server starts (not for build, migrate or seed).
 if (isServerStart()) {
   assertLogHashSecret(process.env)
+  // Seller identity in customer mails (B179-08): AC_ENVIRONMENT=production needs a complete
+  // LEGAL_SELLER_* set (name, street, postal code, city, VAT id).
+  assertMailSeller(process.env)
 }
 installAccessLogPrivacy()
 

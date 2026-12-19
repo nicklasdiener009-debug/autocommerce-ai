@@ -2,6 +2,14 @@ import { MedusaError } from "@medusajs/framework/utils"
 import { renderOwnerDigest } from "./owner-digest"
 import { renderFulfilment } from "./fulfilment"
 import { CUSTOMER_TEMPLATES, renderCustomerEmail } from "./customer"
+import {
+  resolveMailSeller,
+  sellerFooterHtml,
+  sellerFooterText,
+  withdrawalHtml,
+  withdrawalText,
+  type MailSeller,
+} from "./legal-footer"
 
 /**
  * Email templates (docs/architecture/order-notifications.md section 5).
@@ -55,6 +63,12 @@ export type RenderOptions = {
   /** Shown in every subject and body, e.g. TEST or STAGING. Never empty. */
   envLabel: string
   supportContact: string
+  /**
+   * Seller identity for the footer (B179-08), from LEGAL_SELLER_* via
+   * mailOptionsFromEnv. Absent: read from the environment at render time.
+   * Production refuses to render with an incomplete seller.
+   */
+  seller?: MailSeller
 }
 
 export type Rendered = { subject: string; text: string; html: string }
@@ -201,6 +215,7 @@ export function renderOrderConfirmation(
 
   const subject = oneLine(`[${env}] ${c.subject(ref)}`)
   const statusUrl = httpsOnly(data.status_url)
+  const seller = resolveMailSeller(opts.seller)
 
   const text = [
     `[${env}] ${c.testNotice}`,
@@ -224,7 +239,11 @@ export function renderOrderConfirmation(
     "",
     c.invoiceNote,
     "",
+    ...withdrawalText(data.locale, seller, opts.supportContact),
+    "",
     `${c.support} ${opts.supportContact}`,
+    "",
+    ...sellerFooterText(data.locale, seller),
   ].join("\n")
 
   const e = escapeHtml
@@ -245,7 +264,9 @@ export function renderOrderConfirmation(
 </table>
 <p>${e(c.subtotal)}: ${e(money(data.subtotal))}<br>${e(c.shipping)}: ${e(money(data.shipping_total))}<br>${e(c.tax)}: ${e(money(data.tax_total))}<br><strong>${e(c.total)}: ${e(money(data.total))}</strong></p>
 ${statusUrl ? `<p><a href="${e(statusUrl)}">${e(c.statusLink)}</a></p>\n` : ""}<p>${e(c.invoiceNote)}</p>
+${withdrawalHtml(data.locale, seller, opts.supportContact)}
 <p>${e(c.support)} ${e(opts.supportContact)}</p>
+${sellerFooterHtml(data.locale, seller)}
 </body></html>`
   return { subject, text, html }
 }

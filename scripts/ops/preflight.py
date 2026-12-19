@@ -37,10 +37,12 @@ from pathlib import Path
 MIN_SECRET_LEN = 32
 LIVE_KEY_RE = re.compile(r"(?:sk|rk)_live_")
 PK_LIVE_RE = re.compile(r"pk_live_")
+# Seller details that are clearly not real (the "[not configured]" marker, TODO, xxx, <...>).
+PLACEHOLDER_RE = re.compile(r"not configured|\bTODO\b|^x+$|^<.*>$|^\[.*\]$|replace", re.I)
 WEAK_WORDS = ("changeme", "change-me", "secret", "password", "example", "dummy",
               "test", "local-dev", "todo", "xxxx", "supersecret")
 
-# kind: secret | url | enum | text | number
+# kind: secret | url | enum | text | number | legal (required, no placeholder)
 # req: True = BLOCK when missing/empty; False = WARN (or INFO when optional)
 SPECS = [
     # name, kind, required, extra, note
@@ -55,7 +57,8 @@ SPECS = [
     ("STOREFRONT_URL", "url", True, None, "links in mails"),
     ("MEDUSA_WORKER_MODE", "enum", True, ("shared", "server", "worker"), "jobs only run in worker/shared"),
     ("NODE_ENV", "enum", True, ("production",), "must be production at go-live"),
-    ("AC_ENVIRONMENT", "text", False, None, "label (staging/production)"),
+    ("AC_ENVIRONMENT", "enum", True, ("production",),
+     "must be production at go-live: turns on the seller-details block for customer mails (B179-08)"),
     ("STORE_READ_CACHE_TTL_MS", "text", False, None, "optional: store read cache TTL ms (default 10000)"),
     ("STRIPE_TEST_SECRET_KEY", "stripe", True, None, "Stripe secret key; mode checked"),
     ("STRIPE_WEBHOOK_SECRET", "webhook", True, None, "Stripe webhook signing secret"),
@@ -68,6 +71,13 @@ SPECS = [
     ("MAIL_TRANSPORT", "enum", True, ("smtp", "noop"), "real mail needs smtp (noop renders only; memory is tests only)"),
     ("MAIL_FROM", "text", True, None, "sender address"),
     ("MAIL_SUPPORT_CONTACT", "text", True, None, "support contact in mails"),
+    # Seller identity (B179-08): footer of every customer mail and VAT invoices.
+    # Backend refuses to start with AC_ENVIRONMENT=production when one is missing.
+    ("LEGAL_SELLER_NAME", "legal", True, None, "seller name in mail footer and invoices"),
+    ("LEGAL_SELLER_STREET", "legal", True, None, "seller street in mail footer and invoices"),
+    ("LEGAL_SELLER_POSTAL_CODE", "legal", True, None, "seller postal code"),
+    ("LEGAL_SELLER_CITY", "legal", True, None, "seller city"),
+    ("LEGAL_SELLER_VAT_ID", "legal", True, None, "seller VAT id"),
     ("SMTP_HOST", "text", False, None, "required when MAIL_TRANSPORT=smtp"),
     ("SMTP_PORT", "number", False, None, "required when MAIL_TRANSPORT=smtp"),
     ("SMTP_USER", "text", False, None, "SMTP login"),
@@ -225,6 +235,9 @@ def check_all(env: dict[str, str], owner_live: bool = False) -> list[tuple[str, 
                 add("BLOCK", name, "must be an https:// URL")
             else:
                 add("OK", name, "https URL")
+        elif kind == "legal":
+            ph = PLACEHOLDER_RE.search(val) is not None
+            add("BLOCK" if ph else "OK", name, "placeholder value, set the real seller detail" if ph else "set")
         elif kind == "number":
             ok = re.fullmatch(r"[0-9]+", val) is not None
             add("OK" if ok else "BLOCK", name, "number" if ok else "not a whole number")
