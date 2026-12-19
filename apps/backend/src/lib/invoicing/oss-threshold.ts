@@ -18,12 +18,22 @@ export const OSS_WARN_MINOR = 800_000n // 80 %
 
 export type OssLevel = "ok" | "warn80" | "over"
 
+/** Seller timezone for the calendar-year cut (B170-05, IR-201 L2). */
+export const DEFAULT_OSS_TIMEZONE = "Europe/Amsterdam"
+
 /** The fields of an invoicing row the threshold needs (InvoiceRow fits). */
 export type ThresholdDocument = {
   series: "invoice" | "credit_note"
   currency: string
   issued_at: string
   document: { buyer: { country_code: string }; net_minor: number }
+  /**
+   * B170-05: dispatch country of each item line (ISO 3166-1 alpha-2, from the
+   * fulfilling supplier; null = unknown). Absent = own stock, dispatched from
+   * the seller's country. Art. 14(4), 33 and 59c(1)(b) Directive 2006/112/EC
+   * count a distance sale in the member state the goods are dispatched FROM.
+   */
+  dispatch_countries?: (string | null)[]
 }
 
 export type OssThresholdResult = {
@@ -34,9 +44,28 @@ export type OssThresholdResult = {
   /** Cross-border documents not in EUR: not converted, not counted. */
   non_eur_documents: number
   documents_counted: number
+  /**
+   * Countries (member state or other) goods were dispatched from, other than
+   * the seller's, on EU-buyer documents of the year or the one before; the
+   * pseudo country "unknown" when a supplier's dispatch country is not known.
+   */
+  other_dispatch_countries: string[]
+  /** Member states where buyer = dispatch country != seller: domestic supply there. */
+  foreign_vat_countries: string[]
 }
 
-const utcYear = (iso: string) => new Date(iso).getUTCFullYear()
+/** Calendar year of an instant in the seller's timezone. */
+export function yearIn(date: Date, timeZone: string): number {
+  const y = new Intl.DateTimeFormat("en-US", { timeZone, year: "numeric" })
+    .formatToParts(date)
+    .find((p) => p.type === "year")?.value
+  return Number(y)
+}
+
+const norm = (c: string) => {
+  const u = (c ?? "").trim().toUpperCase()
+  return u === "EL" ? "GR" : u
+}
 
 /** Signed net of one document: invoices add, credit notes subtract. */
 function signedNet(d: ThresholdDocument): bigint {
@@ -51,7 +80,6 @@ export function isIntraEuDistanceSale(
 ): boolean {
   const b = (buyerCountry ?? "").trim().toUpperCase()
   const s = (sellerCountry ?? "").trim().toUpperCase()
-  const norm = (c: string) => (c === "EL" ? "GR" : c)
   return EU_COUNTRIES.has(b) && EU_COUNTRIES.has(s) && norm(b) !== norm(s)
 }
 
@@ -70,20 +98,39 @@ export function levelFor(current: bigint, previous: bigint): OssLevel {
 export function ossThreshold(
   docs: readonly ThresholdDocument[],
   sellerCountry: string,
-  now: Date
+  now: Date,
+  timeZone: string = DEFAULT_OSS_TIMEZONE
 ): OssThresholdResult {
-  const s = (sellerCountry ?? "").trim().toUpperCase()
+  const s = norm(sellerCountry)
   if (!EU_COUNTRIES.has(s)) throw new Error("seller_country_not_eu")
-  const year = now.getUTCFullYear()
+  const year = yearIn(now, timeZone)
   let current = 0n
   let previous = 0n
   let nonEur = 0
   let counted = 0
+  const other = new Set<string>()
+  const foreign = new Set<string>()
   for (const d of docs) {
-    const y = utcYear(d.issued_at)
+    const y = yearIn(new Date(d.issued_at), timeZone)
     if (y !== year && y !== year - 1) continue
-    if (!isIntraEuDistanceSale(d.document?.buyer?.country_code ?? "", s))
+    const buyer = norm(d.document?.buyer?.country_code ?? "")
+    // Buyer outside the EU: an export, not a distance sale.
+    if (!EU_COUNTRIES.has(buyer)) continue
+    // Dispatch countries of the item lines; no list = own stock in the seller's country.
+    const dispatched = (d.dispatch_countries ?? [s]).map((c) =>
+      c === null || c === undefined || !String(c).trim() ? "unknown" : norm(c)
+    )
+    const away = dispatched.filter((c) => c !== s)
+    if (away.length > 0) {
+      // Any line dispatched elsewhere breaks the home-VAT route for the whole
+      // document: it is not counted, and the countries are reported.
+      for (const c of away) {
+        other.add(c)
+        if (c === buyer) foreign.add(c)
+      }
       continue
+    }
+    if (buyer === s) continue
     if ((d.currency ?? "").trim().toUpperCase() !== "EUR") {
       nonEur++
       continue
@@ -96,11 +143,31 @@ export function ossThreshold(
     year,
     cross_border_net_minor: current,
     prev_year_net_minor: previous,
-    level: levelFor(current, previous),
+    // IR-201 L1: documents not in EUR are not converted, so the total is
+    // unknown: at least warn80 while there are any.
+    level: maxLevel(
+      levelFor(current, previous),
+      nonEur > 0 ? "warn80" : "ok",
+      other.size > 0 ? "over" : "ok"
+    ),
     non_eur_documents: nonEur,
     documents_counted: counted,
+    other_dispatch_countries: [...other].sort(),
+    foreign_vat_countries: [...foreign].sort(),
   }
 }
+
+const RANK: Record<OssLevel, number> = { ok: 0, warn80: 1, over: 2 }
+function maxLevel(...l: OssLevel[]): OssLevel {
+  return l.reduce((a, b) => (RANK[b] > RANK[a] ? b : a), "ok" as OssLevel)
+}
+
+/** Separate high exception per year and dispatch country (B170-05). */
+export const ossDispatchDedupeKey = (year: number, country: string) =>
+  `oss_dispatch_other_ms:${year}:${country}`
+/** Domestic supply in another member state: VAT registration there. */
+export const foreignVatDedupeKey = (year: number, country: string) =>
+  `foreign_vat_registration_needed:${year}:${country}`
 
 /** One alert per level per calendar year. */
 export const ossAlertDedupeKey = (year: number, level: OssLevel) =>

@@ -99,11 +99,13 @@ describe("oss threshold", () => {
     expect(isIntraEuDistanceSale("GR", "NL")).toBe(true)
   })
 
-  it("calendar-year boundary: 31 Dec vs 1 Jan UTC", () => {
+  it("calendar-year boundary: 31 Dec vs 1 Jan (UTC given explicitly)", () => {
     const docs = [
       doc(900_000, "DE", "2026-12-31T23:59:59.999Z"),
       doc(100_000, "DE", "2027-01-01T00:00:00.000Z"),
     ]
+    const run = (d: ThresholdDocument[], now: Date) =>
+      ossThreshold(d, "NL", now, "UTC")
     const r = run(docs, new Date("2027-01-01T00:00:00Z"))
     expect(r.year).toBe(2027)
     expect(r.cross_border_net_minor).toBe(100_000n)
@@ -123,7 +125,8 @@ describe("oss threshold", () => {
     expect(r.cross_border_net_minor).toBe(0n)
     expect(r.prev_year_net_minor).toBe(0n)
     expect(r.non_eur_documents).toBe(1)
-    expect(r.level).toBe("ok")
+    // B170-05 (IR-201 L1): an unconverted document means the total is unknown.
+    expect(r.level).toBe("warn80")
   })
 
   it("sums stay exact past Number.MAX_SAFE_INTEGER", () => {
@@ -144,5 +147,47 @@ describe("oss threshold", () => {
     expect(levelFor(0n, 0n)).toBe("ok")
     expect(levelFor(0n, 1_000_000n)).toBe("ok")
     expect(ossAlertDedupeKey(2027, "warn80")).toBe("oss_threshold:2027:warn80")
+  })
+})
+
+describe("oss threshold: non-EUR and year cut (B170-05, IR-201 L1/L2)", () => {
+  it("a non-EUR cross-border document makes the level at least warn80", () => {
+    const r = ossThreshold(
+      [doc(100, "DE", "2027-03-01T00:00:00Z", "invoice", "USD")],
+      "NL",
+      NOW
+    )
+    expect(r.non_eur_documents).toBe(1)
+    expect(r.level).toBe("warn80")
+  })
+
+  it("cuts the calendar year in the seller's timezone, not UTC", () => {
+    // 2026-12-31 23:30 UTC = 2027-01-01 00:30 in Amsterdam: this year, not last.
+    const d = doc(900_000, "DE", "2026-12-31T23:30:00Z")
+    const nl = ossThreshold([d], "NL", NOW)
+    expect(nl.cross_border_net_minor).toBe(900_000n)
+    expect(nl.prev_year_net_minor).toBe(0n)
+    const utc = ossThreshold([d], "NL", NOW, "UTC")
+    expect(utc.cross_border_net_minor).toBe(0n)
+    expect(utc.prev_year_net_minor).toBe(900_000n)
+  })
+
+  it("the year of now follows the timezone too", () => {
+    const r = ossThreshold([], "NL", new Date("2026-12-31T23:30:00Z"))
+    expect(r.year).toBe(2027)
+  })
+
+  it("credit notes with the same dispatch reduce the total", () => {
+    const inv1 = {
+      ...doc(500_000, "DE", "2027-02-01T00:00:00Z"),
+      dispatch_countries: ["NL"],
+    }
+    const cn = {
+      ...doc(100_000, "DE", "2027-03-01T00:00:00Z", "credit_note"),
+      dispatch_countries: ["NL"],
+    }
+    expect(ossThreshold([inv1, cn], "NL", NOW).cross_border_net_minor).toBe(
+      400_000n
+    )
   })
 })

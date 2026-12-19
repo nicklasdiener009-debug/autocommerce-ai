@@ -27,6 +27,15 @@ With `LEGAL_SELLER_VAT_SCHEME=oss_union` the alert is informational (severity lo
 - Informational (low, OSS Union already set): nothing to do; dismiss it.
 
 ## Known limits (GUESS, check before relying on them)
-- Dispatch location is not checked: every cross-border sale is counted as if dispatched from the seller's member state. Goods a supplier ships from outside that state follow different rules (art. 14(4), 33); dropship flows need a separate check.
+- Dispatch country (B170-05): see "Dispatch country" below. Unknown supplier dispatch countries are reported as `unknown`, never assumed to be the seller's.
 - Issue date stands in for the date of supply; a credit note in January for a December sale lowers the new year, not the old one.
 - Services other than telecom, broadcasting and electronic services are not sold, so they are not counted.
+
+## Dispatch country (B170-05, IR-W2-201 M1)
+The EUR 10,000 route of art. 59c(1)(b) only covers goods dispatched FROM the seller's own member state (UNVERIFIED against the article text in this container; the opus tax review B170-06 cites art. 14(4), 33 and 59c(1)(b) with source). Dropshipping makes the supplier's country the dispatch country:
+- Dispatch country = seller country (own stock): counted in the threshold as before.
+- A document with any item line dispatched from another country is NOT counted. The job reports level `over` and opens a high exception `oss_dispatch_other_ms` per year and country (`unknown` when the supplier's country is not configured; action: set it).
+- Dispatch country = buyer country, different from the seller: a domestic supply there. The job also opens `foreign_vat_registration_needed:<year>:<country>` (high): VAT registration in that country is needed from the first euro; OSS does not cover it.
+- Dispatch X to buyer in Y: intra-EU distance sale from X, destination VAT through OSS from the first euro; no threshold.
+Configuration: `SUPPLIER_DISPATCH_COUNTRIES="supplier_id=DE,supplier_id2=NL"` (ISO alpha-2). A supplier not listed is `unknown`. An order without a supplier order is own stock. Credit notes follow their order's dispatch countries. Cancelled supplier orders are ignored.
+Other changes: documents not in EUR make the level at least `warn80` (their total is unknown); the calendar year is cut in the seller's timezone (`OSS_YEAR_TIMEZONE`, default `Europe/Amsterdam`), not UTC.

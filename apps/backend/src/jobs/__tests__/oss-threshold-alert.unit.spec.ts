@@ -35,8 +35,8 @@ describe("oss threshold alert job", () => {
     const exc = new RecordingExceptionPort()
     const { p, calls } = ports([inv(100, "2027-01-05T00:00:00Z")], exc)
     const r = await runOssThresholdAlert(p, exc, opts)
-    expect(calls[0][0].toISOString()).toBe("2026-01-01T00:00:00.000Z")
-    expect(calls[0][1].toISOString()).toBe("2028-01-01T00:00:00.000Z")
+    expect(calls[0][0].toISOString()).toBe("2025-12-31T00:00:00.000Z")
+    expect(calls[0][1].toISOString()).toBe("2028-01-02T00:00:00.000Z")
     expect(r.level).toBe("ok")
     expect(exc.opened).toHaveLength(0)
   })
@@ -106,5 +106,95 @@ describe("oss threshold alert job", () => {
     await expect(
       runOssThresholdAlert(p, exc, { ...opts, sellerCountry: "" })
     ).rejects.toThrow("seller_country_not_eu")
+  })
+})
+
+describe("oss dispatch country (B170-05)", () => {
+  const withDispatch = (
+    net: number,
+    buyer: string,
+    dispatch?: (string | null)[]
+  ): ThresholdDocument => ({
+    ...inv(net, "2027-03-01T00:00:00Z"),
+    document: { buyer: { country_code: buyer }, net_minor: net },
+    ...(dispatch ? { dispatch_countries: dispatch } : {}),
+  })
+
+  it("own stock X->seller country counts as before", async () => {
+    const exc = new RecordingExceptionPort()
+    const { p } = ports([withDispatch(500_000, "DE", ["NL"])], exc)
+    const r = await runOssThresholdAlert(p, exc, opts)
+    expect(r.cross_border_net_minor).toBe("500000")
+    expect(r.other_dispatch_countries).toEqual([])
+    expect(exc.opened).toHaveLength(0)
+  })
+
+  it("dispatch X to buyer in X: domestic in X, foreign registration, level over", async () => {
+    const exc = new RecordingExceptionPort()
+    const { p } = ports([withDispatch(10_000, "DE", ["DE"])], exc)
+    const r = await runOssThresholdAlert(p, exc, opts)
+    expect(r.cross_border_net_minor).toBe("0")
+    expect(r.level).toBe("over")
+    const keys = exc.opened.map((e) => e.dedupe_key).sort()
+    expect(keys).toEqual([
+      "foreign_vat_registration_needed:2027:DE",
+      "oss_dispatch_other_ms:2027:DE",
+      "oss_threshold:2027:over",
+    ])
+    expect(exc.opened.every((e) => e.severity === "high")).toBe(true)
+  })
+
+  it("dispatch X to buyer in Y: not counted, high exception for X only", async () => {
+    const exc = new RecordingExceptionPort()
+    const { p } = ports([withDispatch(10_000, "BE", ["DE"])], exc)
+    const r = await runOssThresholdAlert(p, exc, opts)
+    expect(r.foreign_vat_countries).toEqual([])
+    expect(r.other_dispatch_countries).toEqual(["DE"])
+    expect(r.cross_border_net_minor).toBe("0")
+    expect(r.level).toBe("over")
+    expect(exc.opened.map((e) => e.dedupe_key)).toContain(
+      "oss_dispatch_other_ms:2027:DE"
+    )
+  })
+
+  it("a mixed order is not counted and is reported", async () => {
+    const exc = new RecordingExceptionPort()
+    const { p } = ports([withDispatch(900_000, "BE", ["NL", "FR"])], exc)
+    const r = await runOssThresholdAlert(p, exc, opts)
+    expect(r.cross_border_net_minor).toBe("0")
+    expect(r.other_dispatch_countries).toEqual(["FR"])
+    expect(r.level).toBe("over")
+  })
+
+  it("an unknown supplier country is reported as unknown", async () => {
+    const exc = new RecordingExceptionPort()
+    const { p } = ports([withDispatch(100, "BE", [null])], exc)
+    const r = await runOssThresholdAlert(p, exc, opts)
+    expect(r.other_dispatch_countries).toEqual(["unknown"])
+    expect(
+      exc.opened.find((e) => e.reason_code === "oss_dispatch_other_ms")
+        ?.recommended_action
+    ).toBe("set_supplier_dispatch_countries")
+  })
+
+  it("opens each dispatch exception once per year and country", async () => {
+    const exc = new RecordingExceptionPort()
+    const { p } = ports([withDispatch(100, "BE", ["DE"])], exc)
+    await runOssThresholdAlert(p, exc, opts)
+    const n = exc.opened.length
+    await runOssThresholdAlert(p, exc, opts)
+    expect(exc.opened.length).toBe(n)
+  })
+})
+
+describe("supplierDispatchCountries", () => {
+  it("parses id=CC pairs and ignores junk", () => {
+    const { supplierDispatchCountries } = require("../oss-threshold-alert")
+    const m = supplierDispatchCountries("sup_a=de, sup_b=NL,bad,sup_c=XYZ,=FR")
+    expect([...m.entries()]).toEqual([
+      ["sup_a", "DE"],
+      ["sup_b", "NL"],
+    ])
+    expect(supplierDispatchCountries(undefined).size).toBe(0)
   })
 })
