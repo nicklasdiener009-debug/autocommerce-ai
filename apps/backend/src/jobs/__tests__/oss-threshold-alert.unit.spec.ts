@@ -120,10 +120,13 @@ describe("oss dispatch country (B170-05)", () => {
     ...(dispatch ? { dispatch_countries: dispatch } : {}),
   })
 
-  it("own stock X->seller country counts as before", async () => {
+  it("supplier in the seller's country with seller transport counts as before", async () => {
     const exc = new RecordingExceptionPort()
     const { p } = ports([withDispatch(500_000, "DE", ["NL"])], exc)
-    const r = await runOssThresholdAlert(p, exc, opts)
+    const r = await runOssThresholdAlert(p, exc, {
+      ...opts,
+      transport: "seller",
+    })
     expect(r.cross_border_net_minor).toBe("500000")
     expect(r.other_dispatch_countries).toEqual([])
     expect(exc.opened).toHaveLength(0)
@@ -160,7 +163,10 @@ describe("oss dispatch country (B170-05)", () => {
   it("a mixed order is not counted and is reported", async () => {
     const exc = new RecordingExceptionPort()
     const { p } = ports([withDispatch(900_000, "BE", ["NL", "FR"])], exc)
-    const r = await runOssThresholdAlert(p, exc, opts)
+    const r = await runOssThresholdAlert(p, exc, {
+      ...opts,
+      transport: "seller",
+    })
     expect(r.cross_border_net_minor).toBe("0")
     expect(r.other_dispatch_countries).toEqual(["FR"])
     expect(r.level).toBe("over")

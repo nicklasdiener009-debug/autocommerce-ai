@@ -132,7 +132,8 @@ const cc = (c: string | null | undefined) => {
  * OSS column for one document when its goods may be dispatched from a country
  * other than the seller's (B178-02). `dispatch` = dispatch country per item
  * line (null or "" = unknown); undefined or empty = own stock, dispatched
- * from the seller's country, same as ossFlag. Fail closed: an unknown
+ * from the seller's country, same as ossFlag. A listed country is always a
+ * supplier's, even the seller's own (IR-W2-241 M1). Fail closed: an unknown
  * dispatch country, an undecided transport or lines that disagree give
  * "review", never "yes" or "no".
  */
@@ -152,7 +153,16 @@ export function ossFlagForDispatch(
   for (const raw of dispatch) {
     const d = cc(raw)
     if (!d) flags.add("review")
-    else if (d === s) flags.add(base)
+    // IR-W2-241 M1: a supplier line from the seller's own state is own stock
+    // only when the seller carries the transport (or the buyer is domestic).
+    else if (d === s)
+      flags.add(
+        b === s || transport === "seller"
+          ? base
+          : transport === "supplier"
+            ? "local_registration"
+            : "review"
+      )
     else if (!EU_COUNTRIES.has(d)) flags.add("import_review")
     // Dispatched and delivered in the same other member state: a domestic
     // supply there whoever carries the transport.

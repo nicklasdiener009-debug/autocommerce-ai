@@ -186,8 +186,53 @@ describe("oss threshold: non-EUR and year cut (B170-05, IR-201 L1/L2)", () => {
       ...doc(100_000, "DE", "2027-03-01T00:00:00Z", "credit_note"),
       dispatch_countries: ["NL"],
     }
-    expect(ossThreshold([inv1, cn], "NL", NOW).cross_border_net_minor).toBe(
-      400_000n
+    // A supplier in the seller's own state counts only when the seller
+    // carries the transport (IR-W2-241 M1).
+    expect(
+      ossThreshold([inv1, cn], "NL", NOW, undefined, "seller")
+        .cross_border_net_minor
+    ).toBe(400_000n)
+  })
+
+  it("domestic supplier, buyer abroad: counted only with seller transport (IR-W2-241 M1)", () => {
+    const d = {
+      ...doc(500_000, "DE", "2027-02-01T00:00:00Z"),
+      dispatch_countries: ["NL"],
+    }
+    const seller = ossThreshold([d], "NL", NOW, undefined, "seller")
+    expect(seller.cross_border_net_minor).toBe(500_000n)
+    expect(seller.other_dispatch_countries).toEqual([])
+    expect(seller.level).toBe("ok")
+    const supplier = ossThreshold([d], "NL", NOW, undefined, "supplier")
+    expect(supplier.cross_border_net_minor).toBe(0n)
+    expect(supplier.other_dispatch_countries).toEqual(["NL"])
+    expect(supplier.foreign_vat_countries).toEqual(["DE"])
+    expect(supplier.level).toBe("over")
+    expect(supplier.forced_by_dispatch).toBe(true)
+    const unset = ossThreshold([d], "NL", NOW)
+    expect(unset.cross_border_net_minor).toBe(0n)
+    expect(unset.other_dispatch_countries).toEqual(["NL"])
+    expect(unset.foreign_vat_countries).toEqual([])
+    expect(unset.level).toBe("over")
+    // Own stock (no supplier lines) is unchanged.
+    const own = ossThreshold(
+      [doc(500_000, "DE", "2027-02-01T00:00:00Z")],
+      "NL",
+      NOW
     )
+    expect(own.cross_border_net_minor).toBe(500_000n)
+    // Domestic buyer from a domestic supplier stays out of the total, no alert.
+    const dom = ossThreshold(
+      [
+        {
+          ...doc(500_000, "NL", "2027-02-01T00:00:00Z"),
+          dispatch_countries: ["NL"],
+        },
+      ],
+      "NL",
+      NOW
+    )
+    expect(dom.other_dispatch_countries).toEqual([])
+    expect(dom.level).toBe("ok")
   })
 })

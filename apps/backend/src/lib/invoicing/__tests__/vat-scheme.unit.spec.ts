@@ -69,8 +69,21 @@ describe("ossFlagForDispatch (B178-02)", () => {
     for (const s of ["oss_union", "none", null] as const) {
       expect(f("DE", "NL", s, undefined, null)).toBe(ossFlag("DE", "NL", s))
       expect(f("DE", "NL", s, [], "supplier")).toBe(ossFlag("DE", "NL", s))
-      expect(f("DE", "NL", s, ["NL", "nl"], null)).toBe(ossFlag("DE", "NL", s))
+      expect(f("DE", "NL", s, ["NL", "nl"], "seller")).toBe(
+        ossFlag("DE", "NL", s)
+      )
     }
+  })
+  it("supplier in the seller's own state, buyer abroad (IR-W2-241 M1)", () => {
+    expect(f("DE", "NL", "oss_union", ["NL"], "seller")).toBe("yes")
+    expect(f("DE", "NL", "none", ["NL"], "seller")).toBe("not_registered")
+    expect(f("DE", "NL", "oss_union", ["NL"], "supplier")).toBe(
+      "local_registration"
+    )
+    expect(f("DE", "NL", "oss_union", ["NL"], null)).toBe("review")
+    // Domestic buyer: domestic whatever the transport.
+    for (const t of ["seller", "supplier", null] as const)
+      expect(f("NL", "NL", "oss_union", ["NL"], t)).toBe("no")
   })
   it("dispatched and delivered in another member state: local registration", () => {
     for (const t of ["seller", "supplier", null] as const)

@@ -45,8 +45,9 @@ export type OssThresholdResult = {
   non_eur_documents: number
   documents_counted: number
   /**
-   * Member states goods were dispatched from, other than
-   * the seller's, on EU-buyer documents of the year or the one before; the
+   * Member states goods were dispatched from, other than the seller's (or
+   * the seller's own, by a supplier, unless DROPSHIP_TRANSPORT_BY=seller;
+   * IR-W2-241 M1), on EU-buyer documents of the year or the one before; the
    * pseudo country "unknown" when a supplier's dispatch country is not known.
    */
   other_dispatch_countries: string[]
@@ -131,7 +132,14 @@ export function ossThreshold(
     const dispatched = (d.dispatch_countries ?? [s]).map((c) =>
       c === null || c === undefined || !String(c).trim() ? "unknown" : norm(c)
     )
-    const away = dispatched.filter((c) => c !== s)
+    // IR-W2-241 M1: a listed country is a supplier's. A supplier in the
+    // seller's own state is home-route stock only when the seller carries the
+    // transport (or the buyer is domestic); else it is reported like any
+    // other dispatch (country = seller's) and not counted.
+    const supplierLines = (d.dispatch_countries ?? []).length > 0
+    const away = dispatched.filter(
+      (c) => c !== s || (supplierLines && buyer !== s && transport !== "seller")
+    )
     if (away.length > 0) {
       // Any line dispatched elsewhere breaks the home-VAT route for the whole
       // document: it is not counted, and the countries are reported.
