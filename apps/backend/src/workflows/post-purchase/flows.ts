@@ -41,6 +41,7 @@ import {
   settleMsFromEnv,
   type ProviderLookup,
   type ProviderOutcome,
+  type ProviderRefund,
   type RefundReasonCode,
 } from "../../lib/post-purchase/refunds"
 import {
@@ -859,7 +860,11 @@ async function afterOutcome(
       subject_id: r.id,
       dedupe_key: `refund_failed:${r.id}:a${r.attempt}`,
       reason_code: rec.classified.code,
-      evidence: { attempt: r.attempt, outcome_code: rec.classified.code },
+      evidence: {
+        attempt: r.attempt,
+        outcome_code: rec.classified.code,
+        provider_refund_id: r.provider_refund_id ?? null,
+      },
       recommended_action: "retry_or_cancel_refund",
     })
     return r
@@ -1391,4 +1396,154 @@ export async function reconcileRefundsSweep(
       .catch(() => undefined)
   }
   return { ran: true as const, checked: rows.length, failed }
+}
+
+// ----- Stripe refund webhooks (B183-09) ---------------------------------------------
+
+export type RefundWebhookResult =
+  | "applied"
+  | "ignored"
+  | "unknown_refund"
+  | "binding_mismatch"
+  | "failed_after_succeeded"
+
+/**
+ * Applies a verified `refund.failed` or `charge.refund.updated` event to the
+ * refund request it is about. The event's refund object is treated exactly
+ * like a reconcile lookup that found it (same classifier and state guard), so:
+ * - only a `submitted` request on the same attempt changes; a replay or an
+ *   out-of-order event for a final request changes nothing (a refund object
+ *   for another attempt or refund id that may have moved money is escalated
+ *   by afterOutcome as late_provider_refund);
+ * - `succeeded` needs exactly the approved amount and currency, so an amount
+ *   above (or below) the approved refund is a mismatch with a critical
+ *   exception, never booked;
+ * - `failed` marks the request failed, confirms governance and opens a
+ *   refund_failed exception. Nothing is ever re-sent: a retry stays an admin
+ *   action (retryRefund).
+ * A refund recorded `succeeded` that Stripe later reports failed is not
+ * flipped (the ledger entry is booked): a critical exception asks a person.
+ * Read errors throw, so the webhook answers 500 and Stripe retries.
+ */
+export async function applyStripeRefundEvent(
+  container: Resolver,
+  ev: {
+    event_type: string
+    refund_id: string
+    refund_request_id: string | null
+    attempt: number | null
+    payment_intent_id: string | null
+    status: ProviderRefund["status"]
+    amount_minor: number
+    currency: string
+  }
+): Promise<{ result: RefundWebhookResult; refund_request_id?: string }> {
+  const service = postPurchase(container)
+  const r = await service.findRefundForProviderEvent({
+    refund_request_id: ev.refund_request_id,
+    provider_refund_id: ev.refund_id,
+  })
+  if (!r) return { result: "unknown_refund" }
+  const bindingOk =
+    !!r.provider_payment_ref &&
+    ev.payment_intent_id === r.provider_payment_ref &&
+    (r.provider_refund_id === null || r.provider_refund_id === ev.refund_id) &&
+    (ev.attempt === null || ev.attempt <= r.attempt)
+  // A late refund for an older attempt has its own provider_refund_id: let
+  // the outcome path escalate it instead of calling it a binding mismatch.
+  const olderAttempt =
+    ev.attempt !== null &&
+    ev.attempt < r.attempt &&
+    !!r.provider_payment_ref &&
+    ev.payment_intent_id === r.provider_payment_ref
+  if (!bindingOk && !olderAttempt) {
+    await openException(container, {
+      kind: "reconciliation_discrepancy",
+      severity: "critical",
+      store_id: r.store_id,
+      order_id: r.order_id,
+      subject_type: "refund_request",
+      subject_id: r.id,
+      dedupe_key: `refund_webhook_binding:${r.id}:${ev.refund_id}`,
+      reason_code: "refund_event_binding_mismatch",
+      evidence: {
+        provider_refund_id: ev.refund_id,
+        event_type: ev.event_type,
+        attempt: r.attempt,
+        event_attempt: ev.attempt,
+      },
+      recommended_action: "check_refund_in_stripe_dashboard",
+    })
+    return { result: "binding_mismatch", refund_request_id: r.id }
+  }
+  const attempt = ev.attempt ?? r.attempt
+  const refund: ProviderRefund = {
+    id: ev.refund_id,
+    status: ev.status,
+    amount_minor: ev.amount_minor,
+    currency: ev.currency,
+  }
+  if (
+    r.status === "succeeded" &&
+    attempt === r.attempt &&
+    r.provider_refund_id === ev.refund_id &&
+    (ev.status === "failed" || ev.status === "canceled")
+  ) {
+    await openException(container, {
+      kind: "refund_failed",
+      severity: "critical",
+      store_id: r.store_id,
+      order_id: r.order_id,
+      subject_type: "refund_request",
+      subject_id: r.id,
+      dedupe_key: `refund_failed_after_success:${r.id}:${ev.refund_id}`,
+      reason_code: "provider_failed_after_succeeded",
+      evidence: {
+        provider_refund_id: ev.refund_id,
+        attempt: r.attempt,
+        provider_status: ev.status,
+        ledger_entry_id: r.ledger_entry_id ?? null,
+      },
+      recommended_action: "check_refund_in_stripe_dashboard",
+    })
+    return { result: "failed_after_succeeded", refund_request_id: r.id }
+  }
+  if (!r.sent_at) {
+    // Never sent by us: a refund object that may have moved money anyway
+    // needs a person; a failed or canceled one changes nothing.
+    if (ev.status !== "failed" && ev.status !== "canceled")
+      await openException(container, {
+        kind: "reconciliation_discrepancy",
+        severity: "critical",
+        store_id: r.store_id,
+        order_id: r.order_id,
+        subject_type: "refund_request",
+        subject_id: r.id,
+        dedupe_key: `refund_webhook_unsent:${r.id}:${ev.refund_id}`,
+        reason_code: "refund_event_for_unsent_request",
+        evidence: { provider_refund_id: ev.refund_id, status: r.status },
+        recommended_action: "check_refund_in_stripe_dashboard",
+      })
+    return { result: "ignored", refund_request_id: r.id }
+  }
+  // From here the shared outcome path decides: only a submitted request on
+  // the same attempt changes; a replay or out-of-order event for a final
+  // request is not applied, and a refund object that may have moved money
+  // against it is escalated (late_provider_refund).
+  const rec = await service.recordRefundOutcome({
+    refund_request_id: r.id,
+    store_id: r.store_id,
+    attempt,
+    answer: {
+      source: "lookup",
+      lookup: { kind: "found", refund },
+      settle_ms: settleMsFromEnv(),
+    },
+    actor: { type: "system", id: "stripe_webhook" },
+  })
+  await afterOutcome(container, rec, attempt)
+  return {
+    result: rec.applied ? "applied" : "ignored",
+    refund_request_id: r.id,
+  }
 }

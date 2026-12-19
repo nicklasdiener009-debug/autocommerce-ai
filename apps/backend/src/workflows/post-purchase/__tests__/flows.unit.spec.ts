@@ -6,6 +6,7 @@ import { POST_PURCHASE_MODULE } from "../../../modules/post-purchase"
 import { StripeRefundRefused } from "../../../modules/stripe-checkout/refund"
 import {
   advanceReturn,
+  applyStripeRefundEvent,
   assertSupplierSubmissionAllowed,
   cancelRefund,
   createRefund,
@@ -22,6 +23,7 @@ import {
   REFUND_EXECUTOR_KEY,
   RISK_FACTS_KEY,
 } from "../sources"
+import { classifyLookup } from "../../../lib/post-purchase/refunds"
 
 /**
  * AG-015-07: unit tests for the post-purchase orchestration with fakes.
@@ -1511,5 +1513,353 @@ describe("AG-015-11 gaps: return policy and risk screening", () => {
         })
       )
     ).toMatchObject({ code: "order_not_found", status: 404 })
+  })
+})
+
+describe("B183-09: Stripe refund webhooks (refund.failed, charge.refund.updated)", () => {
+  const SENT = new Date("2026-12-19T10:00:00Z")
+  const submitted = (over: Over = {}) =>
+    refundRow({
+      id: "pprfd_1",
+      status: "submitted",
+      attempt: 1,
+      governance_key: "gk1",
+      sent_at: SENT,
+      ...over,
+    })
+  const ev = (over: Over = {}) => ({
+    event_type: "refund.failed",
+    refund_id: "re_1",
+    refund_request_id: "pprfd_1" as string | null,
+    attempt: 1 as number | null,
+    payment_intent_id: "pi_123" as string | null,
+    status: "failed" as const,
+    amount_minor: 1_000,
+    currency: "eur",
+    ...over,
+  })
+
+  /**
+   * In-memory refund row whose recordRefundOutcome follows the module's
+   * rules (service.ts recordRefundOutcome_): real classifier, applied only
+   * to a submitted request on the same attempt, late_refund otherwise.
+   */
+  function world(row: any) {
+    const state = { row: { ...row } }
+    const s = setup({
+      service: {
+        findRefundForProviderEvent: jest.fn(async (q: any) =>
+          q.refund_request_id === state.row.id ||
+          (q.refund_request_id === null &&
+            q.provider_refund_id === state.row.provider_refund_id)
+            ? { ...state.row }
+            : null
+        ),
+        getRefund: jest.fn(async () => ({ ...state.row })),
+        recordRefundOutcome: jest.fn(async (i: any) => {
+          const r = state.row
+          const c = classifyLookup(
+            { amount_minor: r.amount_minor, currency: r.currency },
+            i.answer.lookup,
+            r.sent_at,
+            new Date(),
+            i.answer.settle_ms
+          ) as any
+          const refund = i.answer.lookup.refund
+          if (r.status !== "submitted" || i.attempt !== r.attempt) {
+            const late_refund =
+              refund.status !== "failed" &&
+              refund.status !== "canceled" &&
+              (i.attempt !== r.attempt || refund.id !== r.provider_refund_id)
+            return {
+              refund: { ...r },
+              classified: c,
+              applied: false,
+              late_refund,
+            }
+          }
+          state.row = {
+            ...r,
+            status: c.next,
+            attempt_state: c.attempt_state,
+            outcome_code: c.code,
+            provider_refund_id: refund.id,
+          }
+          return {
+            refund: { ...state.row },
+            classified: c,
+            applied: true,
+            late_refund: false,
+          }
+        }),
+      },
+    })
+    return { ...s, state }
+  }
+  const kinds = (s: any) =>
+    s.exceptions.open.mock.calls.map((c: any[]) => [
+      c[0].kind,
+      c[0].severity,
+      c[0].reason_code,
+    ])
+
+  it("refund.failed marks a submitted refund failed, confirms governance failed and opens one refund_failed exception with refund id and order", async () => {
+    const w = world(submitted())
+    const out = await applyStripeRefundEvent(w.container, ev())
+    expect(out).toEqual({ result: "applied", refund_request_id: "pprfd_1" })
+    expect(w.state.row.status).toBe("failed")
+    expect(w.governance.confirm).toHaveBeenCalledWith(
+      { idempotency_key: "gk1" },
+      { status: "failed" }
+    )
+    expect(w.exceptions.open).toHaveBeenCalledTimes(1)
+    expect(w.exceptions.open.mock.calls[0][0]).toMatchObject({
+      kind: "refund_failed",
+      order_id: "order_1",
+      subject_id: "pprfd_1",
+      dedupe_key: "refund_failed:pprfd_1:a1",
+      reason_code: "provider_failed",
+      evidence: { provider_refund_id: "re_1", attempt: 1 },
+      recommended_action: "retry_or_cancel_refund",
+    })
+    // Never retried automatically, never booked.
+    expect(w.executor.create).not.toHaveBeenCalled()
+    expect(w.executor.lookup).not.toHaveBeenCalled()
+    expect(w.ledger.record).not.toHaveBeenCalled()
+  })
+
+  it("replay of the same refund.failed changes nothing and opens nothing new", async () => {
+    const w = world(submitted())
+    await applyStripeRefundEvent(w.container, ev())
+    const opened = w.exceptions.open.mock.calls.length
+    const confirms = w.governance.confirm.mock.calls.length
+    const again = await applyStripeRefundEvent(w.container, ev())
+    expect(again.result).toBe("ignored")
+    expect(w.state.row.status).toBe("failed")
+    expect(w.exceptions.open.mock.calls.length).toBe(opened)
+    expect(w.governance.confirm.mock.calls.length).toBe(confirms)
+    expect(w.executor.create).not.toHaveBeenCalled()
+  })
+
+  it("charge.refund.updated succeeded in the approved amount marks succeeded and books once; replay books nothing new", async () => {
+    const w = world(submitted())
+    const up = ev({ event_type: "charge.refund.updated", status: "succeeded" })
+    expect((await applyStripeRefundEvent(w.container, up)).result).toBe(
+      "applied"
+    )
+    expect(w.state.row.status).toBe("succeeded")
+    expect(w.ledger.record).toHaveBeenCalledTimes(1)
+    await applyStripeRefundEvent(w.container, up)
+    expect(w.ledger.record).toHaveBeenCalledTimes(1)
+    expect(w.exceptions.open).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ["above", 1_001],
+    ["below", 999],
+  ])(
+    "charge.refund.updated %s the approved amount is a critical mismatch, never succeeded or booked",
+    async (_l, amount) => {
+      const w = world(submitted())
+      await applyStripeRefundEvent(
+        w.container,
+        ev({
+          event_type: "charge.refund.updated",
+          status: "succeeded",
+          amount_minor: amount,
+        })
+      )
+      expect(w.state.row.status).toBe("submitted")
+      expect(w.state.row.attempt_state).toBe("mismatch")
+      expect(w.ledger.record).not.toHaveBeenCalled()
+      expect(w.governance.confirm).toHaveBeenCalledWith(
+        { idempotency_key: "gk1" },
+        { status: "uncertain" }
+      )
+      expect(kinds(w)).toEqual([
+        ["reconciliation_discrepancy", "critical", "provider_amount_mismatch"],
+      ])
+    }
+  )
+
+  it("a currency other than the approved one is a mismatch too", async () => {
+    const w = world(submitted())
+    await applyStripeRefundEvent(
+      w.container,
+      ev({
+        event_type: "charge.refund.updated",
+        status: "succeeded",
+        currency: "usd",
+      })
+    )
+    expect(w.state.row.status).toBe("submitted")
+    expect(w.ledger.record).not.toHaveBeenCalled()
+  })
+
+  it("charge.refund.updated pending keeps the refund submitted with no exception", async () => {
+    const w = world(submitted())
+    await applyStripeRefundEvent(
+      w.container,
+      ev({ event_type: "charge.refund.updated", status: "pending" })
+    )
+    expect(w.state.row.status).toBe("submitted")
+    expect(w.state.row.attempt_state).toBe("pending")
+    expect(w.exceptions.open).not.toHaveBeenCalled()
+  })
+
+  it("out of order: a stale pending update after the failure changes nothing", async () => {
+    const w = world(submitted())
+    await applyStripeRefundEvent(w.container, ev())
+    const opened = w.exceptions.open.mock.calls.length
+    await applyStripeRefundEvent(
+      w.container,
+      ev({ event_type: "charge.refund.updated", status: "pending" })
+    )
+    expect(w.state.row.status).toBe("failed")
+    expect(w.exceptions.open.mock.calls.length).toBe(opened)
+  })
+
+  it("out of order: a failure after the refund was recorded succeeded is not flipped (ledger booked) but raises a critical exception, once per refund", async () => {
+    const w = world(
+      submitted({
+        status: "succeeded",
+        provider_refund_id: "re_1",
+        ledger_entry_id: "le_1",
+      })
+    )
+    const out = await applyStripeRefundEvent(w.container, ev())
+    expect(out.result).toBe("failed_after_succeeded")
+    expect(w.state.row.status).toBe("succeeded")
+    expect(w.service.recordRefundOutcome).not.toHaveBeenCalled()
+    expect(w.exceptions.open.mock.calls[0][0]).toMatchObject({
+      kind: "refund_failed",
+      severity: "critical",
+      reason_code: "provider_failed_after_succeeded",
+      dedupe_key: "refund_failed_after_success:pprfd_1:re_1",
+      evidence: { provider_refund_id: "re_1", ledger_entry_id: "le_1" },
+    })
+  })
+
+  it("a refund for an older attempt that may have moved money is escalated as a late refund, state unchanged", async () => {
+    const w = world(submitted({ attempt: 2, provider_refund_id: null }))
+    await applyStripeRefundEvent(
+      w.container,
+      ev({
+        event_type: "charge.refund.updated",
+        status: "succeeded",
+        attempt: 1,
+        refund_id: "re_old",
+      })
+    )
+    expect(w.state.row.status).toBe("submitted")
+    expect(kinds(w)).toEqual([
+      ["reconciliation_discrepancy", "critical", "late_provider_refund"],
+    ])
+    expect(w.ledger.record).not.toHaveBeenCalled()
+  })
+
+  it("matches by Stripe refund id when the metadata is missing", async () => {
+    const w = world(submitted({ provider_refund_id: "re_1" }))
+    const out = await applyStripeRefundEvent(
+      w.container,
+      ev({ refund_request_id: null, attempt: null })
+    )
+    expect(out.result).toBe("applied")
+    expect(w.state.row.status).toBe("failed")
+  })
+
+  it("an unknown refund id is ignored: no state change, no exception", async () => {
+    const w = world(submitted())
+    const out = await applyStripeRefundEvent(
+      w.container,
+      ev({ refund_request_id: null, attempt: null, refund_id: "re_other" })
+    )
+    expect(out).toEqual({ result: "unknown_refund" })
+    expect(w.service.recordRefundOutcome).not.toHaveBeenCalled()
+    expect(w.exceptions.open).not.toHaveBeenCalled()
+  })
+
+  it.each<[string, Over]>([
+    ["another payment intent", { payment_intent_id: "pi_other" }],
+    ["no payment intent", { payment_intent_id: null }],
+    ["a future attempt", { attempt: 5 }],
+  ])(
+    "an event naming %s is a critical binding mismatch, state unchanged",
+    async (_l, over) => {
+      const w = world(submitted())
+      const out = await applyStripeRefundEvent(w.container, ev(over))
+      expect(out.result).toBe("binding_mismatch")
+      expect(w.service.recordRefundOutcome).not.toHaveBeenCalled()
+      expect(kinds(w)).toEqual([
+        [
+          "reconciliation_discrepancy",
+          "critical",
+          "refund_event_binding_mismatch",
+        ],
+      ])
+    }
+  )
+
+  it("an event for a refund id other than the one recorded on the same attempt is a binding mismatch", async () => {
+    const w = world(submitted({ provider_refund_id: "re_recorded" }))
+    const out = await applyStripeRefundEvent(w.container, ev())
+    expect(out.result).toBe("binding_mismatch")
+    expect(w.state.row.status).toBe("submitted")
+  })
+
+  it("fails closed: a read error propagates (webhook answers 500), nothing is changed", async () => {
+    const w = world(submitted())
+    w.service.findRefundForProviderEvent.mockRejectedValueOnce(
+      new Error("db down")
+    )
+    await expect(applyStripeRefundEvent(w.container, ev())).rejects.toThrow(
+      "db down"
+    )
+    expect(w.service.recordRefundOutcome).not.toHaveBeenCalled()
+    expect(w.exceptions.open).not.toHaveBeenCalled()
+  })
+
+  it("a failed refund for a request that was never sent is ignored", async () => {
+    const w = world(submitted({ status: "approved", sent_at: null }))
+    const out = await applyStripeRefundEvent(w.container, ev())
+    expect(out.result).toBe("ignored")
+    expect(w.service.recordRefundOutcome).not.toHaveBeenCalled()
+    expect(w.exceptions.open).not.toHaveBeenCalled()
+  })
+
+  it("a succeeded refund for a request that was never sent changes nothing but raises a critical exception", async () => {
+    const w = world(submitted({ status: "cancelled", sent_at: null }))
+    const out = await applyStripeRefundEvent(
+      w.container,
+      ev({ event_type: "charge.refund.updated", status: "succeeded" })
+    )
+    expect(out.result).toBe("ignored")
+    expect(w.state.row.status).toBe("cancelled")
+    expect(w.ledger.record).not.toHaveBeenCalled()
+    expect(kinds(w)).toEqual([
+      [
+        "reconciliation_discrepancy",
+        "critical",
+        "refund_event_for_unsent_request",
+      ],
+    ])
+  })
+
+  it("a succeeded refund recorded failed (not found) is escalated, not silently ignored", async () => {
+    const w = world(
+      submitted({
+        status: "failed",
+        provider_refund_id: null,
+        outcome_code: "not_found_at_provider",
+      })
+    )
+    await applyStripeRefundEvent(
+      w.container,
+      ev({ event_type: "charge.refund.updated", status: "succeeded" })
+    )
+    expect(w.state.row.status).toBe("failed")
+    expect(kinds(w)).toEqual([
+      ["reconciliation_discrepancy", "critical", "late_provider_refund"],
+    ])
   })
 })

@@ -11,10 +11,14 @@ import { toCents } from "../../modules/stripe-checkout/money"
 import { verifyStripeEvent } from "../../modules/stripe-checkout/signature"
 import {
   isDisputeEventType,
+  isRefundEventType,
   mapDisputeEvent,
+  mapRefundEvent,
   mapStripeEvent,
 } from "../../modules/stripe-checkout/webhook"
 import { recordStripeDispute } from "../../workflows/finance/disputes"
+import { applyStripeRefundEvent } from "../../workflows/post-purchase/flows"
+import { PostPurchaseError } from "../../lib/post-purchase/errors"
 import { STRIPE_CHECKOUT_PROVIDER_ID } from "../../lib/checkout/constants"
 import { flagAttention, verifyBinding } from "../../lib/checkout/cart-binding"
 
@@ -230,6 +234,53 @@ export async function stripeWebhookGuard(
       log("error", "dispute.record_failed", {
         event_id: event.id,
         dispute_id: dispute.dispute_id,
+        code: String((err as { code?: unknown })?.code ?? "unknown"),
+      })
+      res.status(500).json({ code: "unavailable", message: "Try again later" })
+      return
+    }
+    res.status(200).json({ received: true })
+    return
+  }
+
+  // B183-09: refund.failed and charge.refund.updated update the refund
+  // request now instead of waiting for the reconcile sweep. Never re-sends.
+  if (isRefundEventType(event.type)) {
+    const refund = mapRefundEvent(event)
+    log("info", "webhook.accepted", {
+      event_id: event.id,
+      event_type: event.type,
+      refund_id: refund.refund_id,
+      action: refund.action,
+      reason: refund.action === "not_supported" ? refund.reason : undefined,
+    })
+    if (refund.action !== "refund") {
+      res.status(200).json({ received: true })
+      return
+    }
+    try {
+      const out = await applyStripeRefundEvent(req.scope as any, refund)
+      log(out.result === "applied" ? "info" : "warn", "refund.webhook", {
+        event_id: event.id,
+        refund_id: refund.refund_id,
+        refund_request_id: out.refund_request_id,
+        result: out.result,
+      })
+    } catch (err) {
+      if (err instanceof PostPurchaseError) {
+        // A definite refusal (bad id, state): a retry gives the same answer.
+        log("warn", "refund.webhook_refused", {
+          event_id: event.id,
+          refund_id: refund.refund_id,
+          code: err.code,
+        })
+        res.status(200).json({ received: true })
+        return
+      }
+      // Fail closed: nothing is assumed; Stripe retries the delivery.
+      log("error", "refund.webhook_failed", {
+        event_id: event.id,
+        refund_id: refund.refund_id,
         code: String((err as { code?: unknown })?.code ?? "unknown"),
       })
       res.status(500).json({ code: "unavailable", message: "Try again later" })

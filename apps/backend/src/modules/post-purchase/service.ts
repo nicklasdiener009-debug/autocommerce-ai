@@ -1247,6 +1247,32 @@ class PostPurchaseModuleService extends MedusaService({
     return rows.map(toRefund)
   }
 
+  /**
+   * B183-09: the refund request a verified Stripe refund event is about,
+   * across stores: by our id from the refund metadata, else by the Stripe
+   * refund id recorded on the request. Null when none matches. Read errors
+   * propagate (the webhook then answers 500 and Stripe retries).
+   */
+  @InjectManager()
+  async findRefundForProviderEvent(
+    input: { refund_request_id: string | null; provider_refund_id: string },
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<RefundRow | null> {
+    const sql = sharedContext.manager as unknown as Sql
+    const rows =
+      input.refund_request_id !== null
+        ? await sql.execute(
+            `select * from "refund_request" where "id" = ? and "deleted_at" is null limit 1`,
+            [requireId(input.refund_request_id, "refund_request_id")]
+          )
+        : await sql.execute(
+            `select * from "refund_request" where "provider_refund_id" = ? and "deleted_at" is null order by "created_at" asc limit 2`,
+            [requireId(input.provider_refund_id, "provider_refund_id")]
+          )
+    // Two requests naming the same Stripe refund cannot be told apart: no match.
+    return rows.length === 1 ? toRefund(rows[0]) : null
+  }
+
   // ===== returns =====================================================================
 
   /** Creates a return (requested -> under_review by intake), idempotent on the caller's key. */

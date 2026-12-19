@@ -18,7 +18,13 @@ jest.mock("../../../workflows/finance/disputes", () => ({
   recordStripeDispute: (...a: unknown[]) => mockRecordDispute(...a),
 }))
 
+const mockApplyRefund = jest.fn()
+jest.mock("../../../workflows/post-purchase/flows", () => ({
+  applyStripeRefundEvent: (...a: unknown[]) => mockApplyRefund(...a),
+}))
+
 import { stripeWebhookGuard } from "../stripe-webhook"
+import { PostPurchaseError } from "../../../lib/post-purchase/errors"
 import { STRIPE_CHECKOUT_PROVIDER_ID } from "../../../lib/checkout/constants"
 
 const SESSION = {
@@ -61,6 +67,7 @@ const refundEvent = (id: string, type: string) => ({
       id: "re_test_1",
       object: "refund",
       amount: 1000,
+      currency: "eur",
       status: type === "refund.failed" ? "failed" : "succeeded",
       payment_intent: "pi_test_1",
     },
@@ -159,13 +166,15 @@ async function deliver(
 beforeEach(() => {
   mockVerify.mockReset()
   mockRecordDispute.mockReset().mockResolvedValue(undefined)
+  mockApplyRefund
+    .mockReset()
+    .mockResolvedValue({ result: "applied", refund_request_id: "pprfd_1" })
   process.env.STRIPE_WEBHOOK_SECRET = "whsec_" + "test"
 })
 
 describe("events passed through to Medusa (replay: exactly one effect)", () => {
   const PASS: [string, (id: string) => unknown][] = [
-    ["refund.failed", (id) => refundEvent(id, "refund.failed")],
-    ["charge.refund.updated", (id) => refundEvent(id, "charge.refund.updated")],
+    // refund.failed and charge.refund.updated are handled by the guard (B183-09, below).
     ["refund.updated", (id) => refundEvent(id, "refund.updated")],
     [
       "payment_intent.succeeded",
@@ -203,24 +212,26 @@ describe("events passed through to Medusa (replay: exactly one effect)", () => {
     }
   )
 
-  it.each([
-    "refund.failed",
-    "charge.refund.updated",
-    "payment_intent.payment_failed",
-  ])(
-    "%s is never treated as a capture (no session lookup, no binding check)",
+  it.each(["refund.failed", "charge.refund.updated"])(
+    "%s is never treated as a capture (no session lookup, no binding check, never reaches Medusa)",
     async (type) => {
       const w = world()
-      const r = await deliver(
-        w,
-        type.startsWith("payment_intent")
-          ? intentEvent("evt_b1", type)
-          : refundEvent("evt_b1", type)
-      )
-      expect(r.next).toHaveBeenCalledTimes(1)
+      const r = await deliver(w, refundEvent("evt_b1", type))
+      expect(r.next).not.toHaveBeenCalled()
+      expect(r.res.statusCode).toBe(200)
       expect(w.query.graph).not.toHaveBeenCalled()
     }
   )
+
+  it("payment_intent.payment_failed is never treated as a capture (no session lookup, no binding check)", async () => {
+    const w = world()
+    const r = await deliver(
+      w,
+      intentEvent("evt_b1", "payment_intent.payment_failed")
+    )
+    expect(r.next).toHaveBeenCalledTimes(1)
+    expect(w.query.graph).not.toHaveBeenCalled()
+  })
 
   it("out of order: refund.failed and charge.refund.updated before the capture do not block it", async () => {
     const w = world()
@@ -233,6 +244,76 @@ describe("events passed through to Medusa (replay: exactly one effect)", () => {
     )
     expect(cap.next).toHaveBeenCalledTimes(1)
     expect(w.query.graph).toHaveBeenCalledTimes(1)
+    expect(mockApplyRefund).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe("B183-09: refund events are applied once per delivery id", () => {
+  it.each(["refund.failed", "charge.refund.updated"])(
+    "%s: applied once with the mapped refund, replay does not apply again",
+    async (type) => {
+      const w = world()
+      const first = await deliver(w, refundEvent("evt_r1", type))
+      expect(first.res.statusCode).toBe(200)
+      expect(first.next).not.toHaveBeenCalled()
+      expect(mockApplyRefund).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({
+          action: "refund",
+          event_type: type,
+          refund_id: "re_test_1",
+          payment_intent_id: "pi_test_1",
+          amount_minor: 1000,
+          currency: "eur",
+        })
+      )
+      const again = await deliver(w, refundEvent("evt_r1", type))
+      expect(again.res.body).toEqual({ received: true, duplicate: true })
+      expect(mockApplyRefund).toHaveBeenCalledTimes(1)
+    }
+  )
+
+  it("a read or write failure answers 500 and releases the claim so the retry applies it", async () => {
+    const w = world()
+    mockApplyRefund.mockRejectedValueOnce(new Error("db down"))
+    const failed = await deliver(w, refundEvent("evt_r2", "refund.failed"))
+    expect(failed.res.statusCode).toBe(500)
+    expect(w.orderAccess.releaseStripeEvent).toHaveBeenCalledWith("evt_r2")
+    const retry = await deliver(w, refundEvent("evt_r2", "refund.failed"))
+    expect(retry.res.statusCode).toBe(200)
+    expect(mockApplyRefund).toHaveBeenCalledTimes(2)
+  })
+
+  it("a definite refusal (coded error) answers 200 and keeps the claim", async () => {
+    const w = world()
+    mockApplyRefund.mockRejectedValueOnce(
+      new PostPurchaseError("invalid_state", 409, "x")
+    )
+    const r = await deliver(w, refundEvent("evt_r3", "refund.failed"))
+    expect(r.res.statusCode).toBe(200)
+    expect(w.orderAccess.releaseStripeEvent).not.toHaveBeenCalled()
+  })
+
+  it("a livemode or malformed refund event is accepted 200 and not applied", async () => {
+    const w = world()
+    const live = refundEvent("evt_r4", "refund.failed") as any
+    live.livemode = true
+    expect((await deliver(w, live)).res.statusCode).toBe(200)
+    const bad = refundEvent("evt_r5", "charge.refund.updated") as any
+    bad.data.object.amount = 10.5
+    expect((await deliver(w, bad)).res.statusCode).toBe(200)
+    expect(mockApplyRefund).not.toHaveBeenCalled()
+  })
+
+  it("log lines carry ids and the result only, never the amount or metadata", async () => {
+    const w = world()
+    await deliver(w, refundEvent("evt_r6", "refund.failed"))
+    const lines = [...w.logger.info.mock.calls, ...w.logger.warn.mock.calls]
+      .flat()
+      .join("\n")
+    expect(lines).toContain("refund.webhook")
+    expect(lines).toContain("result=applied")
+    expect(lines).not.toContain("1000")
   })
 })
 

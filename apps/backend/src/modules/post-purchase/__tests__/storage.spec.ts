@@ -375,6 +375,64 @@ moduleIntegrationTestRunner<PostPurchaseModuleService>({
         ])
       })
 
+      it("B183-09: finds the refund of a webhook event across stores by our id, else by the Stripe refund id", async () => {
+        const s = await submitted()
+        expect(
+          (
+            await service.findRefundForProviderEvent({
+              refund_request_id: s.id,
+              provider_refund_id: "re_wh_1",
+            })
+          )?.id
+        ).toBe(s.id)
+        // No Stripe refund id recorded yet: a lookup by refund id finds nothing.
+        expect(
+          await service.findRefundForProviderEvent({
+            refund_request_id: null,
+            provider_refund_id: "re_wh_1",
+          })
+        ).toBeNull()
+        await service.recordRefundOutcome({
+          refund_request_id: s.id,
+          store_id: STORE,
+          attempt: 1,
+          answer: {
+            source: "create",
+            outcome: {
+              kind: "refund",
+              refund: {
+                id: "re_wh_1",
+                status: "pending",
+                amount_minor: 1_000,
+                currency: "eur",
+              },
+            },
+          },
+          actor: SYSTEM,
+        })
+        const byRefund = await service.findRefundForProviderEvent({
+          refund_request_id: null,
+          provider_refund_id: "re_wh_1",
+        })
+        expect(byRefund).toMatchObject({ id: s.id, store_id: STORE })
+        expect(
+          await service.findRefundForProviderEvent({
+            refund_request_id: "pprfd_missing",
+            provider_refund_id: "re_wh_1",
+          })
+        ).toBeNull()
+        expect(
+          (
+            await failure(
+              service.findRefundForProviderEvent({
+                refund_request_id: "bad id; drop",
+                provider_refund_id: "re_wh_1",
+              })
+            )
+          ).code
+        ).toBe("invalid_request")
+      })
+
       it("succeeded only from the provider's succeeded refund of the exact amount", async () => {
         const s = await submitted()
         const pending = await service.recordRefundOutcome({
