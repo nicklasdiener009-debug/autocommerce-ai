@@ -411,6 +411,17 @@ jobs:
           sed -i -E 's/whsec_[A-Za-z0-9]+/whsec_REDACTED/g; s/sk_(test|live)_[A-Za-z0-9]+/sk_\1_REDACTED/g; s/rk_(test|live)_[A-Za-z0-9]+/rk_\1_REDACTED/g; s/pk_[A-Za-z0-9]{20,}/pk_REDACTED/g' \
             "$RUNNER_TEMP"/logs/*.log 2>/dev/null || true
 
+      # Diagnostics (B173-02): the artifact host can be unreachable for agents,
+      # so print the redacted server logs into the job log when the run failed.
+      - name: Show backend and storefront log tails on failure
+        if: failure()
+        run: |
+          for f in backend storefront; do
+            echo "::group::$f.log (last 150 lines, redacted)"
+            tail -n 150 "$RUNNER_TEMP/logs/$f.log" 2>/dev/null || true
+            echo "::endgroup::"
+          done
+
       - name: Upload Playwright report, traces, perf samples and logs
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
