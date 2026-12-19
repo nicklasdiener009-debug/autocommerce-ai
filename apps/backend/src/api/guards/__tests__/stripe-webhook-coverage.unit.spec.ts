@@ -257,6 +257,31 @@ describe("events passed through to Medusa (replay: exactly one effect)", () => {
     expect(mockRecordFailure).toHaveBeenCalledTimes(1)
   })
 
+  it("IR-282 M: one bank failure opens one exception: the recorder runs only after a B183-09 result that opened none, and a non-failure refund event never reaches it", async () => {
+    const w = world()
+    // Applied (submitted request): B183-09 opened its exception, the recorder must not run.
+    await deliver(w, refundEvent("evt_m1", "refund.failed"))
+    expect(mockRecordFailure).not.toHaveBeenCalled()
+    // Failed after succeeded: B183-09 is told the recorder follows (it opens none itself).
+    mockApplyRefund.mockResolvedValue({
+      result: "failed_after_succeeded",
+      refund_request_id: "pprfd_1",
+    })
+    await deliver(w, refundEvent("evt_m2", "refund.failed"))
+    expect(mockApplyRefund).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.objectContaining({ recorder_follows: true })
+    )
+    expect(mockRecordFailure).toHaveBeenCalledTimes(1)
+    // A succeeded charge.refund.updated is not a failure: no recorder, no suppression.
+    await deliver(w, refundEvent("evt_m3", "charge.refund.updated"))
+    expect(mockApplyRefund).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.objectContaining({ recorder_follows: false })
+    )
+    expect(mockRecordFailure).toHaveBeenCalledTimes(1)
+  })
+
   it("a refund booked succeeded that Stripe reports failed: B183-09 escalates and the B134-09 recorder reverses it; a recorder error answers 500", async () => {
     const w = world()
     mockApplyRefund.mockResolvedValue({

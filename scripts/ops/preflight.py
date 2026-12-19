@@ -94,6 +94,12 @@ SPECS = [
     ("SUPPORT_INTAKE_SWEEP", "enum", False, ("off", "dry", "on"), "branch: support intake sweep"),
     ("FINANCE_LEDGER_BACKFILL", "enum", False, ("off", "dry", "on"), "branch: ledger backfill job"),
     ("COMMERCE_CEO_SCHEDULE", "enum", False, ("off", "on"), "gates the two commerce-ceo jobs"),
+    # B178-02 (IR-204 L3): invoices and the OSS threshold job need the seller's EU country.
+    ("LEGAL_SELLER_COUNTRY", "enum", True, ("AT", "BE", "BG", "CY", "CZ", "DE", "DK", "EE", "ES", "FI",
+     "FR", "GR", "HR", "HU", "IE", "IT", "LT", "LU", "LV", "MT", "NL", "PL", "PT", "RO", "SE", "SI", "SK"),
+     "seller's EU member state (ISO alpha-2; GR for Greece)"),
+    ("DROPSHIP_TRANSPORT_BY", "enum", False, ("seller", "supplier"),
+     "who carries dropship transport; unset = OSS column 'review' (docs/operations/vat-oss.md)"),
     ("BIGBUY_ENABLED", "enum", False, ("0", "1"), "optional: BigBuy order adapter, off unless 1 (B174-08)"),
     ("CUSTOMER_ACCOUNTS_ENABLED", "enum", False, ("true",), "optional: customer accounts open only when exactly true; anything else (e.g. 1) keeps them closed (D-016)"),
     ("BIGBUY_API_BASE_URL", "text", False, None, "optional: BigBuy API base URL, host also in SUPPLIER_API_HOSTS"),
@@ -102,7 +108,8 @@ SPECS = [
 
 # Names read on main that need no go-live check (tuning, fixtures, tests, import helpers).
 IGNORED = {
-    "AC_EVENTS_QUEUE", "AI_BUDGET_EUR", "AI_PROVIDER", "CATALOGUE_IMAGE_HOSTS", "CATALOGUE_IMPORT_SALES_CHANNEL",
+    "AC_EVENTS_QUEUE", "OSS_YEAR_TIMEZONE", "SUPPLIER_DISPATCH_COUNTRIES",
+    "AI_BUDGET_EUR", "AI_PROVIDER", "CATALOGUE_IMAGE_HOSTS", "CATALOGUE_IMPORT_SALES_CHANNEL",
     "CATALOGUE_IMPORT_SHIPPING_PROFILE", "CATALOGUE_IMPORT_STOCK_LOCATION", "DISABLE_MEDUSA_ADMIN",
     "FC_RUNS", "IMAGE_MIRROR_BACKFILL_APPLY", "IMAGE_MIRROR_BACKFILL_LIMIT", "IMAGE_MIRROR_BASE_URL", "MAIL_ENV_LABEL", "PAYMENT_UNRECONCILED_MINUTES", "PAYMENT_WEBHOOK_DELAY_MS",
     "POST_PURCHASE_RETURN_POLICIES", "READY_QUEUE_MAX_WAITING", "READY_RATE_LIMIT", "EMAIL_EVENTS_RATE_LIMIT", "POST_PURCHASE_RISK_RULES", "REFUND_RECONCILE_SETTLE_MS",
@@ -270,6 +277,9 @@ def check_all(env: dict[str, str], owner_live: bool = False) -> list[tuple[str, 
     stripe_pair = [env.get(n, "") for n in ("STRIPE_TEST_SECRET_KEY", "STRIPE_WEBHOOK_SECRET")]
     if stripe_pair[0] and stripe_pair[0] == stripe_pair[1]:
         add("BLOCK", "STRIPE_TEST_SECRET_KEY+STRIPE_WEBHOOK_SECRET", "same value reused")
+    if env.get("SUPPLIER_DISPATCH_COUNTRIES", "").strip() and not env.get("DROPSHIP_TRANSPORT_BY"):
+        add("WARN", "DROPSHIP_TRANSPORT_BY",
+            "suppliers have dispatch countries but transport is undecided: OSS column stays 'review'")
     for n in ("DATA_RETENTION",):
         if env.get(n) == "on":
             add("WARN", n, "on: retention deletes data for real; confirm a dry run first")
