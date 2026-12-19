@@ -335,6 +335,7 @@ export const nl: Dictionary = {
     carrier: "Vervoerder",
     trackingNumber: "Trackingnummer",
     trackParcel: "Volg je pakket",
+    opensInNewTab: "opent in een nieuw tabblad",
     expectedDelivery: "Verwachte bezorging",
     deliveredOn: "Bezorgd op",
     shipmentStatus: {

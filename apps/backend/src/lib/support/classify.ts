@@ -1425,7 +1425,7 @@ const STORE_QUESTION =
  * still has to be calm, without a question and without any signal.
  */
 const GRATITUDE =
-  /(^|\b)(thanks|thank you|thx|many thanks|bedankt|dank u|dank je|hartelijk bedankt|danke|vielen dank|dankeschon)\b/
+  /(^|\b)(thanks|thank you|thx|many thanks|bedankt|dank u|dank je|hartelijk bedankt|danke|vielen dank|dankeschon|danken|bedanken|bedank\w*|dankbar|grateful|appreciate\w*|wollte (nur )?(dem team )?danken)\b/
 
 /** A question: a question mark, or a question word at the start. */
 const QUESTION_FORM =
@@ -1574,6 +1574,12 @@ const ROUTINE_REQUESTS: readonly [SupportCategory, RegExp][] = [
     /\b(invoice|receipt|factuur|rechnung|quittung)\b.{0,60}\b(send|resend|e-?mail|mail|copy|stuur\w*|sturen|toesturen|mailen|kopie|schick\w*|zusend\w*|senden|again|opnieuw|nochmal\w*|erneut)\b|\b(send|resend|e-?mail|stuur\w*|schick\w*|zusend\w*)\b.{0,30}\b(invoice|receipt|factuur|rechnung|quittung)\b|\b(copy|kopie|duplicate|duplicaat|duplikat)\b.{0,15}\b(invoice|receipt|factuur|rechnung|quittung)\b/,
   ],
   [
+    // (B159-02) How-to for returning: "how do I get a return label", "what
+    // are the steps to return". Question form is checked by the caller.
+    "return",
+    /\b(return|retour\w*|ruck(sendung|senden|schick\w*|gabe)|zuruck(schicken|senden|geben|sendung))\b.{0,30}\b(label|etiket|aufkleber|schein|steps?|procedure|process|instructions?|stappen|procedure|schritte|anleitung|ablauf)\b|\b(label|steps?|procedure|process|instructions?|stappen|schritte|anleitung|ablauf)\b.{0,30}\b(return|retour\w*|zuruck\w*|ruck(sendung|senden|schick\w*|gabe))\b|\bhow (do|can|should) i (return|send (it |this |them )?back)\b|\bhoe (kan|moet) ik .{0,25}(retourneren|terugsturen)\b|\bwie (kann|muss|soll) ich .{0,25}(zuruckschicken|zuruckgeben|zuruecksenden|zuruckzusenden|retournieren)\b/,
+  ],
+  [
     "cancellation",
     new RegExp(
       `^(?!.*\\b(if|unless|als|tenzij|wenn|falls|sonst)\\b)(?=.*\\b${CANCEL_WORD}\\b)(?=.*(\\b${CANCEL_WORD}\\b.{0,60}\\b${BEFORE_SHIP}\\b|\\b(still|nog|noch)\\b.{0,20}\\b${CANCEL_WORD}\\b|\\b${STILL_POSSIBLE}\\b))`
@@ -1592,6 +1598,46 @@ const REFUND_POLICY_QUESTION = new RegExp(
     "(?=.*\\b(in general|generally|usually|normally|if i|if the|if it|in het algemeen|meestal|normaal|als ik|als het|stel dat|im allgemeinen|normalerweise|wenn ich|wenn das|wenn es|falls|angenommen|same payment method|dezelfde betaalmethode|gleiche zahlungs\\w*|selbe zahlungs\\w*)\\b)",
   ].join("")
 )
+
+/**
+ * (B159-02) Topic-cue fallback. The phrase rules above miss many ordinary
+ * informational questions, so they land in `other` and the accuracy suffers
+ * (46-65 percent over blind sets). When the mail scored nothing, is a
+ * calm question and carries no escalation signal, no request for a person,
+ * no other person, no new destination, one lexical topic cue picks the
+ * informational category. It only names the category: every escalation
+ * signal, the identity block and the clause checks still run unchanged.
+ * Cues are word stems on normalised text, ordered most specific first.
+ */
+const TOPIC_CUES: readonly [SupportCategory, RegExp][] = [
+  [
+    "availability",
+    /\b(back in stock|restock\w*|in stock|out of stock|sold out|available (in|again)|come back in|weer (op )?voorraad|op voorraad|uitverkocht|weer (leverbaar|beschikbaar)|leverbaar|vorratig|vorrat|wieder da|wieder (lieferbar|verfugbar)|lieferbar|verfugbar|kommt .{0,12}wieder|nachschub)\b/,
+  ],
+  [
+    "delivery_delay",
+    /\b(delayed|overdue|taking (so )?long|nog niet (aangekomen|binnen|ontvangen)|vertraging|vertraagd|noch nicht (angekommen|da|eingetroffen)|verspatung|verzogert)\b/,
+  ],
+  [
+    "shipping",
+    /\b(combine|merge|consolidat\w*)\b.{0,30}\b(orders?|shipments?|parcels?)\b|\b(orders?|bestellingen|bestellungen)\b.{0,30}\b(combin\w*|samenvoegen|bundel\w*|zusammen\w*|in (een|ein) (zending|paket))\b|\b(neighbou?rs?|buren|buurman|buurvrouw|nachbar\w*|pick ?up point|pakketpunt|afhaalpunt|packstation|paketshop|postnl|dhl|dpd|ups|carrier|bezorg\w*|afleveren|aflever\w*|zugestellt|abgegeben|ablageort|delivery (day|window|time|slot)|deliver\w*|ship(s|ping)?|verzend\w*|versand\w*|versende\w*|lieferzeit|lieferfrist|customs|douane|zoll)\b/,
+  ],
+  [
+    "order_status",
+    /\b(where is|wo ist|waar is|status of|status van|status von|has (it|my order) (shipped|been sent)|already (shipped|sent|dispatched)|al (verzonden|verstuurd)|schon (versandt|verschickt|raus)|track\w*|sendungsverfolgung|volgen|order confirmation|bevestiging|bestatigung)\b/,
+  ],
+  [
+    "product_info",
+    /\b(batter(y|ies)|batterij\w*|batterie\w*|akku\w*|dimm\w*|size|sizes|maat|maten|groesse|grosse|gro(ss|ß)en|runs? (small|large)|fit|fits|material|materiaal|gemaakt|dimensions?|afmeting\w*|abmessung\w*|weight|gewicht|height|hoogte|breedte|width|waterproof|waterdicht|wasserdicht|compatible|compatibel|kompatibel|geschikt|geeignet|suitable|washable|wasbaar|waschbar|bright\w*|helder|hell|color|colour|kleur\w*|farbe\w*|includ\w+|inclusief|inbegrepen|enthalten|warranty|garantie|safe for|fireproof|brandwerend|feuerfest|how (big|large|heavy|long))\b/,
+  ],
+]
+
+/** First topic cue that matches one of the readings, or null. */
+function topicCue(readings: readonly string[]): SupportCategory | null {
+  for (const [category, re] of TOPIC_CUES)
+    if (readings.some((r) => re.test(normalise(r)))) return category
+  return null
+}
 
 /** One message or one clause: category, signals, confidence (5.4). */
 function classifyOne(text: string, language: SupportLanguage): Classification {
@@ -1721,6 +1767,18 @@ function classifyOne(text: string, language: SupportLanguage): Classification {
       signals = [
         ...new Set([...signals, "informational_question" as const]),
       ].sort()
+    }
+    // (B159-02) Nothing scored and no routine request matched: one lexical
+    // topic cue names the informational category of a calm question.
+    else if (best === "other" && bestScore === 0 && question && calm) {
+      const cue = topicCue(bodyAll)
+      if (cue) {
+        best = cue
+        outConfidence = "low"
+        signals = [
+          ...new Set([...signals, "informational_question" as const]),
+        ].sort()
+      }
     }
   }
   if (

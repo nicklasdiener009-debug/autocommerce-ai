@@ -98,7 +98,15 @@ Symptom: storefront pages render the error state; backend is healthy on its own.
 - `SELF_SIGNED_CERT_IN_CHAIN` or Google Fonts fetch failures behind a TLS-intercepting proxy: pass the proxy CA as a build secret, `--secret id=extra_ca,src=<ca.crt>`. It is mounted only for the steps that need it and never stored in a layer.
 - `exec format error` when running an image: image architecture differs from the host; check `docker image inspect -f '{{.Architecture}}' <image>` and build for the right `--platform`.
 
+## Refunds of returns (B119-08, B125-07)
+Symptom: a return-linked refund is refused with `refund_exceeds_return`, `refund_exceeds_captured`, `return_value_required` or `ordered_required`.
+1. The cap of a return-linked refund is in the 409 `details` (`lines_minor`, `shipping_minor`, `max_minor`). Shipping is added only by the refund that completes a full withdrawal. Units the supplier cancelled count as returned once the order has a committed `order_cancelled` refund, so refund the cancellation first, then the return of the remaining units.
+2. `refund_exceeds_captured`: a goodwill or cancellation refund already took part of the captured money. Reduce the amount to `capacity_minor` (the remaining captured amount).
+3. A cancelled linked refund leaves its return linked, so that return cannot be refunded again through the capped path, and if it was the completing return its shipping cannot be either. Workaround (owner decision, R-041): an admin refund without `return_request_id`, capped only by the captured money. Record the return id and the reason in the refund request.
+4. `return_value_required` / `ordered_required`: the caller did not send the order's line and shipping totals. Use the admin routes, which always send them; never call the module directly.
+
 ## Change log
 - 2026-11-26 PROMPT-002 AG-002-04: created (T-002-04).
 - 2026-11-26 PROMPT-002 AG-002-04: Postgres `sslmode=disable` case added from the Arm run.
 - 2026-11-26 PROMPT-002 AG-002-04: Redis password and `storefront.env` cases (security review D-01, D-03).
+- 2026-12-12 B125-07: refunds of returns (shipping cap, supplier-cancelled units, cancelled linked refund workaround).
