@@ -840,7 +840,11 @@ describe("B185-03 effect_mode: refund simulation (Stripe TEST) vs live", () => {
     ).toMatchObject({ decision: "deny", reasons: ["approval_params_mismatch"] })
     expect(
       evaluate(
-        input({ request: refund("live"), environment: "staging", settings: [level3] })
+        input({
+          request: refund("live"),
+          environment: "staging",
+          settings: [level3],
+        })
       )
     ).toMatchObject({ decision: "deny", reasons: ["live_not_enabled"] })
     expect(

@@ -178,7 +178,11 @@ describe("paid-order cancel guard (AG-015-F01)", () => {
   it("B185-03: counts our succeeded Stripe refunds, which Medusa never records", async () => {
     // Our refunds run through post_purchase, not Medusa's refundPayment, so
     // the order's Medusa refunds stay empty after a full refund succeeded.
-    const full = await run(order([{ amount: 25.9 }]), undefined, async () => 2590)
+    const full = await run(
+      order([{ amount: 25.9 }]),
+      undefined,
+      async () => 2590
+    )
     expect(full.next).toHaveBeenCalled()
     expect(full.port.opened).toHaveLength(0)
     expect(full.postPurchase.succeededRefundMinor).toHaveBeenCalledWith(
