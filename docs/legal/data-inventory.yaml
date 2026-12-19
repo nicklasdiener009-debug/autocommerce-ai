@@ -68,6 +68,16 @@
   retention: kept (append-only proof of consent)
   recipients: none
 
+- table: marketing_suppression
+  column: subject_key
+  source: migration
+  personal: yes
+  data: store-scoped HMAC pseudonym of a suppressed address (never the address)
+  purpose: honour withdrawal and stop sending
+  legal_basis: Art. 6(1)(c) legal obligation to honour objection and withdrawal; UNVERIFIED
+  retention: kept while the suppression applies
+  recipients: none
+
 - table: marketing_consent
   column: token_hash
   source: migration

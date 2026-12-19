@@ -87,7 +87,7 @@ describe.each(["nl", "de"] as const)("page vs code (%s)", (locale) => {
     const re =
       locale === "nl"
         ? /kosten van terugzending zijn voor jouw rekening/
-        : /Kosten der Rücksendung trägst du|Kosten der Rücksendung/
+        : /Du trägst die unmittelbaren Kosten der Rücksendung/
     const alt = /unmittelbaren Kosten der Rücksendung trägst du/
     for (const slug of ["withdrawal", "shipping"] as const) {
       const t = page(locale, slug)
