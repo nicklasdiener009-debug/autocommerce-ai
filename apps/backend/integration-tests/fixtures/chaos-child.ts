@@ -65,7 +65,9 @@ async function main() {
     void (async () => {
       try {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
-        const job = require(path.join(__dirname, "../../src/jobs", name)).default
+        const job = require(
+          path.join(__dirname, "../../src/jobs", name)
+        ).default
         await job(container)
         process.stdout.write(`job-done ${name}\n`)
       } catch (e) {

@@ -1055,7 +1055,10 @@ class PrivacyRequestModuleService extends MedusaService({
       `select "id", "mode", "contacts_erased", "support_messages_redacted", "privacy_details_cleared", "failed_steps", "created_at" from "retention_run" order by "created_at" desc limit ?`,
       [n]
     )
-    return rows.map((r: any) => ({ ...r, created_at: new Date(r.created_at).toISOString() }))
+    return rows.map((r: any) => ({
+      ...r,
+      created_at: new Date(r.created_at).toISOString(),
+    }))
   }
 
   /** Every request about the requester's contacts (export listing, part 2). */

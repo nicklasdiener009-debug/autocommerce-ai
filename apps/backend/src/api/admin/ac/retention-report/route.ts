@@ -11,7 +11,9 @@ import type PrivacyRequestModuleService from "../../../../modules/privacy-reques
 export const RETENTION_REPORT_PATH = "/admin/ac/retention-report"
 
 export async function GET(req: MedusaRequest, res: MedusaResponse) {
-  const svc = req.scope.resolve<PrivacyRequestModuleService>(PRIVACY_REQUEST_MODULE)
+  const svc = req.scope.resolve<PrivacyRequestModuleService>(
+    PRIVACY_REQUEST_MODULE
+  )
   res.json({ runs: await svc.recentRetentionRuns(20) })
 }
 

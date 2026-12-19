@@ -45,8 +45,18 @@ export function launchReadiness(env: Env = process.env): Check[] {
     check(
       "order_link_secret",
       linkOk ? "ok" : "fail",
-      ["Orderlink-geheim", linkOk ? "Ingesteld (minimaal 32 tekens)." : "Ontbreekt of te kort: geen statuslinks in mails."],
-      ["Order link secret", linkOk ? "Set (at least 32 characters)." : "Missing or too short: no status links in emails."]
+      [
+        "Orderlink-geheim",
+        linkOk
+          ? "Ingesteld (minimaal 32 tekens)."
+          : "Ontbreekt of te kort: geen statuslinks in mails.",
+      ],
+      [
+        "Order link secret",
+        linkOk
+          ? "Set (at least 32 characters)."
+          : "Missing or too short: no status links in emails.",
+      ]
     )
   )
   const seller = sellerFromEnv(env as NodeJS.ProcessEnv)
@@ -54,8 +64,18 @@ export function launchReadiness(env: Env = process.env): Check[] {
     check(
       "legal_seller",
       seller.complete ? "ok" : "fail",
-      ["Verkopergegevens (LEGAL_SELLER_*)", seller.complete ? "Compleet." : "Onvolledig: facturen tonen een tijdelijke tekst."],
-      ["Seller details (LEGAL_SELLER_*)", seller.complete ? "Complete." : "Incomplete: invoices show a placeholder."]
+      [
+        "Verkopergegevens (LEGAL_SELLER_*)",
+        seller.complete
+          ? "Compleet."
+          : "Onvolledig: facturen tonen een tijdelijke tekst.",
+      ],
+      [
+        "Seller details (LEGAL_SELLER_*)",
+        seller.complete
+          ? "Complete."
+          : "Incomplete: invoices show a placeholder.",
+      ]
     )
   )
   let live = false
@@ -68,8 +88,18 @@ export function launchReadiness(env: Env = process.env): Check[] {
     check(
       "stripe_test_mode",
       live ? "fail" : "ok",
-      ["Betalingen", live ? "Een live Stripe-sleutel is aanwezig: niet toegestaan zonder besluit van de eigenaar." : "Alleen testsleutels; geen live betalingen."],
-      ["Payments", live ? "A live Stripe key is present: not allowed without an owner decision." : "Test keys only; no live payments."]
+      [
+        "Betalingen",
+        live
+          ? "Een live Stripe-sleutel is aanwezig: niet toegestaan zonder besluit van de eigenaar."
+          : "Alleen testsleutels; geen live betalingen.",
+      ],
+      [
+        "Payments",
+        live
+          ? "A live Stripe key is present: not allowed without an owner decision."
+          : "Test keys only; no live payments.",
+      ]
     )
   )
   const hook = !!(env.STRIPE_WEBHOOK_SECRET ?? "").trim()
@@ -85,27 +115,52 @@ export function launchReadiness(env: Env = process.env): Check[] {
     check(
       "stripe_webhook_events",
       "manual",
-      ["Stripe-webhookgebeurtenissen", `Controleer in het Stripe-dashboard: ${REQUIRED_STRIPE_EVENTS.join(", ")}.`],
-      ["Stripe webhook events", `Confirm in the Stripe dashboard: ${REQUIRED_STRIPE_EVENTS.join(", ")}.`]
+      [
+        "Stripe-webhookgebeurtenissen",
+        `Controleer in het Stripe-dashboard: ${REQUIRED_STRIPE_EVENTS.join(", ")}.`,
+      ],
+      [
+        "Stripe webhook events",
+        `Confirm in the Stripe dashboard: ${REQUIRED_STRIPE_EVENTS.join(", ")}.`,
+      ]
     )
   )
   const t = (env.MAIL_TRANSPORT || "noop").toLowerCase()
-  const mailStatus: CheckStatus = t === "smtp" ? "ok" : t === "memory" ? "warn" : "fail"
+  const mailStatus: CheckStatus =
+    t === "smtp" ? "ok" : t === "memory" ? "warn" : "fail"
   out.push(
     check(
       "mail_transport",
       mailStatus,
-      ["Mailverzending", `Transport: ${t === "smtp" || t === "memory" ? t : "noop"}${mailStatus === "ok" ? "." : ": er worden geen echte mails verstuurd."}`],
-      ["Mail transport", `Transport: ${t === "smtp" || t === "memory" ? t : "noop"}${mailStatus === "ok" ? "." : ": no real emails are sent."}`]
+      [
+        "Mailverzending",
+        `Transport: ${t === "smtp" || t === "memory" ? t : "noop"}${mailStatus === "ok" ? "." : ": er worden geen echte mails verstuurd."}`,
+      ],
+      [
+        "Mail transport",
+        `Transport: ${t === "smtp" || t === "memory" ? t : "noop"}${mailStatus === "ok" ? "." : ": no real emails are sent."}`,
+      ]
     )
   )
-  const seo = ["on", "1", "true"].includes((env.STOREFRONT_INDEXING ?? "").trim().toLowerCase())
+  const seo = ["on", "1", "true"].includes(
+    (env.STOREFRONT_INDEXING ?? "").trim().toLowerCase()
+  )
   out.push(
     check(
       "seo_switch",
       "ok",
-      ["SEO-schakelaar (STOREFRONT_INDEXING)", seo ? "Aan: zoekmachinetags worden geplaatst." : "Uit (standaard, vóór de lancering)."],
-      ["SEO switch (STOREFRONT_INDEXING)", seo ? "On: search engine tags are rendered." : "Off (default, before launch)."]
+      [
+        "SEO-schakelaar (STOREFRONT_INDEXING)",
+        seo
+          ? "Aan: zoekmachinetags worden geplaatst."
+          : "Uit (standaard, vóór de lancering).",
+      ],
+      [
+        "SEO switch (STOREFRONT_INDEXING)",
+        seo
+          ? "On: search engine tags are rendered."
+          : "Off (default, before launch).",
+      ]
     )
   )
   const mode = retentionMode(env)
@@ -115,8 +170,14 @@ export function launchReadiness(env: Env = process.env): Check[] {
     check(
       "retention",
       mode === "on" ? "ok" : "warn",
-      ["Bewaartermijnen", `Modus: ${mode}; contact ${policy.contact_email_days} d, support ${policy.support_inbound_days} d, privacy ${policy.privacy_details_days} d${warned.length ? `; genegeerde variabelen: ${warned.join(", ")}` : ""}.`],
-      ["Data retention", `Mode: ${mode}; contact ${policy.contact_email_days} d, support ${policy.support_inbound_days} d, privacy ${policy.privacy_details_days} d${warned.length ? `; ignored variables: ${warned.join(", ")}` : ""}.`]
+      [
+        "Bewaartermijnen",
+        `Modus: ${mode}; contact ${policy.contact_email_days} d, support ${policy.support_inbound_days} d, privacy ${policy.privacy_details_days} d${warned.length ? `; genegeerde variabelen: ${warned.join(", ")}` : ""}.`,
+      ],
+      [
+        "Data retention",
+        `Mode: ${mode}; contact ${policy.contact_email_days} d, support ${policy.support_inbound_days} d, privacy ${policy.privacy_details_days} d${warned.length ? `; ignored variables: ${warned.join(", ")}` : ""}.`,
+      ]
     )
   )
   return out

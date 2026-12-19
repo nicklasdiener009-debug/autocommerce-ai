@@ -49,7 +49,7 @@ Paths are relative to `apps/backend` unless they start with `apps/`; run command
 | supplier-sync | supplier_sync | - | index.ts,service.ts,models,migrations | - |
 | support | support | CO§5.1 | index.ts,service.ts,models,migrations | pnpm test:integration:modules -- src/modules/support |
 
-**Pure logic** `src/lib/<area>` (unit test: `pnpm test:unit -- src/lib/<area>`): ai, alerts, analytics, checkout, commerce-ceo, currency, email, finance, governance, invoicing, launch, log, marketing-channels, marketing-ops, markets, monitoring, ops, order-ops, order-status, overview, owner-digest, post-purchase, pricing, privacy, product-feed, rate-limit, ready, request-context, research, retention, self-service, seo, simulation, stock-alerts, store-pricing, store-read-cache, store-registry, supplier, supplier-orders, support, support-intake, validation
+**Pure logic** `src/lib/<area>` (unit test: `pnpm test:unit -- src/lib/<area>`): ai, alerts, analytics, checkout, commerce-ceo, currency, email, finance, governance, invoicing, launch, launch-readiness, log, marketing-channels, marketing-ops, markets, monitoring, ops, order-ops, order-status, overview, owner-digest, post-purchase, pricing, privacy, product-feed, rate-limit, ready, request-context, research, retention, self-service, seo, simulation, stock-alerts, store-pricing, store-read-cache, store-registry, supplier, supplier-orders, support, support-intake, validation
 
 **Workflows** `src/workflows/<area>` (entry `flows.ts`/`workflow.ts`; unit test `pnpm test:unit -- src/workflows/<area>`): commerce-ceo, finance, hooks, marketing-ops, order-ops, post-purchase, pricing, store-registry, supplier-orders
 
@@ -70,6 +70,7 @@ Paths are relative to `apps/backend` unless they start with `apps/`; run command
 | governance | 14 | governance, order-ops-governance, supplier-orders-governance |
 | invoices | 3 | invoices |
 | launch | 10 | launch-candidates, store-launch |
+| launch-readiness | 1 | - |
 | lifecycle | 1 | lifecycle |
 | marketing | 30 | marketing-ops |
 | measurement | 5 | measurement, measurement-carts, measurement-stripe |
@@ -80,6 +81,7 @@ Paths are relative to `apps/backend` unless they start with `apps/`; run command
 | pricing | 15 | pricing, store-pricing, store-pricing-processes |
 | privacy-requests | 7 | - |
 | research | 7 | research, research-security |
+| retention-report | 1 | - |
 | store-registry | 13 | store-registry |
 | stores | 5 | seed-two-stores |
 | supplier-orders | 10 | supplier-orders, supplier-orders-governance |
@@ -91,7 +93,7 @@ Paths are relative to `apps/backend` unless they start with `apps/`; run command
 
 **HTTP specs** (`integration-tests/http`): alerts, catalogue-import, chaos-drill, checkout, checkout-races, checkout-store-return, commerce-ceo, concurrency-load, customer-email-wiring, customer-mail-triggers, finance-exceptions, finance-ledger-producers, governance, guest-customer-race, invoices, launch-candidates, lifecycle, marketing-ops, measurement, measurement-carts, measurement-stripe, money-consistency, notifications, order-ops, order-ops-governance, owner-digest, owner-overview, paid-order-cancel, post-purchase, pricing, privacy-e2e, rate-limit-processes, request-id-ready, research, research-security, route-authz, seed-two-stores, self-service, shipping-free-rule, store-channel-guard, store-checkout-amount, store-isolation, store-launch, store-monitoring, store-price-floor, store-pricing, store-pricing-processes, store-read-cache, store-registry, store-two-store-regression, stripe-disputes, stripe-fixture-money, stripe-webhook-alias, supplier-admin, supplier-catalogue, supplier-connectors, supplier-orders, supplier-orders-governance, supplier-pipeline, supplier-pipeline-real, supplier-stock-alerts, supplier-stock-cost, support, support-handoff, support-intake, validation, validation-expiry (+ subdirs `security`, `simulation`)
 
-**Admin screens** `src/admin/routes/control-centre/<screen>/page.tsx` (+ `src/admin/lib`, tests `src/admin/lib/__tests__`, unit `pnpm test:unit -- src/admin`): approvals, audit, budgets, chargebacks, exceptions, finance, launch, pauses, self-service, supplier-orders, support, wave-2
+**Admin screens** `src/admin/routes/control-centre/<screen>/page.tsx` (+ `src/admin/lib`, tests `src/admin/lib/__tests__`, unit `pnpm test:unit -- src/admin`): approvals, audit, budgets, chargebacks, exceptions, finance, launch, launch-readiness, pauses, self-service, supplier-orders, support, wave-2
 
 **Storefront** `apps/storefront` (`pnpm --filter ./apps/storefront test -- <file>` runs vitest; tests in `__tests__/`, browser specs in `e2e/`)
 

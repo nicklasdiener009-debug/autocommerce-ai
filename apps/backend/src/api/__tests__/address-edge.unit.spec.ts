@@ -13,11 +13,22 @@ const bad = (a: object, c = "de") =>
 
 describe("postcodes", () => {
   it.each([
-    ["nl", "1011AB", true], ["nl", "1011 ab", true], ["nl", "0123 AB", false],
-    ["nl", "1011 A", false], ["nl", "10111", false],
-    ["de", "01067", true], ["de", "1067", false], ["de", "010670", false], ["de", "1011 AB", false],
-    ["be", "1000", true], ["be", "9992", true], ["be", "0999", false], ["be", "10000", false],
-    ["fr", "75001", true], ["fr", "7501", false], ["fr", "2A004", false],
+    ["nl", "1011AB", true],
+    ["nl", "1011 ab", true],
+    ["nl", "0123 AB", false],
+    ["nl", "1011 A", false],
+    ["nl", "10111", false],
+    ["de", "01067", true],
+    ["de", "1067", false],
+    ["de", "010670", false],
+    ["de", "1011 AB", false],
+    ["be", "1000", true],
+    ["be", "9992", true],
+    ["be", "0999", false],
+    ["be", "10000", false],
+    ["fr", "75001", true],
+    ["fr", "7501", false],
+    ["fr", "2A004", false],
     ["at", "1010", false],
   ])("%s %p -> %p", (c, p, ok) => expect(postalCodeValid(c, p)).toBe(ok))
   it("trims surrounding whitespace", () => {
@@ -50,7 +61,17 @@ describe("address edge cases", () => {
   it("PO boxes (Postfach, Postbus, Packstation) pass as plain lines (decision: accepted, carrier rules are an owner item)", () => {
     expect(bad({ address_1: "Postfach 1234" })).toBeNull()
     expect(bad({ address_1: "Packstation 123" })).toBeNull()
-    expect(addressProblem({ ...base, address_1: "Postbus 123", postal_code: "1011 AB", country_code: "nl" }, "nl")).toBeNull()
+    expect(
+      addressProblem(
+        {
+          ...base,
+          address_1: "Postbus 123",
+          postal_code: "1011 AB",
+          country_code: "nl",
+        },
+        "nl"
+      )
+    ).toBeNull()
   })
   it("country must match the market and be present", () => {
     expect(bad({ country_code: "nl" })).toBe("unsupported_country")

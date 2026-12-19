@@ -229,7 +229,9 @@ function req(cartId = CART, ip = "203.0.113.9") {
     [ContainerRegistrationKeys.QUERY]: query,
     [Modules.LOCKING]: {
       execute: async (_k: string, fn: () => Promise<unknown>) =>
-        lockHeld ? Promise.reject(new Error("Timed-out acquiring lock.")) : fn(),
+        lockHeld
+          ? Promise.reject(new Error("Timed-out acquiring lock."))
+          : fn(),
     },
     [ORDER_ACCESS_MODULE]: world.orderAccess,
   }

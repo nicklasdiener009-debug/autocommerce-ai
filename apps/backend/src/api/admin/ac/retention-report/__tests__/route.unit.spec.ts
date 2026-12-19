@@ -21,7 +21,10 @@ const res = () => {
 describe("retention report route", () => {
   beforeEach(() => {
     jest.resetAllMocks()
-    privacy.purgeExpired.mockResolvedValue({ contacts_erased: 4, privacy_details_cleared: 2 })
+    privacy.purgeExpired.mockResolvedValue({
+      contacts_erased: 4,
+      privacy_details_cleared: 2,
+    })
     privacy.openRequestCaseIds.mockResolvedValue([])
     support.redactExpiredInbound.mockResolvedValue({ cases: 1, redacted: 7 })
   })
@@ -36,8 +39,14 @@ describe("retention report route", () => {
     const r = res()
     await POST({ scope } as any, r)
     delete process.env.DATA_RETENTION
-    expect(r.body.dry_run).toMatchObject({ mode: "dry", contacts_erased: 4, support_messages_redacted: 7 })
+    expect(r.body.dry_run).toMatchObject({
+      mode: "dry",
+      contacts_erased: 4,
+      support_messages_redacted: 7,
+    })
     expect(privacy.purgeExpired.mock.calls[0][2]).toMatchObject({ dry: true })
-    expect(support.redactExpiredInbound.mock.calls[0][1]).toMatchObject({ dry: true })
+    expect(support.redactExpiredInbound.mock.calls[0][1]).toMatchObject({
+      dry: true,
+    })
   })
 })

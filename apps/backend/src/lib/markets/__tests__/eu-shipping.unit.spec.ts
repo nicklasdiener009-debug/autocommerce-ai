@@ -7,8 +7,33 @@ import {
 import { SHIPPING_RATES } from "../shipping"
 
 const EU27 = [
-  "at","be","bg","hr","cy","cz","dk","ee","fi","fr","de","gr","hu","ie",
-  "it","lv","lt","lu","mt","nl","pl","pt","ro","sk","si","es","se",
+  "at",
+  "be",
+  "bg",
+  "hr",
+  "cy",
+  "cz",
+  "dk",
+  "ee",
+  "fi",
+  "fr",
+  "de",
+  "gr",
+  "hu",
+  "ie",
+  "it",
+  "lv",
+  "lt",
+  "lu",
+  "mt",
+  "nl",
+  "pl",
+  "pt",
+  "ro",
+  "sk",
+  "si",
+  "es",
+  "se",
 ]
 
 describe("EU shipping table", () => {
@@ -24,14 +49,30 @@ describe("EU shipping table", () => {
     expect(r.vat_bp).toBeLessThanOrEqual(2800)
   })
   it("only NL and DE are enabled and match D-045", () => {
-    expect(EU27.filter((c) => EU_SHIPPING[c].enabled).sort()).toEqual(["de", "nl"])
+    expect(EU27.filter((c) => EU_SHIPPING[c].enabled).sort()).toEqual([
+      "de",
+      "nl",
+    ])
     expect(EU_SHIPPING.nl.amount_minor).toBe(SHIPPING_RATES.nl.amount_minor)
-    expect(EU_SHIPPING.de.free_from_minor).toBe(SHIPPING_RATES.de.free_from_minor)
+    expect(EU_SHIPPING.de.free_from_minor).toBe(
+      SHIPPING_RATES.de.free_from_minor
+    )
   })
   it("quotes with threshold and VAT on shipping", () => {
-    expect(quoteShipping("nl", 4999)).toEqual({ ok: true, country: "nl", price_minor: 495, vat_minor: 86 })
-    expect(quoteShipping("DE", 4999)).toMatchObject({ price_minor: 595, vat_minor: 95 })
-    expect(quoteShipping("nl", 5000)).toMatchObject({ price_minor: 0, vat_minor: 0 })
+    expect(quoteShipping("nl", 4999)).toEqual({
+      ok: true,
+      country: "nl",
+      price_minor: 495,
+      vat_minor: 86,
+    })
+    expect(quoteShipping("DE", 4999)).toMatchObject({
+      price_minor: 595,
+      vat_minor: 95,
+    })
+    expect(quoteShipping("nl", 5000)).toMatchObject({
+      price_minor: 0,
+      vat_minor: 0,
+    })
   })
   it.each(EU27.filter((c) => c !== "nl" && c !== "de"))(
     "%s is refused until enabled, with nl and de text",

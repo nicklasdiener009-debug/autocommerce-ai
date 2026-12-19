@@ -4,7 +4,13 @@ import { useTranslation } from "react-i18next"
 import { formatDateTime } from "../../../lib/ac-format"
 import { useAcQuery } from "../../../lib/ac-hooks"
 import { actions, reads } from "../../../lib/ac-requests"
-import { CcShell, ConfirmButton, DataTable, QueryState, Section } from "../components/ac-ui"
+import {
+  CcShell,
+  ConfirmButton,
+  DataTable,
+  QueryState,
+  Section,
+} from "../components/ac-ui"
 
 type Check = {
   id: string
@@ -29,15 +35,21 @@ type Dry = {
   } | null
 }
 
-const COLOR = { ok: "green", warn: "orange", fail: "red", manual: "blue" } as const
+const COLOR = {
+  ok: "green",
+  warn: "orange",
+  fail: "red",
+  manual: "blue",
+} as const
 
 const LaunchReadinessPage = () => {
   const { t, i18n } = useTranslation()
   const lang = i18n.language?.startsWith("nl") ? "nl" : "en"
   const [dry, setDry] = useState<Dry["dry_run"]>(null)
-  const q = useAcQuery<{ summary: { fail: number; ready: boolean }; checks: Check[] }>(
-    reads.launchReadiness()
-  )
+  const q = useAcQuery<{
+    summary: { fail: number; ready: boolean }
+    checks: Check[]
+  }>(reads.launchReadiness())
   const runs = useAcQuery<{ runs: Run[] }>(reads.retentionReport())
   return (
     <CcShell page="launchReadiness" scoped={false}>
@@ -46,14 +58,20 @@ const LaunchReadinessPage = () => {
           <Text size="small" weight="plus">
             {q.data?.summary.ready
               ? t("acControl.readiness.ready")
-              : t("acControl.readiness.notReady", { n: q.data?.summary.fail ?? 0 })}
+              : t("acControl.readiness.notReady", {
+                  n: q.data?.summary.fail ?? 0,
+                })}
           </Text>
           <DataTable
             caption={t("acControl.readiness.s")}
             rowKey={(c: Check) => c.id}
             rows={q.data?.checks ?? []}
             columns={[
-              { key: "check", header: t("acControl.readiness.check"), cell: (c: Check) => c.label[lang] },
+              {
+                key: "check",
+                header: t("acControl.readiness.check"),
+                cell: (c: Check) => c.label[lang],
+              },
               {
                 key: "status",
                 header: t("acControl.readiness.status"),
@@ -63,7 +81,11 @@ const LaunchReadinessPage = () => {
                   </Badge>
                 ),
               },
-              { key: "detail", header: t("acControl.readiness.detail"), cell: (c: Check) => c.detail[lang] },
+              {
+                key: "detail",
+                header: t("acControl.readiness.detail"),
+                cell: (c: Check) => c.detail[lang],
+              },
             ]}
           />
         </QueryState>
@@ -98,11 +120,31 @@ const LaunchReadinessPage = () => {
               rowKey={(r: Run) => r.id}
               rows={runs.data?.runs ?? []}
               columns={[
-                { key: "when", header: t("acControl.readiness.when"), cell: (r: Run) => formatDateTime(r.created_at, i18n.language) },
-                { key: "mode", header: t("acControl.readiness.mode"), cell: (r: Run) => r.mode },
-                { key: "c", header: "contacts", cell: (r: Run) => r.contacts_erased },
-                { key: "m", header: "support", cell: (r: Run) => r.support_messages_redacted },
-                { key: "p", header: "privacy", cell: (r: Run) => r.privacy_details_cleared },
+                {
+                  key: "when",
+                  header: t("acControl.readiness.when"),
+                  cell: (r: Run) => formatDateTime(r.created_at, i18n.language),
+                },
+                {
+                  key: "mode",
+                  header: t("acControl.readiness.mode"),
+                  cell: (r: Run) => r.mode,
+                },
+                {
+                  key: "c",
+                  header: "contacts",
+                  cell: (r: Run) => r.contacts_erased,
+                },
+                {
+                  key: "m",
+                  header: "support",
+                  cell: (r: Run) => r.support_messages_redacted,
+                },
+                {
+                  key: "p",
+                  header: "privacy",
+                  cell: (r: Run) => r.privacy_details_cleared,
+                },
               ]}
             />
           )}
