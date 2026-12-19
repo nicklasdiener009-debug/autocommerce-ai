@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
+import { withGpsr } from "../fixtures/gpsr"
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 import {
   ContainerRegistrationKeys,
@@ -29,7 +30,9 @@ jest.setTimeout(180 * 1000)
 
 const SAMPLES = join(__dirname, "../../src/scripts/catalogue-samples")
 const sample = () =>
-  JSON.parse(readFileSync(join(SAMPLES, "demo-supplier.json"), "utf8"))
+  withGpsr(
+    JSON.parse(readFileSync(join(SAMPLES, "demo-supplier.json"), "utf8"))
+  )
 const IMPORT = "/admin/ac/catalogue-import"
 
 /** The JSON sample under a new source, with SKUs made unique for it. */

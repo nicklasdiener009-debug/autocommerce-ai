@@ -56,14 +56,15 @@ describe("readSafety", () => {
 
 describe("GPSR gate on products", () => {
   it("hides a product without safety info unless STOREFRONT_GPSR_REQUIRED=0", () => {
+    const bare = { ...mugProduct, metadata: {} }
     expect(gpsrRequired({})).toBe(true)
     expect(
-      toProductView(mugProduct, "de", { STOREFRONT_GPSR_REQUIRED: "0" })
+      toProductView(bare, "de", { STOREFRONT_GPSR_REQUIRED: "0" })
     ).not.toBeNull()
-    expect(toProductView(mugProduct, "de", {})).toBeNull()
+    expect(toProductView(bare, "de", {})).toBeNull()
     expect(gpsrRequired({ STOREFRONT_GPSR_REQUIRED: "0" })).toBe(false)
     expect(
-      toProductView(mugProduct, "de", { STOREFRONT_GPSR_REQUIRED: "1" })
+      toProductView(bare, "de", { STOREFRONT_GPSR_REQUIRED: "1" })
     ).toBeNull()
     const withSafety = { ...mugProduct, metadata: SAFETY }
     const view = toProductView(withSafety, "de", {
