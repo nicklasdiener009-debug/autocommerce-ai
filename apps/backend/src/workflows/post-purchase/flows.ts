@@ -1813,6 +1813,12 @@ export async function applyStripeRefundEvent(
     status: ProviderRefund["status"]
     amount_minor: number
     currency: string
+    /**
+     * The guard runs the B134-09 failure recorder next, which opens the
+     * exception for a refund that failed after it succeeded and reverses the
+     * booking: do not open a second one here.
+     */
+    recorder_follows?: boolean
   }
 ): Promise<{ result: RefundWebhookResult; refund_request_id?: string }> {
   const service = postPurchase(container)
@@ -1866,6 +1872,8 @@ export async function applyStripeRefundEvent(
     r.provider_refund_id === ev.refund_id &&
     (ev.status === "failed" || ev.status === "canceled")
   ) {
+    if (ev.recorder_follows)
+      return { result: "failed_after_succeeded", refund_request_id: r.id }
     await openException(container, {
       kind: "refund_failed",
       severity: "critical",
