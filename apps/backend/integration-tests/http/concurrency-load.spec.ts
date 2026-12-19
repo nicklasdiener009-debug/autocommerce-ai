@@ -424,6 +424,21 @@ medusaIntegrationTestRunner({
         expect([200, 409]).toContain(r.status)
         if (r.status === 409) expect(r.data.code).toBe("price_changed")
       }
+      // B175-06: once prices settle, every refused cart starts. A cart repriced
+      // during the race may be refused once more (its price moved again), never
+      // a second time: the reprice must give it the price the check computes.
+      for (let i = 0; i < carts.length; i++) {
+        if (results[i].status !== 409) continue
+        let again = await start(carts[i])
+        if (again.status === 409 && again.data.code === "price_changed") {
+          again = await start(carts[i])
+        }
+        expect(again.status).toBe(200)
+        // Handed out at the settled price, never at a stale one.
+        const lines = (await cartState(carts[i])).items
+        expect(lines.map((l: any) => cents(l.unit_price))).toEqual([1495])
+        results[i] = again
+      }
 
       const paid: string[] = []
       for (let i = 0; i < carts.length; i++) {
@@ -439,6 +454,8 @@ medusaIntegrationTestRunner({
         expect((await deliver(ev.payload, ev.header)).status).toBe(200)
         paid.push(carts[i])
       }
+      // B175-06: no cart is left behind at 409 (the test used to pay 0 carts).
+      expect(paid).toHaveLength(carts.length)
       await settledOrderCount(paid)
       for (const cartId of paid) {
         const order = await orderFor(cartId)
