@@ -217,9 +217,9 @@ const createRefundSchema = z.strictObject({
         .max(500),
       shipping_total_minor: minor.nullable(),
       /**
-       * B125-07: units the supplier cancelled (flow reads them from the
-       * supplier orders). Counted only when the order has a committed
-       * `order_cancelled` refund.
+       * B125-07 + B165-06: units the supplier cancelled per line (the flow
+       * reads them with supplierCancelledQuantities). Counted as returned
+       * only when the order has a committed `order_cancelled` refund.
        */
       cancelled: z
         .array(
@@ -236,6 +236,18 @@ const createRefundSchema = z.strictObject({
   actor: actorSchema,
 })
 export type CreateRefundInput = z.input<typeof createRefundSchema>
+
+/** B171-11: closing a received return (the flow reads payment and order values). */
+const closeReturnSchema = z.strictObject({
+  return_request_id: id,
+  store_id: id,
+  reason_code: code,
+  evidence_ref: ref.nullable().optional(),
+  payment: createRefundSchema.shape.payment,
+  return_value: createRefundSchema.shape.return_value.unwrap(),
+  actor: actorSchema,
+})
+export type CloseReturnInput = z.input<typeof closeReturnSchema>
 
 const lineSchema = z.strictObject({
   order_line_id: id,
@@ -545,21 +557,7 @@ class PostPurchaseModuleService extends MedusaService({
           "a refund linked to a return needs the order's line and shipping totals"
         )
       {
-        const r0 = toReturn(ret[0])
-        const earlier = await this.refundedReturnLines(sql, r0)
-        const cancelled = x.return_value.cancelled?.length
-          ? (await this.hasCancelRefund(sql, x.order_id))
-            ? x.return_value.cancelled
-            : []
-          : []
-        const cap = returnRefundCap({
-          cancelled,
-          other_refunds_minor: await this.committedMinor(sql, x.order_id, null),
-          ordered: x.return_value.ordered,
-          shipping_total_minor: x.return_value.shipping_total_minor,
-          earlier,
-          lines: r0.lines,
-        })
+        const cap = await this.returnCap(sql, toReturn(ret[0]), x.return_value)
         if (x.amount_minor > cap.max_minor)
           throw new PostPurchaseError(
             "refund_exceeds_return",
@@ -1492,6 +1490,20 @@ class PostPurchaseModuleService extends MedusaService({
           "the supplier needs a return authorisation reference first"
         )
     }
+    // B171-11 (DEC return-close-refund): a received return with no linked
+    // refund is closed only through closeReturn, which creates the capped
+    // refund in the same transaction. Closing here would end the return
+    // without the refund it owes (fail closed).
+    if (
+      input.to === "closed" &&
+      r.status === "received" &&
+      !r.refund_request_id
+    )
+      throw new PostPurchaseError(
+        "close_needs_refund",
+        409,
+        "a received return without a refund is closed through closeReturn, which creates its refund"
+      )
     if (input.to === "closed" && r.refund_request_id) {
       const refund = await sql.execute(
         `select "status" from "refund_request" where "id" = ?`,
@@ -1514,6 +1526,118 @@ class PostPurchaseModuleService extends MedusaService({
       [supplierRef, input.to === "received", input.to === "closed", moved.id]
     )
     return toReturn(rows[0])
+  }
+
+  /**
+   * B171-11 (DEC return-close-refund): received -> closed. A return that has
+   * no linked refund gets one here, in the same transaction, through the
+   * capped return refund (createRefundRequest_: the return's lines, the
+   * shipping on the completing return, the order's other refunds, F1 room)
+   * for the full cap, reason `customer_return`, idempotency key
+   * `return_close:<return id>`. Either both the refund and the close commit
+   * or neither does (never partial). A cap of zero (nothing of value came
+   * back: units already refunded or worth nothing) closes refund-free. A
+   * return that already has a refund follows advanceReturn's rule (the
+   * refund must be settled). The order lock is taken before the return
+   * row, as createRefundRequest_ does, so a double or concurrent close runs
+   * one after another and the second finds the return closed (409
+   * invalid_state, no second refund).
+   */
+  @InjectManager()
+  async closeReturn(
+    input: CloseReturnInput,
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<{ return_request: ReturnRow; refund: RefundRow | null }> {
+    return this.closeReturn_(input, sharedContext)
+  }
+
+  @InjectTransactionManager()
+  protected async closeReturn_(
+    input: CloseReturnInput,
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<{ return_request: ReturnRow; refund: RefundRow | null }> {
+    const x = check(closeReturnSchema, input)
+    const sql = sharedContext.transactionManager as unknown as Sql
+    const head = await sql.execute(
+      `select "order_id" from "return_request" where "id" = ? and "store_id" = ? and "deleted_at" is null`,
+      [x.return_request_id, x.store_id]
+    )
+    if (!head[0]) throw notFound("return")
+    await this.lockOrder(sql, head[0].order_id)
+    let r = await this.lockReturn(sql, x.return_request_id, x.store_id)
+    if (r.status !== "received")
+      throw invalidState("only a received return can be closed")
+    if (r.refund_request_id) {
+      const returnRow = await this.advanceReturn_(
+        {
+          return_request_id: r.id,
+          store_id: r.store_id,
+          to: "closed",
+          reason_code: x.reason_code,
+          evidence_ref: x.evidence_ref ?? null,
+          actor: x.actor,
+        },
+        sharedContext
+      )
+      return { return_request: returnRow, refund: null }
+    }
+    const cap = await this.returnCap(sql, r, x.return_value)
+    let refund: RefundRow | null = null
+    if (cap.max_minor > 0) {
+      refund = (
+        await this.createRefundRequest_(
+          {
+            store_id: r.store_id,
+            order_id: r.order_id,
+            payment: x.payment,
+            amount_minor: cap.max_minor,
+            currency: x.payment.currency,
+            reason_code: "customer_return",
+            return_request_id: r.id,
+            return_value: x.return_value,
+            idempotency_key: `return_close:${r.id}`,
+            actor: x.actor,
+          },
+          sharedContext
+        )
+      ).refund
+      r = await this.lockReturn(sql, r.id, r.store_id)
+    }
+    const moved = await this.moveReturn(
+      sql,
+      r,
+      "closed",
+      x.actor,
+      x.reason_code,
+      x.evidence_ref ?? null
+    )
+    const rows = await sql.execute(
+      `update "return_request" set "closed_at" = now(), "updated_at" = now() where "id" = ? returning *`,
+      [moved.id]
+    )
+    return { return_request: toReturn(rows[0]), refund }
+  }
+
+  /** B119-08 + B165-06 cap of a return-linked refund (see returnRefundCap). */
+  private async returnCap(
+    sql: Sql,
+    r: ReturnRow,
+    value: NonNullable<CreateRefundInput["return_value"]>
+  ) {
+    const earlier = await this.refundedReturnLines(sql, r)
+    const cancelled = value.cancelled?.length
+      ? (await this.hasCancelRefund(sql, r.order_id))
+        ? value.cancelled
+        : []
+      : []
+    return returnRefundCap({
+      cancelled,
+      other_refunds_minor: await this.committedMinor(sql, r.order_id, null),
+      ordered: value.ordered,
+      shipping_total_minor: value.shipping_total_minor,
+      earlier,
+      lines: r.lines,
+    })
   }
 
   @InjectManager()
