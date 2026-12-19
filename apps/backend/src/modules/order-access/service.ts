@@ -10,6 +10,10 @@ import { isLinkToken, verifyOrderLink } from "../../lib/order-link"
 import OrderAccess from "./models/order-access"
 import ProcessedStripeEvent from "./models/processed-stripe-event"
 import StripeDeadLetter from "./models/stripe-dead-letter"
+import {
+  REDACTED_BODY,
+  REPLAY_CLAIM_STALE_MS,
+} from "../stripe-checkout/dead-letter"
 
 export function newOrderRef(): string {
   return randomBytes(16).toString("base64url")
@@ -210,17 +214,167 @@ class OrderAccessModuleService extends MedusaService({
         code === "23505" ||
         /already exists|duplicate key|unique/i.test(msg)
       ) {
+        // A replay marked it superseded while a Stripe delivery held the
+        // claim, and that delivery then failed: the event is open again.
+        await this.reopenSupersededDeadLetter(row.id, row.reason)
         return false
       }
       throw e
     }
   }
 
+  @InjectManager()
+  async reopenSupersededDeadLetter(
+    id: string,
+    reason: string,
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<boolean> {
+    const knex = (sharedContext.manager as any).getKnex()
+    const n = await knex("stripe_dead_letter")
+      .where({ id, status: "superseded" })
+      .whereNull("deleted_at")
+      .whereNot({ raw_body: REDACTED_BODY })
+      .update({ status: "pending", reason, updated_at: knex.fn.now() })
+    return Number(n) > 0
+  }
+
+  /**
+   * A later delivery of the same event id was processed (2xx after the
+   * claim): its `processing_failed` letter must never be replayed (B170-01).
+   * Only pending letters of that reason change; letters stored for a 200
+   * answer (orphaned, mismatch) keep waiting for an admin.
+   */
+  @InjectManager()
+  async supersedeDeadLetter(
+    id: string,
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<boolean> {
+    const knex = (sharedContext.manager as any).getKnex()
+    const n = await knex("stripe_dead_letter")
+      .where({ id, status: "pending", reason: "processing_failed" })
+      .whereNull("deleted_at")
+      .update({ status: "superseded", updated_at: knex.fn.now() })
+    return Number(n) > 0
+  }
+
+  /**
+   * Atomic pending -> replaying claim (B170-01): true for exactly one caller,
+   * so two admin clicks cannot both emit. A `replaying` claim older than
+   * REPLAY_CLAIM_STALE_MS (a crashed replay) can be taken again.
+   */
+  @InjectManager()
+  async claimDeadLetterForReplay(
+    id: string,
+    now: Date = new Date(),
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<boolean> {
+    const knex = (sharedContext.manager as any).getKnex()
+    const stale = new Date(now.getTime() - REPLAY_CLAIM_STALE_MS)
+    const n = await knex("stripe_dead_letter")
+      .where({ id })
+      .whereNull("deleted_at")
+      .whereNot({ raw_body: REDACTED_BODY })
+      .where((q: any) =>
+        q
+          .where({ status: "pending" })
+          .orWhere((q2: any) =>
+            q2.where({ status: "replaying" }).where("updated_at", "<", stale)
+          )
+      )
+      .update({ status: "replaying", updated_at: now })
+    return Number(n) > 0
+  }
+
+  /** Ends a replay claim. Changes nothing unless the letter is `replaying`. */
+  @InjectManager()
+  async finishDeadLetterReplay(
+    id: string,
+    outcome: {
+      status: "pending" | "replayed" | "superseded"
+      attempts: number
+      last_error: string | null
+    },
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<boolean> {
+    const knex = (sharedContext.manager as any).getKnex()
+    const n = await knex("stripe_dead_letter")
+      .where({ id, status: "replaying" })
+      .whereNull("deleted_at")
+      .update({ ...outcome, updated_at: knex.fn.now() })
+    return Number(n) > 0
+  }
+
+  /** True when the Stripe event id is claimed (processed or in flight). */
+  async isStripeEventClaimed(id: string): Promise<boolean> {
+    const rows = await this.listProcessedStripeEvents(
+      { id },
+      { take: 1, select: ["id"] }
+    )
+    return rows.length > 0
+  }
+
+  /**
+   * Retention (B170-01, L6, docs/operations/data-retention.md): the stored
+   * body can hold customer e-mail and addresses. Closed letters (replayed,
+   * superseded) last updated before `closedBefore` and open ones (pending)
+   * before `openBefore` get the body replaced by REDACTED_BODY; pending ones
+   * become `expired` (no longer replayable). The row (Stripe ids, type,
+   * reason, status) stays as the trace. Idempotent; batches of 500.
+   */
+  @InjectManager()
+  async redactExpiredDeadLetters(
+    closedBefore: Date,
+    openBefore: Date,
+    opts: { dry?: boolean } = {},
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<{ redacted: number }> {
+    const knex = (sharedContext.manager as any).getKnex()
+    const due = (q: any) =>
+      q
+        .whereNull("deleted_at")
+        .whereNot({ raw_body: REDACTED_BODY })
+        .where((w: any) =>
+          w
+            .where((a: any) =>
+              a
+                .whereIn("status", ["replayed", "superseded"])
+                .where("updated_at", "<", closedBefore)
+            )
+            .orWhere((b: any) =>
+              b
+                .where({ status: "pending" })
+                .where("updated_at", "<", openBefore)
+            )
+        )
+    if (opts.dry) {
+      const [{ n }] = await due(knex("stripe_dead_letter")).count({ n: "*" })
+      return { redacted: Number(n) }
+    }
+    let redacted = 0
+    for (let i = 0; i < 200; i++) {
+      const ids: string[] = (
+        await due(knex("stripe_dead_letter")).select("id").limit(500)
+      ).map((r: { id: string }) => r.id)
+      if (!ids.length) break
+      const n = await due(knex("stripe_dead_letter"))
+        .whereIn("id", ids)
+        .update({
+          raw_body: REDACTED_BODY,
+          status: knex.raw(
+            "case when status = 'pending' then 'expired' else status end"
+          ),
+        })
+      redacted += Number(n)
+      if (ids.length < 500) break
+    }
+    return { redacted }
+  }
+
   /** True when a pending capture event is stored for this payment ref. */
   async hasPendingCapture(relatedRef: string | null): Promise<boolean> {
     if (!relatedRef) return false
     const rows = await this.listStripeDeadLetters(
-      { related_ref: relatedRef, status: "pending" },
+      { related_ref: relatedRef, status: ["pending", "replaying"] },
       { take: 50, select: ["id", "event_type"] }
     )
     return rows.some((r: { event_type: string }) =>

@@ -18,12 +18,22 @@ export type RetentionPolicy = {
   support_inbound_days: number
   /** Free text of a privacy request (privacy_request.details), from decision. */
   privacy_details_days: number
+  /**
+   * Stored Stripe webhook body of a closed dead letter (replayed or
+   * superseded), from its last update (B170-01). The order, payment and
+   * ledger rows are the bookkeeping record; this copy only served the replay.
+   */
+  webhook_letter_closed_days: number
+  /** Same body of a dead letter nobody replayed (pending), from last update. */
+  webhook_letter_open_days: number
 }
 
 export const DEFAULT_POLICY: RetentionPolicy = {
   contact_email_days: 365,
   support_inbound_days: 730,
   privacy_details_days: 365,
+  webhook_letter_closed_days: 30,
+  webhook_letter_open_days: 90,
 }
 
 /** Hard floors: shorter values are ignored so a typo cannot wipe live cases. */
@@ -33,6 +43,8 @@ const ENV: Record<keyof RetentionPolicy, string> = {
   contact_email_days: "RETENTION_CONTACT_EMAIL_DAYS",
   support_inbound_days: "RETENTION_SUPPORT_INBOUND_DAYS",
   privacy_details_days: "RETENTION_PRIVACY_DETAILS_DAYS",
+  webhook_letter_closed_days: "RETENTION_WEBHOOK_LETTER_CLOSED_DAYS",
+  webhook_letter_open_days: "RETENTION_WEBHOOK_LETTER_OPEN_DAYS",
 }
 
 /** DATA_RETENTION: off (default), dry (count only, delete nothing) or on. */
@@ -123,4 +135,5 @@ export type RetentionCounts = {
   support_messages_redacted: number
   privacy_details_cleared: number
   order_emails_anonymised: number
+  webhook_letters_redacted: number
 }

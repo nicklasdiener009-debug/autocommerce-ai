@@ -10,20 +10,24 @@ import { evaluateCapture } from "../api/guards/stripe-webhook"
 import { STRIPE_CHECKOUT_PROVIDER_ID } from "./checkout/constants"
 import {
   planReplay,
+  REPLAY_CLAIM_STALE_MS,
   signReplayBody,
   type ReplayPlan,
 } from "../modules/stripe-checkout/dead-letter"
 import {
   isDisputeEventType,
+  isRefundEventType,
   mapDisputeEvent,
+  mapRefundEvent,
   mapStripeEvent,
 } from "../modules/stripe-checkout/webhook"
+import { handleProviderRefundFailed } from "../workflows/post-purchase/flows"
 import { recordStripeDispute } from "../workflows/finance/disputes"
 import { formatLog } from "./log"
 
 export type ReplayResult =
   | { result: "replayed" }
-  | { result: "noop"; code: "already_replayed" }
+  | { result: "noop"; code: "already_replayed" | "already_processed" }
   | { result: "refused"; code: string }
   | { result: "still_failing"; code: string }
 
@@ -33,11 +37,21 @@ export type ReplayResult =
  * hands the event to Medusa's payment worker exactly like a delivery, with the
  * stored body re-signed with a fresh timestamp so the worker's unchanged
  * signature check applies. Never logs the payload.
+ *
+ * Exactly once (B170-01, IR-200 M1): the letter is taken with an atomic
+ * pending -> replaying update, so two clicks emit once. A `processing_failed`
+ * letter's event was answered 500, so Stripe keeps redelivering it: the replay
+ * claims the Stripe event id like a delivery before it acts, and when a
+ * delivery already holds that claim the event was processed (or is being
+ * processed) by Stripe's retry: the letter becomes `superseded` and nothing
+ * is emitted. On failure the claim is released and the letter is pending
+ * again.
  */
 export async function replayDeadLetter(
   scope: MedusaContainer,
   id: string,
-  webhookSecret: string | undefined
+  webhookSecret: string | undefined,
+  now: Date = new Date()
 ): Promise<ReplayResult> {
   const orderAccess =
     scope.resolve<OrderAccessModuleService>(ORDER_ACCESS_MODULE)
@@ -45,30 +59,67 @@ export async function replayDeadLetter(
     info(m: string): void
   }
   const rec = await orderAccess.retrieveStripeDeadLetter(id)
+  const staleClaim =
+    rec.status === "replaying" &&
+    now.getTime() - new Date(rec.updated_at as any).getTime() >
+      REPLAY_CLAIM_STALE_MS
   const plan: ReplayPlan = planReplay(
-    rec,
+    { ...rec, status: staleClaim ? "pending" : rec.status },
     await orderAccess.hasPendingCapture(rec.related_ref)
   )
   if (plan.action === "noop") return { result: "noop", code: plan.code }
   if (plan.action === "refuse") return { result: "refused", code: plan.code }
 
+  if (!(await orderAccess.claimDeadLetterForReplay(id, now))) {
+    // Another click or a Stripe delivery got there first.
+    const cur = await orderAccess.retrieveStripeDeadLetter(id)
+    if (cur.status === "replayed")
+      return { result: "noop", code: "already_replayed" }
+    if (cur.status === "superseded")
+      return { result: "noop", code: "already_processed" }
+    return { result: "refused", code: "in_progress" }
+  }
+  const attempts = rec.attempts + 1
+  const finish = (
+    status: "pending" | "replayed" | "superseded",
+    last_error: string | null
+  ) => orderAccess.finishDeadLetterReplay(id, { status, attempts, last_error })
+
+  // Only a processing_failed letter had its event claim released (500); the
+  // other reasons were answered 200 and their claim is still held.
+  let ownsEventClaim = false
+  if (rec.reason === "processing_failed") {
+    let claimed: boolean
+    try {
+      claimed = await orderAccess.claimStripeEvent(id, rec.event_type)
+    } catch {
+      await finish("pending", "dedupe_unavailable")
+      return { result: "still_failing", code: "dedupe_unavailable" }
+    }
+    if (!claimed) {
+      await finish("superseded", null)
+      logger.info(
+        formatLog("stripe-webhook", "dead_letter.superseded", {
+          event_id: id,
+          event_type: rec.event_type,
+        })
+      )
+      return { result: "noop", code: "already_processed" }
+    }
+    ownsEventClaim = true
+  }
+
   const fail = async (code: string): Promise<ReplayResult> => {
-    await orderAccess.updateStripeDeadLetters({
-      id,
-      attempts: rec.attempts + 1,
-      last_error: code,
-    })
+    if (ownsEventClaim)
+      await orderAccess.releaseStripeEvent(id).catch(() => undefined)
+    await finish("pending", code)
     return { result: "still_failing", code }
   }
   const done = async (): Promise<ReplayResult> => {
-    await orderAccess.updateStripeDeadLetters({
-      id,
-      status: "replayed",
-      attempts: rec.attempts + 1,
-      last_error: null,
-    })
+    await finish("replayed", null)
     // a late redelivery of the same event is then a duplicate
-    await orderAccess.claimStripeEvent(id, rec.event_type).catch(() => false)
+    if (!ownsEventClaim)
+      await orderAccess.claimStripeEvent(id, rec.event_type).catch(() => false)
     logger.info(
       formatLog("stripe-webhook", "dead_letter.replayed", {
         event_id: id,
@@ -90,6 +141,17 @@ export async function replayDeadLetter(
     if (dispute.action !== "dispute") return fail(dispute.reason)
     try {
       await recordStripeDispute(scope as any, dispute)
+    } catch {
+      return fail("processing_failed")
+    }
+    return done()
+  }
+
+  if (isRefundEventType(rec.event_type)) {
+    const refund = mapRefundEvent(event)
+    if (refund.action !== "refund_failed") return fail(refund.reason)
+    try {
+      await handleProviderRefundFailed(scope as any, refund)
     } catch {
       return fail("processing_failed")
     }

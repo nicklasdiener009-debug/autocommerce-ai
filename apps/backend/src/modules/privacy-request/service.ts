@@ -1014,13 +1014,14 @@ class PrivacyRequestModuleService extends MedusaService({
       support_messages_redacted: number
       privacy_details_cleared: number
       order_emails_anonymised?: number
+      webhook_letters_redacted?: number
       failed_steps: number
     },
     @MedusaContext() sharedContext: Context = {}
   ): Promise<void> {
     const sql = sharedContext.transactionManager as unknown as Sql
     await sql.execute(
-      `insert into "retention_run" ("id", "mode", "contacts_erased", "support_messages_redacted", "privacy_details_cleared", "order_emails_anonymised", "failed_steps") values (?, ?, ?, ?, ?, ?, ?)`,
+      `insert into "retention_run" ("id", "mode", "contacts_erased", "support_messages_redacted", "privacy_details_cleared", "order_emails_anonymised", "webhook_letters_redacted", "failed_steps") values (?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         generateEntityId(undefined, "rrun"),
         run.mode,
@@ -1028,6 +1029,7 @@ class PrivacyRequestModuleService extends MedusaService({
         run.support_messages_redacted,
         run.privacy_details_cleared,
         run.order_emails_anonymised ?? 0,
+        run.webhook_letters_redacted ?? 0,
         run.failed_steps,
       ]
     )

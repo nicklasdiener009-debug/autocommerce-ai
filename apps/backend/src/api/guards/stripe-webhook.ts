@@ -222,6 +222,14 @@ export async function stripeWebhookGuard(
   res.on("finish", () => {
     if (res.statusCode >= 300) {
       void release()
+    } else {
+      // This delivery was processed: an earlier failed delivery's letter
+      // must not be replayed on top of it (B170-01, IR-200 M1).
+      void orderAccess
+        .supersedeDeadLetter(event.id)
+        .catch(() =>
+          log("warn", "dead_letter.supersede_failed", { event_id: event.id })
+        )
     }
   })
 
@@ -281,6 +289,7 @@ export async function stripeWebhookGuard(
         provider_refund_id: refund.provider_refund_id,
         code: String((err as { code?: unknown })?.code ?? "unknown"),
       })
+      await keepDeadLetter(req, event, "processing_failed")
       res.status(500).json({ code: "unavailable", message: "Try again later" })
       return
     }

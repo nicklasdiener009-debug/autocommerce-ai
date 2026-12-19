@@ -4,12 +4,23 @@ import type OrderAccessModuleService from "../../../../modules/order-access/serv
 
 export const DEAD_LETTERS_PATH = "/admin/ac/webhook-dead-letters"
 
+const STATUSES = [
+  "pending",
+  "replaying",
+  "replayed",
+  "superseded",
+  "expired",
+] as const
+
 /**
  * GET /admin/ac/webhook-dead-letters?status=pending (admin). Lists stored
- * Stripe events without their payload (it can hold customer data).
+ * Stripe events without their payload (it can hold customer data). Unknown
+ * status values list pending letters.
  */
 export async function GET(req: MedusaRequest, res: MedusaResponse) {
-  const status = req.query.status === "replayed" ? "replayed" : "pending"
+  const status = (STATUSES as readonly unknown[]).includes(req.query.status)
+    ? (req.query.status as string)
+    : "pending"
   const svc = req.scope.resolve<OrderAccessModuleService>(ORDER_ACCESS_MODULE)
   const rows = await svc.listStripeDeadLetters(
     { status },
@@ -25,6 +36,7 @@ export async function GET(req: MedusaRequest, res: MedusaResponse) {
         "attempts",
         "last_error",
         "created_at",
+        "updated_at",
       ],
     }
   )

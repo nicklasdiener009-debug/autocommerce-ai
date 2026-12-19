@@ -14,6 +14,7 @@ Last verified: 33cb9017 (PR 120 head, branch claude/prompt-009-015-wave-2c). Pat
 ## Dead letter and replay (B167-03)
 - Verified-but-unacted events (orphaned, amount/binding mismatch, 500) are stored in stripe_dead_letter (order_access module, id = event id, raw_body = payload: never log/return). Guard: keepDeadLetter + evaluateCapture in src/api/guards/stripe-webhook.ts.
 - Replay: POST /admin/ac/webhook-dead-letters/:id/replay (admin user), src/lib/webhook-replay.ts; reruns evaluateCapture, re-signs the body (signReplayBody) so verifyStripeEvent is unchanged. Replayed = no-op; refund/dispute refused while an earlier capture is pending. Pure rules: modules/stripe-checkout/dead-letter.ts.
+- Exactly once (B170-01): statuses pending, replaying, replayed, superseded, expired. Replay takes the letter with an atomic pending -> replaying update (stale after 10 min) and, for processing_failed letters, claims the Stripe event id first: claim taken by a delivery = superseded noop. Guard marks a pending processing_failed letter superseded after a 2xx. related_ref = payment intent id (capture, refund, dispute) so out_of_order matches. Refund events are replayable. Retention: ac-data-retention redacts raw_body (closed 30 d, pending 90 d -> expired). Spec: integration-tests/http/stripe-dead-letter-replay.spec.ts.
 
 ## Invariants
 - Live keys: backend refuses to start unless the secret is sk_test_ (guard.ts, D-020). Names the variable, never its value.

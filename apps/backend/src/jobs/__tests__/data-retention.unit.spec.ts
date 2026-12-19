@@ -8,6 +8,7 @@ const privacy = {
 }
 const support = { redactExpiredInbound: jest.fn() }
 const orders = { listAndCountOrders: jest.fn(), updateOrders: jest.fn() }
+const orderAccess = { redactExpiredDeadLetters: jest.fn() }
 const container = {
   resolve: (k: string) =>
     k === "logger"
@@ -16,7 +17,9 @@ const container = {
         ? privacy
         : k === "order"
           ? orders
-          : support,
+          : k === "order_access"
+            ? orderAccess
+            : support,
 } as never
 const ON = { DATA_RETENTION: "on" }
 
@@ -32,6 +35,7 @@ describe("data retention job", () => {
     support.redactExpiredInbound.mockResolvedValue({ cases: 1, redacted: 3 })
     orders.listAndCountOrders.mockResolvedValue([[], 0])
     orders.updateOrders.mockResolvedValue([])
+    orderAccess.redactExpiredDeadLetters.mockResolvedValue({ redacted: 0 })
   })
 
   it("runs daily off the 03:30 slot", () => {
@@ -208,5 +212,50 @@ describe("data retention job", () => {
 
   it("default export is a no-op without the switch", async () => {
     await expect(dataRetention(container)).resolves.toBeUndefined()
+  })
+
+  it("B170-01: redacts webhook dead letters with the closed (30d) and open (90d) cutoffs, dry passes through", async () => {
+    const now = new Date("2026-12-19T02:50:00Z")
+    orderAccess.redactExpiredDeadLetters.mockResolvedValue({ redacted: 4 })
+    const counts = await runRetention(container, now, ON)
+    expect(counts?.webhook_letters_redacted).toBe(4)
+    expect(orderAccess.redactExpiredDeadLetters).toHaveBeenCalledWith(
+      new Date("2026-11-19T02:50:00Z"),
+      new Date("2026-09-20T02:50:00Z"),
+      { dry: false }
+    )
+    expect(privacy.recordRetentionRun).toHaveBeenCalledWith(
+      expect.objectContaining({ webhook_letters_redacted: 4, failed_steps: 0 })
+    )
+    await runRetention(container, now, { DATA_RETENTION: "dry" })
+    expect(orderAccess.redactExpiredDeadLetters).toHaveBeenLastCalledWith(
+      expect.any(Date),
+      expect.any(Date),
+      { dry: true }
+    )
+  })
+
+  it("B170-01: env may shorten the dead-letter windows only, and a failing step is isolated", async () => {
+    const now = new Date("2026-12-19T00:00:00Z")
+    await runRetention(container, now, {
+      ...ON,
+      // longer than the default: ignored; shorter: applies
+      RETENTION_WEBHOOK_LETTER_CLOSED_DAYS: "31",
+      RETENTION_WEBHOOK_LETTER_OPEN_DAYS: "60",
+    })
+    expect(orderAccess.redactExpiredDeadLetters).toHaveBeenCalledWith(
+      new Date("2026-11-19T00:00:00Z"),
+      new Date("2026-10-20T00:00:00Z"),
+      { dry: false }
+    )
+    orderAccess.redactExpiredDeadLetters.mockRejectedValue(new TypeError("x"))
+    const counts = await runRetention(container, now, ON)
+    expect(counts?.contacts_erased).toBe(2)
+    expect(privacy.recordRetentionRun).toHaveBeenLastCalledWith(
+      expect.objectContaining({ failed_steps: 1, webhook_letters_redacted: 0 })
+    )
+    expect(logger.warn.mock.calls.map((c) => c[0])).toContain(
+      "[retention] webhook_letter_failed error=TypeError"
+    )
   })
 })

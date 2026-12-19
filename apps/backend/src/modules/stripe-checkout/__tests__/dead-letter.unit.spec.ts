@@ -2,6 +2,7 @@ import Stripe from "stripe"
 import {
   isReplayableType,
   planReplay,
+  REDACTED_BODY,
   relatedRef,
   signReplayBody,
 } from "../dead-letter"
@@ -66,6 +67,69 @@ describe("dead letter rules", () => {
         data: { object: { payment_intent: "pi_1" } },
       } as any)
     ).toBe("pi_1")
+  })
+})
+
+describe("B170-01 replay states", () => {
+  const t = "charge.dispute.created"
+  it("a letter superseded by a processed Stripe retry is a no-op", () => {
+    expect(planReplay({ event_type: t, status: "superseded" }, false)).toEqual({
+      action: "noop",
+      code: "already_processed",
+    })
+  })
+
+  it("a letter another replay holds is refused (one emit for two clicks)", () => {
+    expect(planReplay({ event_type: t, status: "replaying" }, false)).toEqual({
+      action: "refuse",
+      code: "in_progress",
+    })
+  })
+
+  it("an expired or redacted letter is never replayed", () => {
+    for (const rec of [
+      { event_type: t, status: "expired" },
+      { event_type: t, status: "pending", raw_body: REDACTED_BODY },
+    ]) {
+      expect(planReplay(rec, false)).toEqual({
+        action: "refuse",
+        code: "redacted",
+      })
+    }
+  })
+
+  it("refund events are replayable (IR-200 L5)", () => {
+    for (const type of [
+      "refund.failed",
+      "refund.updated",
+      "charge.refund.updated",
+    ]) {
+      expect(isReplayableType(type)).toBe(true)
+      expect(planReplay({ event_type: type, status: "pending" }, true)).toEqual(
+        { action: "refuse", code: "out_of_order" }
+      )
+    }
+  })
+
+  it("a capture, its refund and its dispute share the payment intent ref", () => {
+    const pi = "pi_test_1"
+    expect(
+      relatedRef({
+        type: "checkout.session.completed",
+        data: {
+          object: { payment_intent: pi, metadata: { session_id: "payses_1" } },
+        },
+      } as any)
+    ).toBe(pi)
+    expect(
+      relatedRef({
+        type: "refund.failed",
+        data: { object: { payment_intent: { id: pi } } },
+      } as any)
+    ).toBe(pi)
+    expect(
+      relatedRef({ type: "refund.failed", data: { object: {} } } as any)
+    ).toBeNull()
   })
 })
 
