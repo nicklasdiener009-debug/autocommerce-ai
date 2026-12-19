@@ -201,7 +201,12 @@ def check_all(env: dict[str, str], owner_live: bool = False) -> list[tuple[str, 
             elif name == "MAIL_TRANSPORT" and val != "smtp":
                 add("WARN", name, f"{val}: no real customer mail will be sent")
             elif name == "MEDUSA_WORKER_MODE" and val == "server":
-                add("WARN", name, "server: scheduled jobs will NOT run here")
+                add("WARN", name, "server: jobs and event subscribers (paid orders, mails) do NOT run here; "
+                    "a separate worker instance must run, or paid orders never appear "
+                    "(docs/operations/worker-topology.md)")
+            elif name == "MEDUSA_WORKER_MODE" and val == "shared":
+                add("WARN", name, "shared: API and background work share one process; production runs "
+                    "one server and one worker instance (docs/operations/worker-topology.md)")
             else:
                 add("OK", name, f"{val}")
         elif kind == "url":
