@@ -9,8 +9,13 @@ import type OrderAccessModuleService from "../../modules/order-access/service"
 import { formatLog } from "../../lib/log"
 import { toCents } from "../../modules/stripe-checkout/money"
 import { verifyStripeEventAny } from "../../modules/stripe-checkout/signature"
-import { mapStripeEvent } from "../../modules/stripe-checkout/webhook"
+import {
+  isDisputeEventType,
+  mapDisputeEvent,
+  mapStripeEvent,
+} from "../../modules/stripe-checkout/webhook"
 import { refundFailureFromEvent } from "../../modules/stripe-checkout/refund-events"
+import { recordStripeDispute } from "../../workflows/finance/disputes"
 import { handleProviderRefundFailure } from "../../workflows/post-purchase/flows"
 import { STRIPE_CHECKOUT_PROVIDER_ID } from "../../lib/checkout/constants"
 import { flagAttention, verifyBinding } from "../../lib/checkout/cart-binding"
@@ -146,6 +151,10 @@ const EVENT_ID = /^evt_[A-Za-z0-9_]{1,200}$/
  * 4b. a paid event whose cart no longer matches the binding stored at
  *    checkout start (AG6-03): logs `payment.binding_mismatch`, marks the
  *    cart needs_attention, emits `ac.payment.unreconciled`, 200, no order;
+ * 4c. a `charge.dispute.created|closed` event (B157-02) is booked in the
+ *    finance ledger (idempotent per dispute id) and, when new, opens an ops
+ *    exception; 200, never reaches Medusa's payment workflow, never refunds.
+ *    A ledger failure answers 500 so Stripe retries;
  * 5. refund events (B134-09): a failed refund is recorded here
  *    (`handleProviderRefundFailure`), 200; other refund events: 200;
  * 6. otherwise Medusa's route emits the event for processPaymentWorkflow.
@@ -211,6 +220,34 @@ export async function stripeWebhookGuard(
       void release()
     }
   })
+
+  if (isDisputeEventType(event.type)) {
+    const dispute = mapDisputeEvent(event)
+    log("info", "webhook.accepted", {
+      event_id: event.id,
+      event_type: event.type,
+      dispute_id: dispute.dispute_id,
+      action: dispute.action,
+      reason: dispute.action === "not_supported" ? dispute.reason : undefined,
+    })
+    if (dispute.action !== "dispute") {
+      res.status(200).json({ received: true })
+      return
+    }
+    try {
+      await recordStripeDispute(req.scope as any, dispute)
+    } catch (err) {
+      log("error", "dispute.record_failed", {
+        event_id: event.id,
+        dispute_id: dispute.dispute_id,
+        code: String((err as { code?: unknown })?.code ?? "unknown"),
+      })
+      res.status(500).json({ code: "unavailable", message: "Try again later" })
+      return
+    }
+    res.status(200).json({ received: true })
+    return
+  }
 
   // B134-09: refund events are ours alone (Medusa's route does not handle
   // them). A failed refund is recorded before the 200; any error answers
