@@ -13,6 +13,7 @@ export type AlertRuleId =
   | "reconciliation_mismatch"
   | "support_backlog"
   | "governance_pause"
+  | "promotion_overrun"
 
 /** Snapshot of facts collected by the caller (probe, job). Missing = unknown. */
 export type Signals = {
@@ -28,6 +29,8 @@ export type Signals = {
   /** Open support tickets and the age (minutes) of the oldest. */
   support_open?: number
   support_oldest_minutes?: number
+  /** Paid orders honoured over a promotion usage limit in the window (B126-02). */
+  promotion_overruns?: number
   /** Active governance pauses (scope names). */
   active_pauses?: string[]
 }
