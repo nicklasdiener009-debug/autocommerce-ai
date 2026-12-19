@@ -12,6 +12,7 @@ import {
   createReturn,
   decideReturn,
   executeRefund,
+  handleProviderRefundFailed,
   reconcileRefund,
   retryRefund,
   riskRulesFromEnv,
@@ -136,7 +137,11 @@ function setup(
           ...opts.governance,
         }
   const exceptions = { open: jest.fn(async () => ({ id: "exc_1" })) }
-  const ledger = { record: jest.fn(async () => ({ entry: { id: "le_1" } })) }
+  const ledger = {
+    record: jest.fn(async () => ({ entry: { id: "le_1" } })),
+    correct: jest.fn(async () => ({ entry: { id: "le_c1" }, created: true })),
+    chargebackEntriesForOrders: jest.fn(async () => [] as unknown[]),
+  }
   const executor = {
     create: jest.fn(),
     lookup: jest.fn(),
@@ -1397,5 +1402,264 @@ describe("AG-015-11 gaps: return policy and risk screening", () => {
         })
       )
     ).toMatchObject({ code: "order_not_found", status: 404 })
+  })
+})
+
+describe("provider refund failures (B167-02)", () => {
+  const RID = "ref_1"
+  const ev = (over: Record<string, unknown> = {}) =>
+    ({
+      action: "refund_failed",
+      event_type: "refund.failed",
+      provider_refund_id: "re_1",
+      payment_intent_id: "pi_123",
+      refund_request_id: RID,
+      attempt: 1,
+      amount_minor: 1_000,
+      currency: "eur",
+      status: "failed",
+      failure_reason: "expired_or_canceled_card",
+      ...over,
+    }) as any
+  const succeeded = refundRow({
+    status: "succeeded",
+    attempt: 1,
+    provider_refund_id: "re_1",
+    ledger_entry_id: "le_1",
+    succeeded_at: new Date("2026-12-19T00:00:00Z"),
+    governance_key: "gk1",
+    governance_confirmed_at: new Date(),
+  })
+  const reversed = {
+    ...succeeded,
+    status: "failed",
+    outcome_code: "provider_failed_after_success",
+    ledger_entry_id: null,
+  }
+
+  it("a succeeded refund is failed, its booking corrected to zero and a critical refund_failed opened", async () => {
+    const s = setup({
+      service: {
+        findRefundForProviderEvent: jest.fn(async () => succeeded),
+        getRefund: jest.fn(async () => succeeded),
+        markSucceededRefundFailed: jest.fn(async () => ({
+          refund: reversed,
+          applied: true,
+          ledger_entry_id: "le_1",
+        })),
+      },
+    })
+    await expect(
+      handleProviderRefundFailed(s.container as any, ev())
+    ).resolves.toEqual({ outcome: "applied", refund_request_id: RID })
+    expect(s.service.markSucceededRefundFailed).toHaveBeenCalledWith(
+      expect.objectContaining({
+        attempt: 1,
+        provider_refund_id: "re_1",
+        provider_status: "failed",
+      })
+    )
+    // The booking input is the one `book` writes (same per-attempt key).
+    expect(s.ledger.record).toHaveBeenCalledWith(
+      expect.objectContaining({
+        kind: "customer_refund_ref",
+        amount_minor: -1_000,
+        idempotency_key: `${STORE}:customer_refund_ref:${RID}:v1`,
+        source_ref: "stripe_test:re_1",
+      })
+    )
+    expect(s.ledger.correct).toHaveBeenCalledWith(
+      expect.objectContaining({
+        corrects_entry_id: "le_1",
+        amount_minor: 1_000,
+        idempotency_key: `${STORE}:customer_refund_ref:${RID}:a1:reversal:v1`,
+      })
+    )
+    expect(s.exceptions.open).toHaveBeenCalledWith(
+      expect.objectContaining({
+        kind: "refund_failed",
+        severity: "critical",
+        dedupe_key: `refund_failed:${RID}:a1`,
+        reason_code: "provider_failed_after_success",
+        evidence: expect.objectContaining({
+          failure_reason: "expired_or_canceled_card",
+        }),
+      })
+    )
+  })
+
+  it("an event for an earlier attempt, another refund id or a cancelled request changes nothing", async () => {
+    for (const [row, e] of [
+      [{ ...succeeded, attempt: 2 }, ev()],
+      [succeeded, ev({ provider_refund_id: "re_other" })],
+      [{ ...succeeded, status: "cancelled" }, ev()],
+    ] as const) {
+      const s = setup({
+        service: {
+          findRefundForProviderEvent: jest.fn(async () => row),
+          getRefund: jest.fn(async () => row),
+          markSucceededRefundFailed: jest.fn(),
+          recordRefundOutcome: jest.fn(),
+        },
+      })
+      await expect(
+        handleProviderRefundFailed(s.container as any, e)
+      ).resolves.toMatchObject({ outcome: "stale_attempt" })
+      expect(s.service.markSucceededRefundFailed).not.toHaveBeenCalled()
+      expect(s.service.recordRefundOutcome).not.toHaveBeenCalled()
+      expect(s.ledger.correct).not.toHaveBeenCalled()
+      expect(s.exceptions.open).not.toHaveBeenCalled()
+    }
+  })
+
+  it("an unknown request or a payment, amount or currency mismatch is ignored without a lock or write", async () => {
+    const none = setup({
+      service: { findRefundForProviderEvent: jest.fn(async () => null) },
+    })
+    await expect(
+      handleProviderRefundFailed(none.container as any, ev())
+    ).resolves.toMatchObject({ outcome: "unknown_refund" })
+    for (const e of [
+      ev({ payment_intent_id: "pi_other" }),
+      ev({ amount_minor: 999 }),
+      ev({ currency: "usd" }),
+    ]) {
+      const s = setup({
+        service: {
+          findRefundForProviderEvent: jest.fn(async () => succeeded),
+          markSucceededRefundFailed: jest.fn(),
+        },
+      })
+      await expect(
+        handleProviderRefundFailed(s.container as any, e)
+      ).resolves.toMatchObject({ outcome: "mismatch" })
+      expect(s.service.markSucceededRefundFailed).not.toHaveBeenCalled()
+    }
+  })
+
+  it("fails (so Stripe delivers again) when the ledger correction or the exception cannot be written", async () => {
+    const base = {
+      findRefundForProviderEvent: jest.fn(async () => succeeded),
+      getRefund: jest.fn(async () => succeeded),
+      markSucceededRefundFailed: jest.fn(async () => ({
+        refund: reversed,
+        applied: true,
+        ledger_entry_id: "le_1",
+      })),
+    }
+    const ledgerDown = setup({
+      service: base,
+      ledger: {
+        correct: jest.fn(async () => {
+          throw new Error("down")
+        }),
+      },
+    })
+    await expect(
+      handleProviderRefundFailed(ledgerDown.container as any, ev())
+    ).rejects.toThrow("down")
+    const portDown = setup({ service: base, exceptions: "throw" })
+    expect(
+      await fail(handleProviderRefundFailed(portDown.container as any, ev()))
+    ).toMatchObject({ code: "exception_unavailable" })
+  })
+
+  it("a retry of a reversed refund first repeats the booking correction (healing a lost one)", async () => {
+    const s = setup({
+      service: { getRefund: jest.fn(async () => reversed) },
+      executor: {
+        lookup: jest.fn(async () => ({
+          kind: "found",
+          refund: {
+            id: "re_1",
+            status: "failed",
+            amount_minor: 1_000,
+            currency: "eur",
+          },
+        })),
+      },
+      governance: {
+        authorize: jest.fn(async () => {
+          throw new Error("stop here")
+        }),
+      },
+    })
+    await fail(
+      retryRefund(s.container as any, {
+        refund_request_id: RID,
+        store_id: STORE,
+        actor: ADMIN,
+      })
+    )
+    expect(s.ledger.correct).toHaveBeenCalledWith(
+      expect.objectContaining({
+        corrects_entry_id: "le_1",
+        idempotency_key: `${STORE}:customer_refund_ref:${RID}:a1:reversal:v1`,
+      })
+    )
+  })
+
+  it("refuses to send a refund while the order has a withdrawn, unreversed chargeback", async () => {
+    const cb = (kind: string, amount_minor: number, id: string) => ({
+      id,
+      kind,
+      amount_minor,
+      currency: "eur",
+      status: "confirmed",
+      corrects_entry_id: null,
+      order_id: "order_1",
+    })
+    const lost = setup({
+      ledger: {
+        chargebackEntriesForOrders: jest.fn(async () => [
+          cb("chargeback", -1_000, "le_cb"),
+        ]),
+      },
+    })
+    const e = await fail(
+      executeRefund(lost.container as any, {
+        refund_request_id: RID,
+        store_id: STORE,
+        actor: ADMIN,
+      })
+    )
+    expect(e).toMatchObject({ code: "order_disputed", status: 409 })
+    expect(lost.executor.create).not.toHaveBeenCalled()
+    expect(lost.governance.authorize).not.toHaveBeenCalled()
+
+    // Reinstated (won): the pair nets to zero and does not block.
+    const won = setup({
+      ledger: {
+        chargebackEntriesForOrders: jest.fn(async () => [
+          cb("chargeback", -1_000, "le_cb"),
+          cb("chargeback_reversal", 1_000, "le_cbr"),
+        ]),
+      },
+    })
+    await executeRefund(won.container as any, {
+      refund_request_id: RID,
+      store_id: STORE,
+      actor: ADMIN,
+    }).catch(() => undefined)
+    expect(won.governance.authorize).toHaveBeenCalled()
+
+    // Unreadable ledger: fail closed.
+    const down = setup({
+      ledger: {
+        chargebackEntriesForOrders: jest.fn(async () => {
+          throw new Error("down")
+        }),
+      },
+    })
+    expect(
+      await fail(
+        executeRefund(down.container as any, {
+          refund_request_id: RID,
+          store_id: STORE,
+          actor: ADMIN,
+        })
+      )
+    ).toMatchObject({ code: "ledger_unavailable" })
+    expect(down.governance.authorize).not.toHaveBeenCalled()
   })
 })

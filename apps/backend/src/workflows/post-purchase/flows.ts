@@ -30,8 +30,9 @@ import {
   classifyProviderOutcome,
   refundGovernanceKey,
   refundGovernanceParams,
-  refundLedgerKey,
+  refundAttemptLedgerKey,
   refundLedgerSourceRef,
+  refundReversalLedgerKey,
   refundProviderKey,
   settleMsFromEnv,
   type ProviderLookup,
@@ -45,6 +46,8 @@ import {
   type ReturnReasonCode,
 } from "../../lib/post-purchase/returns"
 import { supplierSubmissionBlockers } from "../../lib/post-purchase/supplier-gate"
+import { chargebackTotals } from "../../lib/finance/chargebacks"
+import type { LedgerEntry } from "../../lib/finance/types"
 import { FINANCE_LEDGER_MODULE } from "../../modules/finance-ledger"
 import { ORDER_OPS_MODULE } from "../../modules/order-ops"
 import { POST_PURCHASE_MODULE } from "../../modules/post-purchase"
@@ -55,6 +58,8 @@ import {
   returnTemplateFor,
 } from "../../modules/notifications/customer-container"
 import type PostPurchaseModuleService from "../../modules/post-purchase/service"
+import { REVERSED_CODE } from "../../modules/post-purchase/service"
+import type { MappedRefundEvent } from "../../modules/stripe-checkout/webhook"
 import type {
   Actor,
   OutcomeRecord,
@@ -296,6 +301,9 @@ async function executeRefundLocked(
         "only an admin user may retry a refund"
       )
     refund = await confirmFinal(container, refund)
+    // B167-02: the reversed attempt's booking is corrected before a new
+    // attempt can book its own (a crash after the state move is healed here).
+    await completeReversal(container, refund)
     retry_payment = singlePayment(facts, refund.payment_id)
     await assertEarlierAttemptsClear(container, refund)
   } else if (input.retry) {
@@ -328,6 +336,7 @@ async function executeRefundLocked(
       409,
       "the payment has no provider reference to refund"
     )
+  await assertNoChargeback(container, refund)
   const attempt = refund.attempt + 1
   // SEC-0915-58: refuse a self-approved approval before governance consumes it.
   if (input.approval_id)
@@ -488,6 +497,7 @@ export async function reconcileRefund(
     input.store_id
   )
   if (refund.status === "succeeded" || refund.status === "failed") {
+    await completeReversal(container, refund)
     let r = await confirmFinal(container, refund)
     if (r.status === "succeeded") r = await book(container, r)
     return { refund: r, outcome: refund.status }
@@ -830,6 +840,29 @@ type Ledger = {
 }
 
 /**
+ * The ledger entry of the current attempt's succeeded refund. Pure in the
+ * row: `book` and the reversal (B167-02) write the same input, so either
+ * order of the two ends with one entry (idempotent on the attempt's key).
+ */
+function bookingInput(r: RefundRow) {
+  return {
+    store_id: r.store_id,
+    order_id: r.order_id,
+    refund_request_id: r.id,
+    kind: "customer_refund_ref",
+    amount_minor: -r.amount_minor,
+    currency: r.currency,
+    status: "confirmed",
+    // Stripe TEST (governed as simulation): ledger source stripe_test (contract 13).
+    source: REFUND_LEDGER_SOURCE,
+    source_ref: refundLedgerSourceRef(r.provider_refund_id ?? r.id),
+    idempotency_key: refundAttemptLedgerKey(r.store_id, r.id, r.attempt),
+    occurred_at: (r.succeeded_at ?? new Date()).toISOString(),
+    recorded_by: "post_purchase",
+  }
+}
+
+/**
  * Writes the ledger reference for a succeeded refund, once: the entry's
  * idempotency key is per refund request, so a repeat returns the same
  * entry. A failure leaves `ledger_entry_id` empty; reconcile books it later.
@@ -848,21 +881,7 @@ async function book(container: Resolver, r: RefundRow): Promise<RefundRow> {
   )
   try {
     const ledger = container.resolve(FINANCE_LEDGER_MODULE) as Ledger
-    const { entry } = await ledger.record({
-      store_id: r.store_id,
-      order_id: r.order_id,
-      refund_request_id: r.id,
-      kind: "customer_refund_ref",
-      amount_minor: -r.amount_minor,
-      currency: r.currency,
-      status: "confirmed",
-      // Stripe TEST (governed as simulation): ledger source stripe_test (contract 13).
-      source: REFUND_LEDGER_SOURCE,
-      source_ref: refundLedgerSourceRef(r.provider_refund_id ?? r.id),
-      idempotency_key: refundLedgerKey(r.store_id, r.id),
-      occurred_at: (r.succeeded_at ?? new Date()).toISOString(),
-      recorded_by: "post_purchase",
-    })
+    const { entry } = await ledger.record(bookingInput(r))
     return await postPurchase(container).markRefundBooked({
       refund_request_id: r.id,
       store_id: r.store_id,
@@ -898,6 +917,8 @@ export async function cancelRefund(
     input.store_id
   )
   if (refund.status !== "failed") return service.cancelRefund(input)
+  // B167-02: a refund Stripe failed after success is unbooked first.
+  await completeReversal(container, refund)
   // Look up first (IR-W2-31 M2): a found refund must not be confirmed failed.
   const found = await checkAttempts(container, refund, "cancel")
   if (found) return resolveFoundSucceeded(container, refund, found, input.actor)
@@ -1306,4 +1327,233 @@ export async function reconcileRefundsSweep(
       .catch(() => undefined)
   }
   return { ran: true as const, checked: rows.length, failed }
+}
+
+// ----- provider refund failures (B167-02) ------------------------------------------
+
+type LedgerReads = {
+  chargebackEntriesForOrders?(filter: {
+    store_id: string
+    order_ids: string[]
+  }): Promise<LedgerEntry[]>
+}
+
+/**
+ * Refuses to send a refund while the order carries a chargeback Stripe has
+ * withdrawn and not given back (B167-02): the customer already has that
+ * money from the dispute, so a refund (or the retry of one that Stripe
+ * failed with `charge_for_pending_refund_disputed`) would pay twice. A won
+ * or reinstated dispute nets to zero and does not block. Fails closed when
+ * the ledger cannot be read; skipped only where the ledger module is absent.
+ */
+async function assertNoChargeback(container: Resolver, r: RefundRow) {
+  let ledger: LedgerReads | null
+  try {
+    ledger = container.resolve(FINANCE_LEDGER_MODULE) as LedgerReads
+  } catch {
+    ledger = null
+  }
+  if (!ledger?.chargebackEntriesForOrders) return
+  let entries: LedgerEntry[]
+  try {
+    entries = await ledger.chargebackEntriesForOrders({
+      store_id: r.store_id,
+      order_ids: [r.order_id],
+    })
+  } catch {
+    throw new PostPurchaseError(
+      "ledger_unavailable",
+      409,
+      "the order's chargebacks could not be read; try again later"
+    )
+  }
+  if (chargebackTotals(entries, r.currency).net_minor < 0n)
+    throw new PostPurchaseError(
+      "order_disputed",
+      409,
+      "the order has a chargeback; the customer was paid by the dispute"
+    )
+}
+
+export type ProviderRefundFailedOutcome =
+  | "applied"
+  | "already_applied"
+  | "unknown_refund"
+  | "stale_attempt"
+  | "mismatch"
+
+const WEBHOOK_ACTOR: Actor = { type: "system", id: "stripe_refund_webhook" }
+
+/**
+ * Stripe says one of our refunds ended `failed` (or `canceled`): a signed
+ * `refund.failed`, `refund.updated` or `charge.refund.updated` event
+ * (B167-02). Runs under the order's money lock, so it never interleaves
+ * with an execute or a retry of the same order. Every step is idempotent,
+ * so a duplicate or retried delivery repeats nothing:
+ * - submitted at that attempt: recorded failed like a create answer, the
+ *   governance outcome confirmed, a `refund_failed` exception opened;
+ * - succeeded by that same Stripe refund: moved to failed, its ledger
+ *   booking corrected to zero (booked first if it was missing), a
+ *   `refund_failed` exception opened; an admin may then retry (new attempt,
+ *   new keys, its own booking) or cancel;
+ * - anything else (an earlier attempt, cancelled, another refund id): the
+ *   attempt is no longer ours to change, nothing happens.
+ * Throws when a step that must happen could not (ledger, exception port), so
+ * the webhook answers 500 and Stripe delivers again.
+ */
+export async function handleProviderRefundFailed(
+  container: Resolver,
+  ev: Extract<MappedRefundEvent, { action: "refund_failed" }>
+): Promise<{
+  outcome: ProviderRefundFailedOutcome
+  refund_request_id: string
+}> {
+  const service = postPurchase(container)
+  const found = await service.findRefundForProviderEvent(ev.refund_request_id)
+  const done = (outcome: ProviderRefundFailedOutcome) => ({
+    outcome,
+    refund_request_id: ev.refund_request_id,
+  })
+  if (!found) return done("unknown_refund")
+  if (
+    found.provider_payment_ref !== ev.payment_intent_id ||
+    found.amount_minor !== ev.amount_minor ||
+    found.currency !== ev.currency
+  ) {
+    warn(container, "refund_webhook.mismatch", {
+      refund_request_id: found.id,
+      provider_refund_id: ev.provider_refund_id,
+    })
+    return done("mismatch")
+  }
+  try {
+    return await withOrderMoneyLock(container, found.order_id, async () =>
+      done(await providerRefundFailedLocked(container, found, ev))
+    )
+  } catch (e) {
+    if (e instanceof OrderBusyError)
+      throw new PostPurchaseError(ORDER_BUSY_CODE, 409, e.message)
+    throw e
+  }
+}
+
+async function providerRefundFailedLocked(
+  container: Resolver,
+  found: RefundRow,
+  ev: Extract<MappedRefundEvent, { action: "refund_failed" }>
+): Promise<ProviderRefundFailedOutcome> {
+  const service = postPurchase(container)
+  const r = await service.getRefund(found.id, found.store_id)
+  if (ev.attempt !== r.attempt) return "stale_attempt"
+  if (r.status === "submitted") {
+    if (r.provider_refund_id && r.provider_refund_id !== ev.provider_refund_id)
+      return "stale_attempt"
+    const rec = await service.recordRefundOutcome({
+      refund_request_id: r.id,
+      store_id: r.store_id,
+      attempt: r.attempt,
+      answer: {
+        source: "create",
+        outcome: {
+          kind: "refund",
+          refund: {
+            id: ev.provider_refund_id,
+            status: ev.status,
+            amount_minor: ev.amount_minor,
+            currency: ev.currency,
+          },
+        },
+      },
+      actor: WEBHOOK_ACTOR,
+    })
+    // Opened first, so the exception carries Stripe's failure_reason
+    // (afterOutcome's own open of the same dedupe key is then a repeat).
+    await requireRefundFailedException(container, rec.refund, ev)
+    await afterOutcome(container, rec, r.attempt)
+    return rec.applied ? "applied" : "already_applied"
+  }
+  if (r.provider_refund_id !== ev.provider_refund_id) return "stale_attempt"
+  if (r.status === "failed" && r.outcome_code !== REVERSED_CODE) {
+    // Already failed by this refund (create answer, lookup or an earlier
+    // delivery): only make sure the exception exists.
+    await requireRefundFailedException(container, r, ev)
+    return "already_applied"
+  }
+  if (r.status !== "succeeded" && r.status !== "failed") return "stale_attempt"
+  // succeeded -> failed, or a repeat of it: book-then-correct is idempotent.
+  const before = r.status === "succeeded" ? r : null
+  const moved = await service.markSucceededRefundFailed({
+    refund_request_id: r.id,
+    store_id: r.store_id,
+    attempt: r.attempt,
+    provider_refund_id: ev.provider_refund_id,
+    provider_status: ev.status,
+    actor: WEBHOOK_ACTOR,
+  })
+  await reverseBooking(container, before ?? moved.refund)
+  await requireRefundFailedException(container, moved.refund, ev)
+  return moved.applied ? "applied" : "already_applied"
+}
+
+/**
+ * Brings the attempt's ledger booking to zero by a correction (entries are
+ * never edited). The booking is recorded first with the same input `book`
+ * writes, which returns the existing entry or creates the missing one, so a
+ * `book` racing with this never leaves an uncorrected entry. Both keys are
+ * per attempt: a repeat changes nothing.
+ */
+/** Repeats the reversal's ledger correction for a refund Stripe failed after success. */
+async function completeReversal(container: Resolver, r: RefundRow) {
+  if (r.status === "failed" && r.outcome_code === REVERSED_CODE)
+    await reverseBooking(container, r)
+}
+
+async function reverseBooking(container: Resolver, r: RefundRow) {
+  const ledger = container.resolve(FINANCE_LEDGER_MODULE) as Ledger & {
+    correct(input: Record<string, unknown>): Promise<unknown>
+  }
+  const { entry } = await ledger.record(bookingInput(r))
+  await ledger.correct({
+    store_id: r.store_id,
+    corrects_entry_id: entry.id,
+    amount_minor: r.amount_minor,
+    currency: r.currency,
+    source: REFUND_LEDGER_SOURCE,
+    source_ref: refundLedgerSourceRef(r.provider_refund_id ?? r.id),
+    idempotency_key: refundReversalLedgerKey(r.store_id, r.id, r.attempt),
+    occurred_at: new Date().toISOString(),
+    recorded_by: "post_purchase",
+  })
+}
+
+async function requireRefundFailedException(
+  container: Resolver,
+  r: RefundRow,
+  ev: Extract<MappedRefundEvent, { action: "refund_failed" }>
+) {
+  if (r.status !== "failed") return
+  const reversed = r.outcome_code === REVERSED_CODE
+  const id = await openException(container, {
+    kind: "refund_failed",
+    severity: reversed ? "critical" : "high",
+    store_id: r.store_id,
+    order_id: r.order_id,
+    subject_type: "refund_request",
+    subject_id: r.id,
+    dedupe_key: `refund_failed:${r.id}:a${r.attempt}`,
+    reason_code: reversed ? REVERSED_CODE : `provider_${ev.status}`,
+    evidence: {
+      attempt: r.attempt,
+      provider_refund_id: ev.provider_refund_id,
+      failure_reason: ev.failure_reason,
+      event_type: ev.event_type,
+    },
+    recommended_action: "retry_or_cancel_refund",
+  })
+  if (id === null && resolveExceptionPort(container))
+    throw new PostPurchaseError(
+      "exception_unavailable",
+      409,
+      "the refund_failed exception could not be opened"
+    )
 }

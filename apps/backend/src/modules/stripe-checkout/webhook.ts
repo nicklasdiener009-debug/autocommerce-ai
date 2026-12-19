@@ -327,3 +327,122 @@ export function mapDisputeEvent(
     event_created_at: unixDate(event.created, now),
   }
 }
+
+/**
+ * Stripe refund events (B167-02). A refund this backend sent can end
+ * `failed` after Stripe first answered `pending` or even `succeeded` (the
+ * card issuer or bank returns the money later). Stripe then sends
+ * `refund.failed` and `refund.updated` / `charge.refund.updated`, all with
+ * the Refund object. The guard handles them and never passes them to
+ * Medusa's payment workflow.
+ */
+export const REFUND_EVENT_TYPES = [
+  "refund.failed",
+  "refund.updated",
+  "charge.refund.updated",
+] as const
+
+export type RefundEventType = (typeof REFUND_EVENT_TYPES)[number]
+
+export const isRefundEventType = (t: unknown): t is RefundEventType =>
+  (REFUND_EVENT_TYPES as readonly unknown[]).includes(t)
+
+export type MappedRefundEvent =
+  | {
+      action: "refund_failed"
+      event_type: RefundEventType
+      provider_refund_id: string
+      payment_intent_id: string
+      /** From the refund metadata our executor writes (refund.ts). */
+      refund_request_id: string
+      attempt: number
+      amount_minor: number
+      currency: string
+      status: "failed" | "canceled"
+      /** Stripe's failure_reason code, no personal data. */
+      failure_reason: string | null
+    }
+  | { action: "ignored"; reason: string; provider_refund_id?: string }
+
+const REFUND_ID = /^(re|pyr)_[A-Za-z0-9_]{1,250}$/
+const REFUND_REQUEST_ID = /^pprfd_[A-Za-z0-9]{1,64}$/
+
+/**
+ * Pure mapping of a verified refund event; fails closed. Only a refund that
+ * ended `failed` or `canceled` (final at Stripe: it never moves again) and
+ * that carries our refund request metadata with a consistent key maps to
+ * `refund_failed`. Pending and succeeded updates are left to the refund
+ * reconcile sweep, which asks Stripe itself.
+ */
+export function mapRefundEvent(event: Stripe.Event): MappedRefundEvent {
+  if (!isRefundEventType(event.type)) {
+    return { action: "ignored", reason: "unhandled_event_type" }
+  }
+  const r = event.data?.object as Partial<Stripe.Refund> | undefined
+  if (!r || r.object !== "refund") {
+    return { action: "ignored", reason: "not_a_refund" }
+  }
+  const provider_refund_id = typeof r.id === "string" ? r.id : ""
+  if (!REFUND_ID.test(provider_refund_id)) {
+    return { action: "ignored", reason: "invalid_refund_id" }
+  }
+  const ignored = (reason: string): MappedRefundEvent => ({
+    action: "ignored",
+    reason,
+    provider_refund_id,
+  })
+  if (
+    event.livemode !== false ||
+    (r as { livemode?: unknown }).livemode === true
+  ) {
+    return ignored("livemode")
+  }
+  const status = String(r.status ?? "")
+  if (status !== "failed" && status !== "canceled") {
+    return ignored(CODE.test(status) ? `status_${status}` : "invalid_status")
+  }
+  const pi = idOf(r.payment_intent)
+  if (!pi || !PI_ID.test(pi)) return ignored("missing_payment_intent")
+  const amount = r.amount
+  if (
+    typeof amount !== "number" ||
+    !Number.isSafeInteger(amount) ||
+    amount <= 0
+  ) {
+    return ignored("invalid_amount")
+  }
+  const currency = String(r.currency ?? "").toLowerCase()
+  if (!/^[a-z]{3}$/.test(currency)) return ignored("invalid_currency")
+  const md = (r.metadata ?? {}) as Record<string, unknown>
+  const refund_request_id = md.ac_refund_request_id
+  const attemptRaw = md.ac_refund_attempt
+  if (
+    typeof refund_request_id !== "string" ||
+    !REFUND_REQUEST_ID.test(refund_request_id) ||
+    typeof attemptRaw !== "string" ||
+    !/^[1-9][0-9]{0,5}$/.test(attemptRaw)
+  ) {
+    // Not one of ours (for example a dashboard refund): nothing to match.
+    return ignored("not_our_refund")
+  }
+  const attempt = Number(attemptRaw)
+  if (md.ac_refund_key !== `ac-refund:${refund_request_id}:a${attempt}`) {
+    return ignored("metadata_inconsistent")
+  }
+  const failure_reason =
+    typeof r.failure_reason === "string" && CODE.test(r.failure_reason)
+      ? r.failure_reason
+      : null
+  return {
+    action: "refund_failed",
+    event_type: event.type,
+    provider_refund_id,
+    payment_intent_id: pi,
+    refund_request_id,
+    attempt,
+    amount_minor: amount,
+    currency,
+    status,
+    failure_reason,
+  }
+}

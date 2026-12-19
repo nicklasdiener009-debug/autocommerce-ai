@@ -11,10 +11,13 @@ import { toCents } from "../../modules/stripe-checkout/money"
 import { verifyStripeEvent } from "../../modules/stripe-checkout/signature"
 import {
   isDisputeEventType,
+  isRefundEventType,
   mapDisputeEvent,
+  mapRefundEvent,
   mapStripeEvent,
 } from "../../modules/stripe-checkout/webhook"
 import { recordStripeDispute } from "../../workflows/finance/disputes"
+import { handleProviderRefundFailed } from "../../workflows/post-purchase/flows"
 import { STRIPE_CHECKOUT_PROVIDER_ID } from "../../lib/checkout/constants"
 import {
   isReplayableType,
@@ -154,6 +157,12 @@ const EVENT_ID = /^evt_[A-Za-z0-9_]{1,200}$/
  *    finance ledger (idempotent per dispute id) and, when new, opens an ops
  *    exception; 200, never reaches Medusa's payment workflow, never refunds.
  *    A ledger failure answers 500 so Stripe retries;
+ * 4d. a refund event (`refund.failed|updated`, `charge.refund.updated`,
+ *    B167-02) whose refund ended failed or canceled and carries our refund
+ *    request metadata fails that refund request (and corrects its ledger
+ *    booking when it had succeeded) and opens a `refund_failed` exception;
+ *    200, never reaches Medusa's payment workflow, never sends a refund.
+ *    Any failure answers 500 so Stripe retries (every step is idempotent);
  * 5. otherwise Medusa's route emits the event for processPaymentWorkflow.
  * If anything downstream answers non-2xx, the claim is released so Stripe's
  * retry is processed.
@@ -238,6 +247,40 @@ export async function stripeWebhookGuard(
         code: String((err as { code?: unknown })?.code ?? "unknown"),
       })
       await keepDeadLetter(req, event, "processing_failed")
+      res.status(500).json({ code: "unavailable", message: "Try again later" })
+      return
+    }
+    res.status(200).json({ received: true })
+    return
+  }
+
+  if (isRefundEventType(event.type)) {
+    const refund = mapRefundEvent(event)
+    log("info", "webhook.accepted", {
+      event_id: event.id,
+      event_type: event.type,
+      provider_refund_id: refund.provider_refund_id,
+      action: refund.action,
+      reason: refund.action === "ignored" ? refund.reason : undefined,
+    })
+    if (refund.action !== "refund_failed") {
+      res.status(200).json({ received: true })
+      return
+    }
+    try {
+      const r = await handleProviderRefundFailed(req.scope as any, refund)
+      log("info", "refund.provider_failed", {
+        event_id: event.id,
+        refund_request_id: r.refund_request_id,
+        provider_refund_id: refund.provider_refund_id,
+        outcome: r.outcome,
+      })
+    } catch (err) {
+      log("error", "refund.provider_failed_error", {
+        event_id: event.id,
+        provider_refund_id: refund.provider_refund_id,
+        code: String((err as { code?: unknown })?.code ?? "unknown"),
+      })
       res.status(500).json({ code: "unavailable", message: "Try again later" })
       return
     }

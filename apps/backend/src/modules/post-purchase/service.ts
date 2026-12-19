@@ -48,6 +48,9 @@ import RiskAssessment from "./models/risk-assessment"
 
 type Sql = { execute(sql: string, params?: unknown[]): Promise<any[]> }
 
+/** outcome_code of a refund Stripe failed after it had succeeded (B167-02). */
+export const REVERSED_CODE = "provider_failed_after_success"
+
 export type Actor = { type: "admin" | "system" | "agent"; id: string }
 
 /** Captured-payment facts read from Medusa in the app container (route or workflow step). */
@@ -976,6 +979,86 @@ class PostPurchaseModuleService extends MedusaService({
       [`provider_found_a${input.found_attempt}`, ref, f.status, r.id]
     )
     return toRefund(rows[0])
+  }
+
+  /**
+   * The store and order of a refund request, for a signed Stripe refund
+   * event that names it only by id in our metadata (B167-02). System use
+   * only: the caller then works through the store-scoped methods.
+   */
+  @InjectManager()
+  async findRefundForProviderEvent(
+    refund_request_id: string,
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<RefundRow | null> {
+    const sql = sharedContext.manager as unknown as Sql
+    const rows = await sql.execute(
+      `select * from "refund_request" where "id" = ? and "deleted_at" is null`,
+      [requireId(refund_request_id, "refund_request_id")]
+    )
+    return rows[0] ? toRefund(rows[0]) : null
+  }
+
+  /**
+   * succeeded -> failed (B167-02): Stripe's refund object of the current
+   * attempt (`provider_refund_id`) ended `failed` after it had succeeded.
+   * Bound to that attempt and refund id; a repeat (already failed by the
+   * same refund) returns the row with `applied: false`. The booked ledger
+   * reference is detached (`ledger_entry_id` cleared) so a later retry books
+   * its own entry; the caller corrects the old entry to zero. The amount
+   * stays held (a failed refund holds it until retried or cancelled).
+   */
+  @InjectManager()
+  async markSucceededRefundFailed(
+    input: {
+      refund_request_id: string
+      store_id: string
+      attempt: number
+      provider_refund_id: string
+      provider_status: "failed" | "canceled"
+      actor: Actor
+    },
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<{
+    refund: RefundRow
+    applied: boolean
+    ledger_entry_id: string | null
+  }> {
+    return this.markSucceededRefundFailed_(input, sharedContext)
+  }
+
+  @InjectTransactionManager()
+  protected async markSucceededRefundFailed_(
+    input: {
+      refund_request_id: string
+      store_id: string
+      attempt: number
+      provider_refund_id: string
+      provider_status: "failed" | "canceled"
+      actor: Actor
+    },
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<{
+    refund: RefundRow
+    applied: boolean
+    ledger_entry_id: string | null
+  }> {
+    const actor = check(actorSchema, input.actor)
+    const sql = sharedContext.transactionManager as unknown as Sql
+    let r = await this.lockRefund(sql, input.refund_request_id, input.store_id)
+    const ref = requireId(input.provider_refund_id, "provider_refund_id")
+    const same = input.attempt === r.attempt && r.provider_refund_id === ref
+    if (r.status === "failed" && same && r.outcome_code === REVERSED_CODE)
+      return { refund: r, applied: false, ledger_entry_id: null }
+    if (r.status !== "succeeded" || !same)
+      throw invalidState("the refund changed; reload it")
+    const ledger_entry_id = r.ledger_entry_id
+    r = await this.moveRefund(sql, r, "failed", actor, REVERSED_CODE, ref)
+    const rows = await sql.execute(
+      `update "refund_request" set "attempt_state" = 'failed', "outcome_code" = ?, "provider_status" = ?, "ledger_entry_id" = null, "updated_at" = now() where "id" = ? returning *`,
+      [REVERSED_CODE, input.provider_status, r.id]
+    )
+    return { refund: toRefund(rows[0]), applied: true, ledger_entry_id }
   }
 
   /**
