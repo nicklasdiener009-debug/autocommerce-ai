@@ -189,7 +189,8 @@ jobs:
 
       # A self-skipping spec is not a pass.
       - name: Require the journeys to have run (not skipped)
-        run: node apps/storefront/e2e/ci/assert-ran.mjs apps/storefront/e2e/results/report.json checkout.mocked.spec.ts desktop
+        run: |
+          node apps/storefront/e2e/ci/assert-ran.mjs apps/storefront/e2e/results/report.json checkout.mocked.spec.ts desktop
           node apps/storefront/e2e/ci/assert-ran.mjs apps/storefront/e2e/results/report.json checkout.variants.spec.ts desktop
 
       - name: Redact logs before upload
