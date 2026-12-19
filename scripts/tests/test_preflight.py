@@ -35,6 +35,8 @@ def good_env() -> dict[str, str]:
     env["SMTP_HOST"] = "smtp.mail.example.net"
     env["SMTP_PORT"] = "587"
     env["DATA_RETENTION"] = "dry"
+    env["ORDER_OPS_SCHEDULE"] = "on"
+    env["POST_PURCHASE_SCHEDULE"] = "on"
     return env
 
 
@@ -91,6 +93,45 @@ class PreflightTest(unittest.TestCase):
         st = statuses(pf.check_all(env))
         self.assertEqual(st["DATA_RETENTION"], "BLOCK")
         self.assertEqual(st["STORE_CORS"], "BLOCK")
+
+    def test_sweeps_off_blocks(self):
+        for name in ("ORDER_OPS_SCHEDULE", "POST_PURCHASE_SCHEDULE"):
+            env = good_env()
+            self.assertEqual(statuses(pf.check_all(env))[name], "OK")
+            env[name] = "off"
+            self.assertEqual(statuses(pf.check_all(env))[name], "BLOCK")
+            del env[name]
+            self.assertEqual(statuses(pf.check_all(env))[name], "BLOCK")
+
+    def test_unsafe_tuning_values(self):
+        cases = [
+            ("ORDER_LOCK_LEASE_SECONDS", "5", "BLOCK"),
+            ("SUPPLIER_RECONCILE_SETTLE_MS", "0", "BLOCK"),
+            ("SUPPLIER_RECONCILE_SETTLE_MS", "60000", "BLOCK"),
+            ("STORE_READ_CACHE_TTL_MS", "0", "WARN"),
+            ("STORE_READ_CACHE_TTL_MS", "99999", "WARN"),
+            ("RATE_LIMIT_WINDOW_SECONDS", "86400", "WARN"),
+            ("START_RATE_LIMIT", "abc", "WARN"),
+            ("SELF_SERVICE_EMAIL_RATE_LIMIT", "500", "WARN"),
+            ("REFUND_RECONCILE_SETTLE_MS", "1000", "WARN"),
+        ]
+        for name, val, want in cases:
+            env = good_env()
+            env[name] = val
+            self.assertEqual(statuses(pf.check_all(env))[name], want, f"{name}={val}")
+            self.assertTrue(
+                all(not re.search(rf"(?<![0-9.]){val}(?![0-9.])", m) for s, n, m in pf.check_all(env) if n == name and len(val) > 3),
+                "value must not be printed",
+            )
+
+    def test_safe_tuning_values_and_defaults_are_ok(self):
+        env = good_env()
+        for name, default, lo, hi, _bad, _why in pf.TUNING:
+            self.assertTrue(lo <= default <= hi, f"default of {name} outside its own safe range")
+            env[name] = str(default)
+        rows = pf.check_all(env)
+        self.assertEqual([r for r in rows if r[0] == "BLOCK"], [])
+        self.assertEqual([r for r in rows if r[0] == "WARN" and r[1] in {t[0] for t in pf.TUNING}], [])
 
     def test_jobs_report(self):
         env = good_env()

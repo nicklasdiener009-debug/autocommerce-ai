@@ -110,6 +110,9 @@ JOBS = [
     ("measurement-stripe-sync", "30 3 * * *", None),
     ("commerce-ceo-cycles", "*/30 * * * *", ("COMMERCE_CEO_SCHEDULE", "on")),
     ("commerce-ceo-reports", "15 0 * * *", ("COMMERCE_CEO_SCHEDULE", "on")),
+    ("order-ops-sweep", "* * * * *", ("ORDER_OPS_SCHEDULE", "on")),
+    ("supplier-order-sweep", "* * * * *", ("ORDER_OPS_SCHEDULE", "on")),
+    ("refund-reconcile-sweep", "*/5 * * * *", ("POST_PURCHASE_SCHEDULE", "on")),
 ]
 # switch variables that run a job only in mode "on" (dry = reports only)
 SWITCH_JOBS = [
@@ -157,6 +160,55 @@ def is_weak(val: str, min_len: int) -> str | None:
     if len(set(val)) < 8:
         return "low variety of characters"
     return None
+
+
+# Tuning values: (name, default, lo, hi, status when outside, why). A value that is not a whole
+# number is ignored by the backend (default used), so it is a WARN. Numbers only, no value printed.
+TUNING = [
+    ("RATE_LIMIT_WINDOW_SECONDS", 60, 10, 3600, "WARN", "window below 10 s or above 1 h (code caps at 1 h)"),
+    ("STORE_READ_CACHE_TTL_MS", 10000, 1, 30000, "WARN", "0 turns the read cache off, above 30000 is clamped"),
+    ("ORDER_LOCK_LEASE_SECONDS", 60, 20, 600, "BLOCK", "a lease under 20 s can expire while a money step still runs"),
+    ("ORDER_LOCK_WAIT_SECONDS", 20, 1, 60, "WARN", "long waits tie up requests"),
+    ("ORDER_LOCK_MAX_HOLD_SECONDS", 180, 30, 900, "WARN", "hold limit too short for refunds or too long to recover"),
+    ("GUEST_CUSTOMER_LOCK_MAX_HOLD_SECONDS", 60, 10, 300, "WARN", "guest lock hold limit"),
+    ("SUPPLIER_RECONCILE_SETTLE_MS", 900000, 600000, 86400000, "BLOCK", "under 10 min an order still in flight can look lost and be placed twice"),
+    ("REFUND_RECONCILE_SETTLE_MS", 900000, 600000, 604800000, "WARN", "the code ignores values under 10 min"),
+    ("PAYMENT_UNRECONCILED_MINUTES", 10, 2, 120, "WARN", "customer sees a payment as unreconciled too early or too late"),
+    ("READY_QUEUE_MAX_WAITING", 1000, 10, 100000, "WARN", "readiness fails too early or never"),
+    ("START_RATE_LIMIT", 10, 3, 120, "WARN", "checkout start per cart and window"),
+    ("START_IP_RATE_LIMIT", 300, 30, 5000, "WARN", "checkout start per IP and window"),
+    ("SELF_SERVICE_EMAIL_RATE_LIMIT", 3, 1, 10, "WARN", "self-service mails per address and window (mail bombing)"),
+    ("SUPPORT_CONTACT_EMAIL_RATE_LIMIT", 3, 1, 10, "WARN", "support contact per address and window"),
+    ("SELF_SERVICE_SIGNUP_COOLDOWN_SECONDS", 86400, 3600, 604800, "WARN", "sign-up cooldown"),
+]
+# Sweeps that must be "on" for a live shop (money reconciliation, supplier orders).
+REQUIRED_ON = [
+    ("ORDER_OPS_SCHEDULE", "supplier-order and order-ops sweeps do not run: paid orders are never placed or settled"),
+    ("POST_PURCHASE_SCHEDULE", "refund reconciliation sweep does not run: refunds stay unconfirmed"),
+]
+
+
+def check_tuning(env: dict[str, str]) -> list[tuple[str, str, str]]:
+    """Unsafe tuning values and switched-off sweeps. Never prints values."""
+    rows: list[tuple[str, str, str]] = []
+    for name, why in REQUIRED_ON:
+        if env.get(name, "") != "on":
+            rows.append(("BLOCK", name, f"must be on: {why}"))
+        else:
+            rows.append(("OK", name, "on"))
+    for name, _default, lo, hi, bad, why in TUNING:
+        raw = env.get(name, "")
+        if raw == "":
+            continue
+        if re.fullmatch(r"[0-9]+", raw) is None:
+            rows.append(("WARN", name, "not a whole number: ignored, the default is used"))
+            continue
+        n = int(raw)
+        if n < lo or n > hi:
+            rows.append((bad, name, f"outside the safe range {lo}..{hi}: {why}"))
+        else:
+            rows.append(("OK", name, "in the safe range"))
+    return rows
 
 
 def check_all(env: dict[str, str], owner_live: bool = False) -> list[tuple[str, str, str]]:
@@ -251,6 +303,7 @@ def check_all(env: dict[str, str], owner_live: bool = False) -> list[tuple[str, 
     for n in ("DATA_RETENTION",):
         if env.get(n) == "on":
             add("WARN", n, "on: retention deletes data for real; confirm a dry run first")
+    rows.extend(check_tuning(env))
     return rows
 
 
