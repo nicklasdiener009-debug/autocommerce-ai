@@ -1172,6 +1172,48 @@ describe("provider claims, attribution and recommendations", () => {
     })
   })
 
+  describe("spendOf confirmed amounts", () => {
+    const confirmed = (confirmed_minor: number | null) => ({
+      state: "confirmed",
+      confirmed_minor,
+    })
+    const spend = (
+      ...budget_versions: { state: string; confirmed_minor?: number | null }[]
+    ) => spendOf(campaign({ budget_versions }))
+
+    it.each([confirmed(null), { state: "confirmed" }])(
+      "keeps partial spend pending for an unknown amount: %j",
+      (unknown) => {
+        expect(
+          spend(confirmed(125), unknown, {
+            state: "released",
+            confirmed_minor: 50,
+          })
+        ).toMatchObject({ amount_minor: 125, complete: false })
+      }
+    )
+
+    it("accepts explicit zero and the exact safe total", () => {
+      expect(spend(confirmed(0))).toMatchObject({
+        amount_minor: 0,
+        complete: true,
+      })
+      const max = Number.MAX_SAFE_INTEGER
+      expect(
+        spend(confirmed(max - 1), confirmed(1), {
+          state: "released",
+          confirmed_minor: 1,
+        })
+      ).toMatchObject({ amount_minor: max, complete: true })
+    })
+
+    it("rejects a total one minor unit above the safe limit", () => {
+      expect(() =>
+        spend(confirmed(Number.MAX_SAFE_INTEGER), confirmed(1))
+      ).toThrow("invalid_money")
+    })
+  })
+
   it("recommendations are stored only on request and never claim causality", async () => {
     const { svc, ctx } = setup({
       extra: {

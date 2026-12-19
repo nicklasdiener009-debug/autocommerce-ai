@@ -71,6 +71,7 @@ import {
   MARKETING_OPS_MODULE,
   MarketingOpsError,
 } from "../../modules/marketing-ops"
+import { sumMinor } from "../../lib/ops/money"
 import { pauseCheck } from "../../lib/ops/pause-guard"
 import { consentSimulated } from "../../lib/marketing-ops/mail-boot"
 import { hashKeyMissing } from "../../modules/marketing-ops/errors"
@@ -1334,10 +1335,13 @@ export function spendOf(c: CampaignRow): CampaignSpend {
   const versions = c.budget_versions.filter((v) => v.state !== "released")
   return {
     campaign_id: c.id,
-    amount_minor: versions.reduce((n, v) => n + (v.confirmed_minor ?? 0), 0),
+    amount_minor: sumMinor(versions.map((v) => v.confirmed_minor ?? 0)),
     currency: c.currency,
     complete:
-      versions.length > 0 && versions.every((v) => v.state === "confirmed"),
+      versions.length > 0 &&
+      versions.every(
+        (v) => v.state === "confirmed" && v.confirmed_minor != null
+      ),
     kind: "mock",
   }
 }

@@ -47,8 +47,7 @@ import {
  * the never-resend rule for uncertain submissions, and the consent flows.
  */
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-const last = (a: any[]): any => a[a.length - 1]
+const last = (a: Row[]): Row => a[a.length - 1]
 
 const NOW = new Date("2026-12-10T12:00:00Z")
 const STORE = "sc_a"
@@ -1552,6 +1551,44 @@ describe("attribution, recommendations, experiments", () => {
     expect(s.campaigns[0].verified.orders).toBe(1)
     expect(s.campaigns[0].provider_reported.conversions).toBe(3)
   })
+  const withSpend = (...amounts: (number | null)[]) =>
+    mk([
+      campaign({
+        status: "active",
+        budget_versions: amounts.map((confirmed_minor) => ({
+          state: "confirmed",
+          confirmed_minor,
+        })),
+      }),
+    ]).ctx
+
+  it("keeps known spend pending and withholds ROAS when a confirmed amount is missing", async () => {
+    const summary = await attributionFlow(withSpend(100, null), {
+      plan_id: "plan_1",
+    })
+    expect(summary.campaigns[0]).toMatchObject({
+      spend: { amount_minor: 100, label: "pending" },
+      verified_roas_bp: null,
+      verified_roas_reason: "spend_pending",
+    })
+  })
+
+  it("withholds partial spend from recommendation evidence", async () => {
+    const r = await recommendationsFlow(withSpend(100, null), "plan_1", false)
+    expect(r.recommendations[0].evidence).toMatchObject({
+      spend_minor: null,
+      spend_final: false,
+    })
+  })
+
+  it("keeps an explicit confirmed zero final", async () => {
+    const r = await recommendationsFlow(withSpend(0), "plan_1", false)
+    expect(r.recommendations[0].evidence).toMatchObject({
+      spend_minor: 0,
+      spend_final: true,
+    })
+  })
+
   it("filters by campaign ids and defaults the currency", async () => {
     const t = mk()
     const none = await attributionFlow(t.ctx, { campaign_ids: ["zzz"] })
