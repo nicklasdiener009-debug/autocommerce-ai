@@ -35,7 +35,7 @@ def append(ev, id_, pairs, now=None):
 def lines():
     try:
         with open(path(), encoding="utf-8") as f:
-            return f.read().splitlines()
+            return [line.removesuffix("\n") for line in f]
     except FileNotFoundError:
         return []
 
@@ -54,16 +54,16 @@ BRIEF_ID = re.compile(r"^B\d+-\d+[a-z]?(?=$|-|fix)")
 def load(path):
     """Events in file order; lines that are not JSON objects are skipped."""
     out = []
-    for line in Path(path).read_text(encoding="utf-8").splitlines():
-        line = line.strip()
-        if not line:
-            continue
-        try:
-            o = json.loads(line)
-        except ValueError:
-            continue
-        if isinstance(o, dict) and o.get("id") and o.get("ev"):
-            out.append(o)
+    # JSON strings can contain Unicode line separators. Only physical
+    # record boundaries separate ledger entries.
+    with Path(path).open(encoding="utf-8") as stream:
+        for line in stream:
+            try:
+                o = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(o, dict) and o.get("id") and o.get("ev"):
+                out.append(o)
     return out
 
 

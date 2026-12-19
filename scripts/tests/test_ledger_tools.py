@@ -43,6 +43,26 @@ class LedgerToolsTest(unittest.TestCase):
     def states(self):
         return {r["id"]: r["state"] for r in ledger.status(ledger.load(self.file))}
 
+    def test_unicode_separators_in_a_reversal_do_not_hide_it(self):
+        from unittest.mock import patch
+
+        for separator in ("\u0085", "\u2028", "\u2029"):
+            with self.subTest(separator=repr(separator)):
+                reversal = dict(EVENTS[3], v="REQUEST_CHANGES", note="one" + separator + "two")
+                events = EVENTS[:4] + [reversal]
+                records = [json.dumps(e, ensure_ascii=False) for e in events]
+                self.file.write_bytes("\r\n".join(records).encode("utf-8"))
+                with patch.object(ledger, "path", return_value=self.file):
+                    self.assertEqual(ledger.tail(1), records[-1:])
+                    self.assertEqual(ledger.grep("REQUEST_CHANGES"), records[-1:])
+                loaded = ledger.load(self.file)
+                self.assertEqual(loaded, events)
+                self.assertEqual(self.states()["B1-01"], "fixes-open")
+                draft = release_notes.build(loaded, self.dir)
+                accepted, pending = draft.split("## Awaiting review or fixes")
+                self.assertNotIn("B1-01", accepted)
+                self.assertIn("B1-01", pending)
+
     def test_states(self):
         self.assertEqual(self.states(), {
             "B1-01": "accepted",      # fix round on its branch, accepted on the fix sha
