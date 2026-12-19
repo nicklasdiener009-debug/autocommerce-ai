@@ -22,6 +22,7 @@ import {
   SHIPPING_PROFILE_NAME,
   type SeedResult,
 } from "../../src/scripts/seed-demo"
+import { GPSR_SAFETY } from "../fixtures/gpsr"
 
 /**
  * Spike case 4 (docs/org/reports/PROMPT-007/multi-store-pricing-spike.md
@@ -73,6 +74,7 @@ medusaIntegrationTestRunner({
           products: [
             {
               title: "Second process product",
+                metadata: { ac_safety: GPSR_SAFETY },
               handle: HANDLE,
               status: ProductStatus.PUBLISHED,
               shipping_profile_id: profile.id,

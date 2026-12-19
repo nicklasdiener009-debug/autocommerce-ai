@@ -55,11 +55,16 @@ describe("readSafety", () => {
 })
 
 describe("GPSR gate on products", () => {
-  it("hides a product without safety info only when STOREFRONT_GPSR_REQUIRED=1", () => {
-    expect(gpsrRequired({})).toBe(false)
-    expect(toProductView(mugProduct, "de", {})).not.toBeNull()
+  it("hides a product without safety info unless STOREFRONT_GPSR_REQUIRED=0", () => {
+    const bare = { ...mugProduct, metadata: {} }
+    expect(gpsrRequired({})).toBe(true)
     expect(
-      toProductView(mugProduct, "de", { STOREFRONT_GPSR_REQUIRED: "1" })
+      toProductView(bare, "de", { STOREFRONT_GPSR_REQUIRED: "0" })
+    ).not.toBeNull()
+    expect(toProductView(bare, "de", {})).toBeNull()
+    expect(gpsrRequired({ STOREFRONT_GPSR_REQUIRED: "0" })).toBe(false)
+    expect(
+      toProductView(bare, "de", { STOREFRONT_GPSR_REQUIRED: "1" })
     ).toBeNull()
     const withSafety = { ...mugProduct, metadata: SAFETY }
     const view = toProductView(withSafety, "de", {
@@ -89,5 +94,16 @@ describe("GPSR gate on products", () => {
       "Nicht für Kinder unter 3 Jahren.",
     ])
       expect(html).toContain(t)
+  })
+})
+
+describe("gpsrRequired in production (B170-04)", () => {
+  it("ignores =0 when NODE_ENV is production", () => {
+    expect(
+      gpsrRequired({ NODE_ENV: "production", STOREFRONT_GPSR_REQUIRED: "0" })
+    ).toBe(true)
+    expect(
+      gpsrRequired({ NODE_ENV: "test", STOREFRONT_GPSR_REQUIRED: "0" })
+    ).toBe(false)
   })
 })

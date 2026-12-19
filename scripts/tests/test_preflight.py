@@ -79,6 +79,16 @@ class PreflightTest(unittest.TestCase):
         env2["OTHER"] = "rk_live_abcdefghijklmnop"
         self.assertEqual(statuses(pf.check_all(env2))["OTHER"], "BLOCK")
 
+    def test_gpsr_gate_off_blocks(self):
+        for name in ("CATALOGUE_GPSR_REQUIRED", "STOREFRONT_GPSR_REQUIRED"):
+            env = good_env()
+            env.pop(name, None)
+            self.assertNotIn("BLOCK", [s for s, n, _m in pf.check_all(env) if n == name])
+            env[name] = "0"
+            self.assertEqual(statuses(pf.check_all(env))[name], "BLOCK")
+            env[name] = "1"
+            self.assertEqual(statuses(pf.check_all(env))[name], "OK")
+
     def test_smtp_needs_host(self):
         env = good_env()
         del env["SMTP_HOST"]

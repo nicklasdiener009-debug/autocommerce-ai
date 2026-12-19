@@ -1,9 +1,26 @@
 // Synthetic Store API fixtures (shapes as returned by Medusa 2.23.0). Not real data.
 import type { OrderSummary, StoreCart, StoreProduct } from "@/lib/medusa/types"
 
+// Fixtures carry valid GPSR safety information (B168-11); the gate stays on.
+export const GPSR_METADATA = {
+  ac_safety: {
+    manufacturer: {
+      name: "Example Maker BV",
+      address: "1 Teststraat, Utrecht",
+      contact: "safety@maker.example.test",
+      country: "NL",
+    },
+    warnings: {
+      "de-DE": "Nicht für Kinder unter 3 Jahren.",
+      "nl-NL": "Niet voor kinderen onder 3 jaar.",
+    },
+  },
+}
+
 export const mugProduct: StoreProduct = {
   id: "prod_mug",
   handle: "demo-mug",
+  metadata: GPSR_METADATA,
   title: "Mok",
   subtitle: "Keramiek",
   description: "Een eenvoudige demomok.",
@@ -33,6 +50,7 @@ export const mugProduct: StoreProduct = {
 export const shirtProduct: StoreProduct = {
   id: "prod_shirt",
   handle: "demo-t-shirt",
+  metadata: GPSR_METADATA,
   title: "T-shirt",
   subtitle: null,
   description: "Demo-T-shirt in twee maten en twee kleuren.",

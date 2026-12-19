@@ -19,10 +19,6 @@ import { isContention } from "../lib/run"
 import { MedusaError } from "@medusajs/framework/utils"
 
 const SAMPLES = join(__dirname, "../../../scripts/catalogue-samples")
-const sampleJson = () =>
-  JSON.parse(readFileSync(join(SAMPLES, "demo-supplier.json"), "utf8"))
-const sampleCsv = () => readFileSync(join(SAMPLES, "demo-supplier.csv"), "utf8")
-const opts = { imageHosts: ["img.example.test"] }
 const SAFETY = {
   manufacturer: {
     name: "Example Maker Ltd",
@@ -41,6 +37,22 @@ const SAFETY = {
     "nl-NL": "Niet geschikt voor kinderen onder 3 jaar.",
   },
 }
+// Fixtures carry valid GPSR data (B168-11): the gate is never switched off.
+const sampleJson = () => {
+  const f = JSON.parse(
+    readFileSync(join(SAMPLES, "demo-supplier.json"), "utf8")
+  )
+  for (const p of f.products) p.safety = structuredClone(SAFETY)
+  return f
+}
+const sampleCsv = () => readFileSync(join(SAMPLES, "demo-supplier.csv"), "utf8")
+// The CSV format has no GPSR columns (JSON only), so a parsed CSV feed gets the
+// safety block here; the gate stays on.
+const withSafety = <T extends { items: { raw: unknown }[] }>(parsed: T): T => {
+  for (const i of parsed.items) (i.raw as any).safety = structuredClone(SAFETY)
+  return parsed
+}
+const opts = { imageHosts: ["img.example.test"] }
 
 function validateJson(feed: unknown) {
   return validateFeed(parseFeed(JSON.stringify(feed), "json"), opts)
@@ -131,7 +143,7 @@ describe("parse", () => {
     expect(err([header, "a,b"].join("\n"))).toBe("parse_error")
   })
   it("maps CSV rows to the same canonical shape as JSON and validates it", () => {
-    const feed = validateFeed(parseFeed(sampleCsv(), "csv"), opts)
+    const feed = validateFeed(withSafety(parseFeed(sampleCsv(), "csv")), opts)
     expect(feed.invalid).toEqual([])
     expect(feed.source.id).toBe("demo-csv-supplier")
     const socks = feed.valid[0].product
@@ -154,7 +166,10 @@ describe("parse", () => {
   it("reports product fields that differ between rows of one product", () => {
     const lines = sampleCsv().trim().split("\n")
     lines[2] = lines[2].replace("/demo/socks.svg", "/demo/cap.svg")
-    const feed = validateFeed(parseFeed(lines.join("\n"), "csv"), opts)
+    const feed = validateFeed(
+      withSafety(parseFeed(lines.join("\n"), "csv")),
+      opts
+    )
     expect(feed.invalid[0].errors[0].code).toBe("inconsistent_product_field")
   })
 })
@@ -315,7 +330,7 @@ describe("plan", () => {
       thumbnail: "/demo/mug.svg",
       images: ["/demo/mug.svg"],
       category_handles: ["kitchen"],
-      metadata: {},
+      metadata: { ac_safety: p.safety },
       options: [
         {
           id: "opt_1",
@@ -418,7 +433,9 @@ describe("plan", () => {
     const f = sampleJson()
     f.products[0].safety = SAFETY
     const vp = validateJson(f).valid[0]
-    const rec = planProduct("demo-supplier", vp, importedState(), {
+    const noSafetyYet = importedState()
+    noSafetyYet.owned.get("DS-1001")!.metadata = {}
+    const rec = planProduct("demo-supplier", vp, noSafetyYet, {
       confirm_updates: true,
       publish: true,
     })
@@ -429,6 +446,21 @@ describe("plan", () => {
     expect(
       planProduct("demo-supplier", vp, same, flags).changes.map((c) => c.field)
     ).toEqual([])
+  })
+  it("stored safety info in another key order (jsonb) is not a change", () => {
+    const vp = validateJson(sampleJson()).valid[0]
+    const st = importedState()
+    const reordered = JSON.parse(
+      JSON.stringify(vp.product.safety, (_k, v) =>
+        v && typeof v === "object" && !Array.isArray(v)
+          ? Object.fromEntries(Object.entries(v).reverse())
+          : v
+      )
+    )
+    st.owned.get("DS-1001")!.metadata = { ac_safety: reordered }
+    expect(
+      planProduct("demo-supplier", vp, st, flags).changes.map((c) => c.field)
+    ).not.toContain("safety")
   })
   it("is a no-op for an identical feed", () => {
     const rec = planProduct("demo-supplier", feed().valid[0], importedState(), {
@@ -560,6 +592,7 @@ describe("plan", () => {
         external_id: "DS-1001",
         pending_publish: true,
       },
+      ac_safety: SAFETY,
     }
     const rec = planProduct("demo-supplier", feed().valid[0], st, {
       confirm_updates: false,
