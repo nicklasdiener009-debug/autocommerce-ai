@@ -174,8 +174,8 @@ beforeEach(() => {
 
 describe("events passed through to Medusa (replay: exactly one effect)", () => {
   const PASS: [string, (id: string) => unknown][] = [
-    // refund.failed and charge.refund.updated are handled by the guard (B183-09, below).
-    ["refund.updated", (id) => refundEvent(id, "refund.updated")],
+    // refund.failed and charge.refund.updated are handled by the guard (B183-09, below);
+    // refund.updated is handled by the guard too (B134-09, below).
     [
       "payment_intent.succeeded",
       (id) => intentEvent(id, "payment_intent.succeeded"),
@@ -222,6 +222,15 @@ describe("events passed through to Medusa (replay: exactly one effect)", () => {
       expect(w.query.graph).not.toHaveBeenCalled()
     }
   )
+
+  it("refund.updated without a failure is acknowledged 200 by the guard (B134-09): never reaches Medusa, no session lookup, no refund applied", async () => {
+    const w = world()
+    const r = await deliver(w, refundEvent("evt_b2", "refund.updated"))
+    expect(r.next).not.toHaveBeenCalled()
+    expect(r.res.statusCode).toBe(200)
+    expect(w.query.graph).not.toHaveBeenCalled()
+    expect(mockApplyRefund).not.toHaveBeenCalled()
+  })
 
   it("payment_intent.payment_failed is never treated as a capture (no session lookup, no binding check)", async () => {
     const w = world()
