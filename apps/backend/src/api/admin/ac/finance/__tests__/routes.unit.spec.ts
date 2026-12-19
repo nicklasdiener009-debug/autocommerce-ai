@@ -325,7 +325,9 @@ describe("GET accountant-export.zip", () => {
     resolve: (k: string) =>
       k === FINANCE_LEDGER_MODULE
         ? { exportEntries: async () => entries }
-        : undefined,
+        : k === "invoicing"
+          ? { listForPeriod: async () => [] }
+          : undefined,
   })
   it("returns a no-store zip for a valid month", async () => {
     const r = res()
