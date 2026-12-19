@@ -139,9 +139,17 @@ function integer(
 function stockState(
   word: string | undefined,
   mapping: MappingConfig,
-  warnings: string[]
+  warnings: string[],
+  quantity?: number
 ): StockState {
-  if (word === undefined) return "unknown"
+  // Without a state word a quantity decides (supplier-pipeline.md 6.4,
+  // normalise/stock.ts): a quantity-only feed was "unknown" (B148-02).
+  if (word === undefined || word.trim() === "")
+    return quantity === undefined
+      ? "unknown"
+      : quantity > 0
+        ? "in_stock"
+        : "out_of_stock"
   const map = mapping.stock_states ?? {}
   const t = word.trim()
   if (Object.prototype.hasOwnProperty.call(map, t)) return map[t]
@@ -353,7 +361,8 @@ function variant(
     stock_state: stockState(
       scalar(src, f.stock_state, "stock_state"),
       ctx.supplier.mapping,
-      warnings
+      warnings,
+      quantity
     ),
     ...(quantity !== undefined ? { quantity } : {}),
   }
@@ -559,22 +568,24 @@ export function createRecordMapper(hooks: MapperHooks = {}): RecordMapper {
       const f = ctx.supplier.mapping.fields
       const warnings: string[] = []
       try {
+        const external_variant_id = identifier(
+          raw.data,
+          f.external_variant_id ?? f.external_product_id,
+          "external_variant_id"
+        )
+        const q = integer(raw.data, f.quantity, "quantity", "invalid_quantity")
         const obs: StockObservation = {
           supplier_id: ctx.supplier.id,
-          external_variant_id: identifier(
-            raw.data,
-            f.external_variant_id ?? f.external_product_id,
-            "external_variant_id"
-          ),
+          external_variant_id,
           stock_state: stockState(
             scalar(raw.data, f.stock_state, "stock_state"),
             ctx.supplier.mapping,
-            warnings
+            warnings,
+            q
           ),
           observed_at: ctx.observed_at,
           run_id: ctx.run_id,
         }
-        const q = integer(raw.data, f.quantity, "quantity", "invalid_quantity")
         if (q !== undefined) obs.quantity = q
         const u = scalar(
           raw.data,

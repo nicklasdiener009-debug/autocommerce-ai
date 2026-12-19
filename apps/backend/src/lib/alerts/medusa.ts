@@ -94,13 +94,36 @@ const knexOf = (c: MedusaContainer) =>
   c.resolve(ContainerRegistrationKeys.PG_CONNECTION) as unknown as Knex
 const dbOf = (c: MedusaContainer, k: Knex = knexOf(c)) => pgAlertDb(k)
 
+export const INTENTS_KEY = "intents"
+
+/**
+ * `db` is the pass transaction; `outer` (B140-05b G6) writes intents outside
+ * it, committed at once, so they survive a crash of the pass. `save` clears
+ * them inside the transaction, together with the new state.
+ */
 export class DbAlertStateStore implements AlertStateStore {
-  constructor(private db: AlertDb) {}
+  constructor(
+    private db: AlertDb,
+    private outer?: AlertDb
+  ) {
+    const out = outer
+    if (out)
+      this.intents = {
+        load: async () =>
+          (await out.get<Record<string, string>>(INTENTS_KEY)) ?? {},
+        save: async (id, at) => {
+          const cur = (await out.get<Record<string, string>>(INTENTS_KEY)) ?? {}
+          await out.set(INTENTS_KEY, { ...cur, [id]: at })
+        },
+      }
+  }
+  intents?: AlertStateStore["intents"]
   async load(): Promise<AlertState> {
     return (await this.db.get<AlertState>(STATE_KEY)) ?? {}
   }
   async save(s: AlertState) {
     await this.db.set(STATE_KEY, s)
+    if (this.outer) await this.db.set(INTENTS_KEY, {})
   }
 }
 
@@ -197,8 +220,24 @@ export async function collectSignals(
   return s
 }
 
+type NotificationsPort = {
+  createNotifications(d: Record<string, unknown>): Promise<unknown>
+  listNotifications(
+    f: Record<string, unknown>,
+    c?: Record<string, unknown>
+  ): Promise<{ status?: string }[]>
+}
+
+/**
+ * Sends through Medusa's notification module. Medusa returns nothing when
+ * the key already exists: it resends a `failure` record in place, and skips a
+ * `success` or `pending` one (IR-W2-154 M1). So an empty answer is settled by
+ * reading the record for the key: `success` = sent, anything else throws.
+ */
 export function containerMailer(c: MedusaContainer): OwnerMailer {
-  const notifications = c.resolve(Modules.NOTIFICATION)
+  const notifications = c.resolve(
+    Modules.NOTIFICATION
+  ) as unknown as NotificationsPort
   return async ({ to, template, data, idempotency_key }) => {
     const created = (await notifications.createNotifications({
       to,
@@ -206,8 +245,16 @@ export function containerMailer(c: MedusaContainer): OwnerMailer {
       template,
       data,
       idempotency_key,
-    })) as unknown as { status?: string }
-    if (created?.status !== "success") throw new Error("ac-mail:not_confirmed")
+    })) as { status?: string } | undefined
+    if (created?.status === "success") return
+    if (created === undefined || created === null) {
+      const [rec] = await notifications.listNotifications(
+        { idempotency_key },
+        { select: ["status"], take: 1 }
+      )
+      if (rec?.status === "success") return
+    }
+    throw new Error("ac-mail:not_confirmed")
   }
 }
 
@@ -248,21 +295,22 @@ export async function runAlertPass(
       ALERT_LOCK_KEY,
     ])
     if (!got.rows[0]?.ok) return { fired: [], recovered: [], suppressed: 0 }
-    return runLockedPass(c, pgAlertDb(trx), opts)
+    return runLockedPass(c, pgAlertDb(trx), opts, dbOf(c, knex))
   })
 }
 
 async function runLockedPass(
   c: MedusaContainer,
   db: AlertDb,
-  opts: { env?: Record<string, string | undefined>; now?: () => number }
+  opts: { env?: Record<string, string | undefined>; now?: () => number },
+  outer?: AlertDb
 ): Promise<RunResult> {
   const logger = c.resolve(ContainerRegistrationKeys.LOGGER)
   const signals = await collectSignals(c, db)
   const r = await runAlerts({
     signals,
     sinks: containerSinks(c, opts.env, db),
-    store: new DbAlertStateStore(db),
+    store: new DbAlertStateStore(db, outer),
     now: opts.now,
     onSinkError: (sink, e) =>
       logger.warn(

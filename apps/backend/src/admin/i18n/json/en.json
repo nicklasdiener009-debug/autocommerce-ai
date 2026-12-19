@@ -22,7 +22,8 @@
       "commerceCeo": "Commerce CEO",
       "chargebacks": "Chargebacks and refunds",
       "audit": "Audit log",
-      "launch": "Product launch"
+      "launch": "Product launch",
+      "bulkPrices": "Bulk prices"
     },
     "intro": {
       "overview": "Business state, freshness and labels at a glance.",
@@ -42,7 +43,8 @@
       "chargebacks": "Chargebacks per store, reconciliation flags, orders of uncounted payment providers and the refund VAT split.",
       "audit": "Read-only trail of pauses, authorisation decisions and approvals for the chosen store. Evidence stays redacted.",
       "selfService": "Customer return and cancel requests waiting for an admin decision. Nothing is sent to the customer from here.",
-      "launch": "Pick a store, see every product's launch state and move it forward: validate, price check, approval, publish or unpublish."
+      "launch": "Pick a store, see every product's launch state and move it forward: validate, price check, approval, publish or unpublish.",
+      "bulkPrices": "Paste SKU and price rows, check each new margin against the 20 % floor, apply only the rows that pass."
     },
     "store": {
       "label": "Store",
@@ -152,6 +154,7 @@
       "resolve": "Resolve",
       "dismiss": "Dismiss",
       "severity": "Severity",
+      "runbook": "Runbook",
       "kind": "Kind",
       "subject": "Subject",
       "reason": "Reason → recommended",
@@ -602,6 +605,34 @@
       },
       "prevCandidates": "Earlier products",
       "nextCandidates": "Next products"
+    },
+    "bulkPrices": {
+      "input": "Price rows",
+      "storeHint": "Choose a store first.",
+      "rowsLabel": "One row per line: SKU,price (or SKU;price with a decimal comma)",
+      "rowsHint": "Prices in euro including VAT, at most 500 rows. Nothing is written until you apply.",
+      "preview": "Preview",
+      "previewFailed": "Preview failed ({{code}}).",
+      "result": "{{passing}} of {{total}} rows pass",
+      "apply": "Apply {{count}} passing rows",
+      "nothingToApply": "No row passes the margin floor.",
+      "applyNote": "Apply checks every row again on the server and writes only rows that still pass; red rows are never written. Each apply is recorded in the audit log.",
+      "sku": "SKU",
+      "current": "Current",
+      "new": "New",
+      "margin": "Margin / floor",
+      "status": {
+        "pass": "Passes",
+        "below_margin_floor": "Below margin floor",
+        "cost_data_missing": "Cost data missing",
+        "approval_required": "Live: needs price approval",
+        "unknown_sku": "Unknown SKU",
+        "invalid_sku": "Invalid SKU",
+        "invalid_price": "Invalid price",
+        "duplicate_sku": "Duplicate SKU",
+        "unchanged": "Unchanged",
+        "unknown": "Unknown status"
+      }
     }
   }
 }

@@ -112,6 +112,30 @@ class AcNotificationsModuleService extends MedusaService({
   }
 
   /**
+   * Records a mail that must not be sent (B140-05b G4: a shipment created
+   * with `no_notification`) as a final `skipped` row, so the recovery sweep
+   * never sends it. An existing row is left as it is.
+   */
+  async recordSuppressed(
+    template: string,
+    subjectId: string,
+    reason: string
+  ): Promise<void> {
+    try {
+      await this.createNotificationDispatches({
+        template,
+        subject_id: subjectId,
+        status: "skipped",
+        attempts: 0,
+        next_attempt_at: null,
+        last_error: reason,
+      })
+    } catch (e) {
+      if (!isUniqueViolation(e)) throw e
+    }
+  }
+
+  /**
    * Atomically takes a due row for sending: pending/retry rows whose
    * next_attempt_at has passed, or sending rows whose lease expired (the
    * previous sender crashed). Returns the row with its new attempt count, or

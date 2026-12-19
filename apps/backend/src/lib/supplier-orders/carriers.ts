@@ -63,3 +63,17 @@ export function checkTrackingUrl(
     return { ok: false, reason: "host_not_allowed" }
   return { ok: true, url: url.toString() }
 }
+
+/**
+ * A tracking URL whose carrier is not known (a Medusa fulfilment label has no
+ * carrier code): accepted only when it passes the allow-list of at least one
+ * carrier. Returns the normalised URL or null.
+ */
+export function allowedAnyCarrierUrl(raw: unknown): string | null {
+  if (typeof raw !== "string") return null
+  for (const code of CARRIER_CODES) {
+    const r = checkTrackingUrl(code, raw)
+    if (r.ok) return r.url
+  }
+  return null
+}

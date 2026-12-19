@@ -69,6 +69,10 @@ import {
 } from "./admin/ac/launch/shared"
 import { requestIdMiddleware } from "../lib/request-context"
 import { refuseStoreCartPromotion } from "./guards/promotion-price-floor"
+import {
+  DRAFT_ORDER_CONVERT_PATH,
+  refuseDraftOrderBelowMarginFloor,
+} from "./guards/draft-order-margin-floor"
 import { clientIpKey, envInt, rateLimit } from "../lib/rate-limit"
 import { orderMoneyLock } from "./guards/order-money-lock"
 import { guestCustomerLock } from "./guards/guest-customer-lock"
@@ -226,6 +230,12 @@ export default defineMiddlewares({
     {
       method: ["GET", "POST"],
       matcher: `${EXCEPTIONS_PATH}/*`,
+      middlewares: [exceptionsAdminRateLimit],
+    },
+    // Owner CSV exports (B142-06): admin-only, shared exceptions limiter.
+    {
+      method: ["GET"],
+      matcher: "/admin/ac/exports/*",
       middlewares: [exceptionsAdminRateLimit],
     },
     // Runtime governance API (commerce-operations.md 2.1 and 6): admin-only,
@@ -542,6 +552,16 @@ export default defineMiddlewares({
           : orderMoneyLock(target),
       ],
     })),
+    // B140-08: a draft order becomes an order only at or above the margin
+    // floor, like a cart at checkout start.
+    {
+      method: ["POST"],
+      matcher: DRAFT_ORDER_CONVERT_PATH,
+      middlewares: [
+        authenticate("user", ["session", "bearer", "api-key"]),
+        refuseDraftOrderBelowMarginFloor,
+      ],
+    },
     // Running or completing workflows by hand would bypass every guard above.
     {
       method: ["POST"],

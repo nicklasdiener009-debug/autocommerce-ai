@@ -10,7 +10,12 @@ const Supplier = model
   .define("supplier", {
     id: model.text().primaryKey(),
     name: model.text(),
-    integration_type: model.enum(["csv_feed", "json_feed", "rest_api"]),
+    integration_type: model.enum([
+      "csv_feed",
+      "json_feed",
+      "xml_feed",
+      "rest_api",
+    ]),
     status: model
       .enum(["configured", "active", "paused", "failing", "disabled"])
       .default("configured"),

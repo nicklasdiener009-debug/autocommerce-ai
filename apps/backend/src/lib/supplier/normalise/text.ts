@@ -30,7 +30,33 @@ const SPACES = /[\t   -   　]/g
 const LONE_SURROGATE =
   /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/
 
-const SCRIPT_STYLE = /<(script|style)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)/gi
+// `<(script|style)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)` as a scanner: the regex
+// rescanned to the end for every opening without a later `>`, quadratic on
+// a hostile feed (B137-02). Same matches, same " " replacement.
+const SCRIPT_STYLE_OPEN = /<(script|style)\b/gi
+const SCRIPT_CLOSE = /<\/script\s*>/gi
+const STYLE_CLOSE = /<\/style\s*>/gi
+
+export function stripScriptStyle(s: string): string {
+  SCRIPT_STYLE_OPEN.lastIndex = 0
+  let out = ""
+  let last = 0
+  let m: RegExpExecArray | null
+  while ((m = SCRIPT_STYLE_OPEN.exec(s))) {
+    const gt = s.indexOf(">", m.index + m[0].length)
+    // No `>` after this opening: none after any later one either.
+    if (gt < 0) break
+    const close = m[1].toLowerCase() === "script" ? SCRIPT_CLOSE : STYLE_CLOSE
+    close.lastIndex = gt + 1
+    const c = close.exec(s)
+    const end = c ? c.index + c[0].length : s.length
+    out += s.slice(last, m.index) + " "
+    last = end
+    SCRIPT_STYLE_OPEN.lastIndex = end
+    if (end >= s.length) break
+  }
+  return last === 0 && out === "" ? s : out + s.slice(last)
+}
 const COMMENT = /<!--[\s\S]*?(?:-->|$)/g
 const DECLARATION = /<[!?][^<>]*>/g
 const TAG = /<\/?([A-Za-z][A-Za-z0-9-]*)(?:\s[^<>]*)?\/?>/g
@@ -147,8 +173,7 @@ function decodeEntity(match: string, body: string): string {
 }
 
 function stripOnce(s: string): string {
-  return s
-    .replace(SCRIPT_STYLE, " ")
+  return stripScriptStyle(s)
     .replace(COMMENT, " ")
     .replace(DECLARATION, " ")
     .replace(TAG, (_m, name: string) =>

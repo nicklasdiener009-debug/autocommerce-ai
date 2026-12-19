@@ -314,7 +314,7 @@ const upperList = (re: RegExp, max: number) =>
 /** Fields an operator may set on create (status, health and sync times are not). */
 const configurable = {
   name: line(1, 120),
-  integration_type: z.enum(["csv_feed", "json_feed", "rest_api"]),
+  integration_type: z.enum(["csv_feed", "json_feed", "xml_feed", "rest_api"]),
   external_account_ref: line(1, 120).nullable().optional(),
   feed: feedSchema,
   auth: authSchema,

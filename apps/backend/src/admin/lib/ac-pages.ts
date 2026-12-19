@@ -14,6 +14,7 @@ export const CC_PAGES = [
   { path: "/control-centre/wave-2/post-purchase", key: "postPurchase" },
   { path: "/control-centre/wave-2/order-ops", key: "orderOps" },
   { path: "/control-centre/wave-2/pricing", key: "pricing" },
+  { path: "/control-centre/bulk-prices", key: "bulkPrices" },
   { path: "/control-centre/wave-2/marketing", key: "marketing" },
   { path: "/control-centre/wave-2/stores", key: "stores" },
   { path: "/control-centre/launch", key: "launch" },

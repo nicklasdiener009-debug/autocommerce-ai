@@ -92,6 +92,13 @@ export function ackTransportFromEnv(
     : null
 }
 
+/**
+ * Send tries per acknowledgement (B140-05b G7). The address exists only in
+ * this request, so a transient transport failure is retried here, with the
+ * same idempotency key (a transport must drop a key it already accepted).
+ */
+export const ACK_SEND_ATTEMPTS = 3
+
 export const ACK_ACTOR = { type: "system" as const, id: "support_intake" }
 
 export async function sendAcknowledgement(
@@ -145,14 +152,21 @@ export async function sendAcknowledgement(
     return { status: "not_sent", reason: "governance_denied" }
   if (auth.decision !== "allow")
     return { status: "not_sent", reason: "approval_required" }
-  try {
-    await deps.transport.send({
-      ...rendered,
-      to: input.to,
-      template: ACK_TEMPLATE_ID,
-      idempotency_key,
-    })
-  } catch {
+  let sent = false
+  for (let i = 0; i < ACK_SEND_ATTEMPTS && !sent; i++) {
+    try {
+      await deps.transport.send({
+        ...rendered,
+        to: input.to,
+        template: ACK_TEMPLATE_ID,
+        idempotency_key,
+      })
+      sent = true
+    } catch {
+      // retried with the same key
+    }
+  }
+  if (!sent) {
     await deps.governance
       .confirm({ idempotency_key }, { status: "failed" })
       .catch(() => undefined)

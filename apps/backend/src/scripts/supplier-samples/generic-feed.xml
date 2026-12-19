@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SYNTHETIC generic supplier feed (B148-02); same data as generic-feed.csv -->
+<catalog generated="2026-12-13T05:00:00Z">
+  <product ean="4006381333931">
+    <sku>GEN-001</sku>
+    <title>Testlamp wit</title>
+    <price>24,95</price>
+    <cost currency="EUR">9,40</cost>
+    <stock>12</stock>
+    <image>https://img.example.test/gen/001.jpg</image>
+    <updated_at>2026-12-13T05:00:00Z</updated_at>
+  </product>
+  <product ean="">
+    <sku>GEN-002</sku>
+    <title><![CDATA[Testkussen & plaid]]></title>
+    <price>39,00</price>
+    <cost currency="EUR">15,10</cost>
+    <stock>0</stock>
+    <image>https://img.example.test/gen/002.jpg</image>
+    <updated_at>2026-12-13T05:00:00Z</updated_at>
+  </product>
+  <product ean="4006381333924">
+    <sku>GEN-003</sku>
+    <title>Testmok</title>
+    <price>7,49</price>
+    <cost currency="EUR">2,05</cost>
+    <stock>250</stock>
+    <image>https://img.example.test/gen/003.jpg</image>
+    <updated_at>2026-12-13T05:00:00Z</updated_at>
+  </product>
+</catalog>

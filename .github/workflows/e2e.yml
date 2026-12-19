@@ -34,9 +34,10 @@ jobs:
     name: changes (e2e)
     runs-on: ubuntu-latest
     timeout-minutes: 2
+    # Least privilege: read the PR's changed-file list for the path filter.
     permissions:
-      contents: read
-      pull-requests: read
+      contents: read # no checkout; kept explicit
+      pull-requests: read # gh api pulls/N/files
     outputs:
       code: ${{ steps.filter.outputs.code }}
     steps:
@@ -139,7 +140,11 @@ jobs:
       # One fresh process per shard: a single run of every HTTP spec ran out
       # of the 4 GB heap once ~20-37 specs had passed (PR 102, commit 1a2e7af).
       - name: Backend integration tests (${{ matrix.name }})
-        run: pnpm --dir apps/backend run ${{ matrix.cmd }} ${{ matrix.shard }}
+        # B143-06: matrix values via env, never expanded into the script.
+        env:
+          SHARD_CMD: ${{ matrix.cmd }}
+          SHARD_ARG: ${{ matrix.shard }}
+        run: pnpm --dir apps/backend run "$SHARD_CMD" ${SHARD_ARG:+"$SHARD_ARG"}
 
   # Keeps the original required-check name `backend-integration`.
   backend-integration:

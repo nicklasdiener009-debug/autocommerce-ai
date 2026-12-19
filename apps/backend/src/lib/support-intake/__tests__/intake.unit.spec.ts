@@ -10,6 +10,7 @@ import {
   TestAckTransport,
   ackTransportFromEnv,
   failNextTestAcks,
+  ACK_SEND_ATTEMPTS,
   resetTestAckOutbox,
   sendAcknowledgement,
   testAckOutbox,
@@ -326,9 +327,31 @@ describe("sendAcknowledgement (governance customer_message.send)", () => {
     expect(testAckOutbox).toHaveLength(0)
   })
 
+  // B140-05b G7: a transient transport failure used to lose the
+  // acknowledgement; the send is retried in the call with the same key.
+  it("retries a transient transport failure with the same key, sends once", async () => {
+    const confirms: unknown[] = []
+    failNextTestAcks(ACK_SEND_ATTEMPTS - 1)
+    expect(
+      await sendAcknowledgement(
+        {
+          governance: fakeGov("allow", [], confirms),
+          transport: transport(),
+          options: OPTS,
+        },
+        input
+      )
+    ).toEqual({ status: "sent", reason: "sent" })
+    expect(testAckOutbox).toHaveLength(1)
+    expect(testAckOutbox[0].idempotency_key).toBe("support_ack:icon_1")
+    expect(confirms).toEqual([
+      [{ idempotency_key: "support_ack:icon_1" }, { status: "succeeded" }],
+    ])
+  })
+
   it("confirms a failed send and reports it; a live transport is not a simulation", async () => {
     const confirms: unknown[] = []
-    failNextTestAcks(1)
+    failNextTestAcks(ACK_SEND_ATTEMPTS)
     expect(
       await sendAcknowledgement(
         {

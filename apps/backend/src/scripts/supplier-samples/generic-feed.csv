@@ -1,0 +1,4 @@
+sku,title,price,cost,currency,stock,image,ean,updated_at
+GEN-001,Testlamp wit,"24,95","9,40",EUR,12,https://img.example.test/gen/001.jpg,4006381333931,2026-12-13T05:00:00Z
+GEN-002,Testkussen & plaid,"39,00","15,10",EUR,0,https://img.example.test/gen/002.jpg,,2026-12-13T05:00:00Z
+GEN-003,Testmok,"7,49","2,05",EUR,250,https://img.example.test/gen/003.jpg,4006381333924,2026-12-13T05:00:00Z

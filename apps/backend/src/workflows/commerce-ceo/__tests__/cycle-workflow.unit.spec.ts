@@ -146,4 +146,28 @@ describe("runOperatingCycle (workflow engine)", () => {
     expect(s.opened).toHaveLength(0)
     expect(last(s.dead)).toEqual(["cyc_1", STORE, "workflow_failed", []])
   })
+
+  // B141-04: the claim step's only side effect after the insert is opening
+  // stale dead letters. A failing exception port must not fail the claim
+  // step (its own compensation never runs), or the new cycle stays running.
+  it("a failing exception port for a stale cycle does not fail the claim step", async () => {
+    const s = setup({
+      claimCycle: async () => ({
+        cycle: cycle({ status: "completed" }),
+        created: true,
+        stale: [cycle({ id: "cyc_old", status: "dead_lettered" })],
+      }),
+    })
+    s.container.register(
+      EXCEPTION_PORT_KEY,
+      asValue({
+        open: async () => {
+          throw new Error("port down")
+        },
+      })
+    )
+    const out = await runOperatingCycle(s.container, INPUT, ADMIN)
+    expect(out).toMatchObject({ created: true })
+    expect(s.dead).toHaveLength(0)
+  })
 })

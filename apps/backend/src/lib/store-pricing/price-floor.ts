@@ -36,6 +36,7 @@ export const PRICE_FLOOR_CART_FIELDS = [
   "items.variant_id",
   "items.quantity",
   "items.unit_price",
+  "items.is_tax_inclusive",
   "items.adjustments.amount",
   "shipping_methods.adjustments.amount",
 ]
@@ -47,6 +48,8 @@ export type FloorLine = {
   unit_price: number
   /** Cents, each a line-total adjustment (Medusa stores the line's amount). */
   adjustments: number[]
+  /** Medusa `is_tax_inclusive` (margin floor, B130-06). */
+  tax_inclusive?: boolean
 }
 
 export type PriceFloorInput = {
@@ -60,6 +63,21 @@ export type PriceFloorInput = {
   lines: FloorLine[]
   /** Cents. */
   shipping_adjustments: number[]
+  /**
+   * The store whose channel the cart is in (null outside store channels);
+   * the margin floor (B130-06) reads this store's cost data.
+   */
+  store?: { id: string; market: string; currency: string } | null
+  /**
+   * Outside a store channel (B140-08): per variant, the stores whose own
+   * price list sells it in the cart's region. The margin floor then holds on
+   * each of those stores' cost data; a variant no store sells has no cost
+   * data and is refused.
+   */
+  sellers?: ReadonlyMap<
+    string,
+    readonly { id: string; market: string; currency: string }[]
+  >
 }
 
 export type PriceFloorRefusal = {
@@ -114,6 +132,7 @@ export async function loadPriceFloorInput(
     quantity: Number(i.quantity),
     unit_price: cents(i.unit_price),
     adjustments: (i.adjustments ?? []).map((a: any) => cents(a.amount)),
+    tax_inclusive: i.is_tax_inclusive !== false,
   }))
   const shipping_adjustments: number[] = (cart.shipping_methods ?? []).flatMap(
     (m: any) => (m.adjustments ?? []).map((a: any) => cents(a.amount))
@@ -122,7 +141,13 @@ export async function loadPriceFloorInput(
     .resolve<StoreLaunchModuleService>(STORE_LAUNCH_MODULE)
     .listStores()
   const channel: string | null = cart.sales_channel_id ?? null
-  const store_cart = stores.some((s) => s.sales_channel_id === channel)
+  const own = channel
+    ? stores.find((s) => s.sales_channel_id === channel)
+    : undefined
+  const store_cart = !!own
+  const store = own
+    ? { id: own.id, market: own.market, currency: own.currency }
+    : null
   // price list -> variant -> lowest applicable store price
   const perStore = new Map<string, Map<string, number>>()
   const variantIds = [...new Set(lines.map((l) => l.variant_id))]
@@ -170,5 +195,18 @@ export async function loadPriceFloorInput(
   for (const own of perStore.values())
     for (const [variant, amount] of own)
       floors.set(variant, Math.max(amount, floors.get(variant) ?? amount))
-  return { store_cart, floors, lines, shipping_adjustments }
+  // B140-08: outside a store channel, which stores sell each variant.
+  const sellers = new Map<
+    string,
+    { id: string; market: string; currency: string }[]
+  >()
+  if (!store_cart)
+    for (const [list, own] of perStore) {
+      const s = stores.find((x) => x.price_list_id === list)
+      if (!s) continue
+      const ref = { id: s.id, market: s.market, currency: s.currency }
+      for (const variant of own.keys())
+        sellers.set(variant, [...(sellers.get(variant) ?? []), ref])
+    }
+  return { store_cart, store, floors, lines, shipping_adjustments, sellers }
 }

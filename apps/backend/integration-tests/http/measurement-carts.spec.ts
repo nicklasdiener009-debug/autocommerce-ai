@@ -16,6 +16,7 @@ import {
   TEST_ENV,
   waitFor,
   WEBHOOK_PATH,
+  bindMarginFloorFixture,
 } from "../helpers"
 import { StripeFixtureServer } from "../fixtures/stripe-fixture-server"
 import { seedDemo, type SeedResult } from "../../src/scripts/seed-demo"
@@ -178,6 +179,8 @@ medusaIntegrationTestRunner({
 
     beforeAll(async () => {
       container = getContainer()
+      // B130-06: store carts need cost data that keeps the margin floor.
+      bindMarginFloorFixture(container)
       seed = await seedDemo(container)
       const { data: v } = await query().graph({
         entity: "product_variant",

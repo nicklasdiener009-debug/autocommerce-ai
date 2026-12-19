@@ -10,6 +10,7 @@ import { ORDER_ACCESS_MODULE } from "../../modules/order-access"
 import { PAYMENT_PENDING_MESSAGE } from "../../modules/stripe-checkout/errors"
 import { closeRateLimitRedis } from "../../lib/rate-limit/redis"
 import { evaluatePriceFloor } from "../../lib/store-pricing/price-floor"
+import { checkCheckoutMarginFloor } from "../../workflows/pricing/checkout-margin"
 
 /**
  * R-032: the checkout start route's error and fallback branches, with Medusa's
@@ -30,6 +31,10 @@ jest.mock("../../lib/store-pricing/price-floor", () => ({
   ...jest.requireActual("../../lib/store-pricing/price-floor"),
   loadPriceFloorInput: jest.fn(async () => ({})),
   evaluatePriceFloor: jest.fn(() => null),
+}))
+// The margin floor (B130-06) has its own unit spec; here every cart keeps it.
+jest.mock("../../workflows/pricing/checkout-margin", () => ({
+  checkCheckoutMarginFloor: jest.fn(async () => null),
 }))
 // The paused/archived store check (AG-014-02) has its own unit test
 // (lib/checkout/__tests__/store-active.unit.spec.ts); here every store is open.
@@ -651,6 +656,27 @@ describe("start: validation codes", () => {
     expect(world.orderAccess.rotateToken).not.toHaveBeenCalled()
   })
 
+  it("a cart below the margin floor (or with missing cost) is refused like the store price, and nothing is started", async () => {
+    setup([validCart()])
+    ;(checkCheckoutMarginFloor as jest.Mock).mockResolvedValueOnce({
+      reason: "cost_data_missing",
+      variant_id: "variant_1",
+      code: "cost_profile_missing",
+      margin_bp: null,
+      floor_bp: 2000,
+    })
+    const r = await start()
+    expect(r.code).toBe(409)
+    expect(r.body.code).toBe("below_store_price")
+    expect(r.body.message).toMatch(/cannot be sold at this price/)
+    expect(JSON.stringify(world.logger.warn.mock.calls)).toContain(
+      "start.below_margin_floor"
+    )
+    expect(mockFlows.createCollection).not.toHaveBeenCalled()
+    expect(mockFlows.createSessions).not.toHaveBeenCalled()
+    expect(world.orderAccess.rotateToken).not.toHaveBeenCalled()
+  })
+
   it("a malformed cart id is refused before any read", async () => {
     const r = await start("cart_../../x")
     expect(r.code).toBe(400)
@@ -1257,6 +1283,76 @@ describe("start: Stripe and workflow failures", () => {
     const r = await start()
     expect(r.code).toBe(400)
     expect(world.orderAccess.rotateToken).not.toHaveBeenCalled()
+  })
+})
+
+// B141-04 compensation: a payment session this call created and never handed
+// out is deleted again (Medusa expires its Checkout Session), so no open
+// Stripe session is left behind when a later step fails.
+describe("start: compensation of a created payment session", () => {
+  const released = () =>
+    mockFlows.deleteSessions.mock.calls.map((c) => c[0].input.ids)
+
+  it("binding fails: the new session is deleted, 500, no token", async () => {
+    world.orderAccess.setBinding.mockRejectedValue(new Error("db down"))
+    const r = await start()
+    expect(r.code).toBe(500)
+    expect(released()).toEqual([["payses_new"]])
+    expect(logs()).toContain("start.session_released")
+    expect(world.orderAccess.rotateToken).not.toHaveBeenCalled()
+  })
+
+  it("the cart changed after the session was created: deleted, 400", async () => {
+    setup([validCart(), validCart({ email: "other@example.com" })])
+    const r = await start()
+    expect(r.code).toBe(400)
+    expect(released()).toEqual([["payses_new"]])
+  })
+
+  it("token rotation fails after binding: the session is deleted, 500", async () => {
+    world.orderAccess.rotateToken.mockRejectedValue(new Error("db down"))
+    const r = await start()
+    expect(r.code).toBe(500)
+    expect(released()).toEqual([["payses_new"]])
+  })
+
+  it("a created session without a checkout URL is deleted", async () => {
+    mockFlows.createSessions.mockResolvedValue({
+      result: { id: "payses_new", data: {} },
+    })
+    expect((await start()).code).toBe(500)
+    expect(released()).toEqual([["payses_new"]])
+  })
+
+  it("a failing delete keeps the original answer and is logged", async () => {
+    world.orderAccess.setBinding.mockRejectedValue(new Error("db down"))
+    mockFlows.deleteSessions.mockRejectedValue(new Error("stripe down"))
+    const r = await start()
+    expect(r.code).toBe(500)
+    expect(r.body.code).toBe("unexpected")
+    expect(logs()).toContain("start.session_release_failed")
+  })
+
+  it("success and reuse delete nothing", async () => {
+    expect((await start()).code).toBe(200)
+    expect(mockFlows.deleteSessions).not.toHaveBeenCalled()
+  })
+
+  it("a reused session is never deleted when the cart changed before hand-out", async () => {
+    const cart = validCart({
+      payment_collection: {
+        id: "paycol_1",
+        amount: 12.95,
+        payment_sessions: [storedSession()],
+      },
+    })
+    setup([cart, validCart({ email: "other@example.com" })])
+    world.record = {
+      binding_hash: bindingHash(cart),
+      bound_session_id: "payses_old",
+    }
+    expect((await start()).code).toBe(400)
+    expect(mockFlows.deleteSessions).not.toHaveBeenCalled()
   })
 })
 

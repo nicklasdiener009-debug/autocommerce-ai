@@ -7,6 +7,7 @@ import {
 import type { MedusaContainer } from "@medusajs/framework/types"
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 import {
+  bindMarginFloorFixture,
   applyTestEnv,
   FIXTURE_PORT,
   NL_ADDRESS,
@@ -130,6 +131,8 @@ medusaIntegrationTestRunner({
 
     beforeAll(async () => {
       container = getContainer()
+      // B140-08: carts outside the stores keep the margin floor too.
+      bindMarginFloorFixture(container)
       seed = await seedDemo(container)
     })
 

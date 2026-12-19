@@ -32,6 +32,18 @@ Target set once protection is available: `docs`, `tooling-tests`, `workflow-lint
 - Each job has `timeout-minutes`. Forks/untrusted PRs get no secrets.
 - Secret scanning and code scanning on private repos require paid GitHub Advanced Security: **not available on the current plan; owner decision** ([security baseline](../security/security-baseline.md#github-security-settings-current-state)).
 
+## Security sweep (B143-06, 2026-12-13)
+Checked on the PR 120 head: every workflow has top-level `permissions: contents: read` (the two `changes` jobs add `pull-requests: read`, commented); every action is pinned to a commit SHA and every checkout has `persist-credentials: false`; no `pull_request_target`, `workflow_run` or `issue_comment` trigger; no `${{ }}` expansion of event data in `run:` (matrix values now pass through `env`); secrets are step-scoped, the Stripe key is never echoed, CI-only secrets are random and masked, logs are redacted before the `e2e-results` upload. Fixed: `postgres:16` and `redis:7` service images in `stack-ci.yml` and `migrations.yml` pinned by digest. Tools: actionlint 1.7.7 clean; zizmor (offline, auditor persona) leaves only `secrets-outside-env` (the Stripe TEST key is a repository secret, not an environment secret: owner item 4 below).
+
+Known gap: when `STRIPE_TEST_SECRET_KEY` is not available (forks, Dependabot PRs: Dependabot runs get only Dependabot secrets) the required `e2e` check reports success with an `e2e NOT RUN` warning so the check is never left skipped. A green `e2e` on such a PR does not mean Playwright ran: read the warning before merging dependency bumps.
+
+### Owner GitHub settings (manual, not reachable from cloud sessions)
+1. Ruleset or branch protection on `main`: pull request required, required checks `docs`, `tooling-tests`, `workflow-lint`, `caddy-validate`, `secrets`, `stack`, `backend-integration`, `stripe-gate`, `e2e`; block force pushes and deletion; dismiss stale approvals on new commits; merge commits allowed (D-019).
+2. Settings > Actions > General: default workflow permissions "Read repository contents"; untick "Allow GitHub Actions to create and approve pull requests"; allow only GitHub-owned actions plus `pnpm/action-setup`, and tick "Require actions to be pinned to a full-length commit SHA" if offered.
+3. Fork pull request workflows: require approval for all outside contributors (the repository is public, so anyone can open a PR).
+4. `STRIPE_TEST_SECRET_KEY`: use a restricted `rk_test_` key; optionally move it into an environment (for example `stripe-test`, deployment branches limited) and, if Dependabot PRs should run the real e2e, add the same TEST key as a Dependabot secret.
+5. Security > Code security: Dependabot alerts and security updates on; because the repository is public, secret scanning, push protection and CodeQL default setup are free: turn them on (the "paid only" note below applies to private repositories). Enable private vulnerability reporting (`SECURITY.md` exists).
+
 ## Secret scanning job
 `secrets` runs gitleaks from its official Docker image (`zricethezav/gitleaks`, MIT licence, free) against the full git history (`fetch-depth: 0`, `--redact`). It replaces GitHub secret scanning, which is paid for private repositories. Locally: `docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:v8.18.4 detect --source /repo --redact`.
 
@@ -98,4 +110,5 @@ Free minutes: see [performance-baseline](../operations/performance-baseline.md#a
 - 2026-11-26 PROMPT-001 CEO: actionlint and gitleaks images pinned by digest.
 - 2026-11-26 CEO: actions bumped to current majors (PRs #2-#5) and pinned to commit SHAs (A-005, A-008).
 - 2026-11-26 T-002-03 (AG-002-03): E2E workflow (integration tests, Stripe-gated Playwright), stage table; measured E2E minutes.
+- 2026-12-13 B143-06: security sweep, service images pinned, owner GitHub settings list.
 - 2026-11-26 T-001-07 (AG-001-07): stack CI (`stack-ci.yml`), stage table, triggers and path filters, npm Dependabot, free-minutes budget.
