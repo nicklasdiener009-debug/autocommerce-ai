@@ -11,7 +11,16 @@ import {
   yearIn,
   type ThresholdDocument,
 } from "../lib/invoicing/oss-threshold"
-import { vatSchemeFromEnv, type VatScheme } from "../lib/invoicing/vat-scheme"
+import {
+  supplierDispatchCountries,
+  withDispatchCountries,
+} from "../lib/invoicing/dispatch"
+import {
+  dropshipTransportFromEnv,
+  vatSchemeFromEnv,
+  type DropshipTransport,
+  type VatScheme,
+} from "../lib/invoicing/vat-scheme"
 import { formatLog } from "../lib/log"
 import {
   EXCEPTION_PORT_KEY,
@@ -38,6 +47,7 @@ export type OssAlertRun = {
   prev_year_net_minor: string
   non_eur_documents: number
   other_dispatch_countries: string[]
+  third_country_dispatch: string[]
   foreign_vat_countries: string[]
   opened: number
   skipped?: string
@@ -57,6 +67,8 @@ export async function runOssThresholdAlert(
     now: Date
     /** Seller timezone for the calendar-year cut (default Europe/Amsterdam). */
     timeZone?: string
+    /** DROPSHIP_TRANSPORT_BY (B178-02); null or absent = undecided. */
+    transport?: DropshipTransport | null
   }
 ): Promise<OssAlertRun> {
   const tz = opts.timeZone ?? DEFAULT_OSS_TIMEZONE
@@ -66,7 +78,8 @@ export async function runOssThresholdAlert(
   const from = new Date(Date.UTC(year - 1, 0, 1) - DAY)
   const to = new Date(Date.UTC(year + 1, 0, 1) + DAY)
   const docs = await ports.listDocuments(from, to)
-  const r = ossThreshold(docs, opts.sellerCountry, opts.now, tz)
+  const transport = opts.transport ?? null
+  const r = ossThreshold(docs, opts.sellerCountry, opts.now, tz, transport)
   const out: OssAlertRun = {
     year: r.year,
     level: r.level,
@@ -75,6 +88,7 @@ export async function runOssThresholdAlert(
     non_eur_documents: r.non_eur_documents,
     opened: 0,
     other_dispatch_countries: r.other_dispatch_countries,
+    third_country_dispatch: r.third_country_dispatch,
     foreign_vat_countries: r.foreign_vat_countries,
   }
   const info0 = ossAlertInformational(opts.scheme)
@@ -95,13 +109,45 @@ export async function runOssThresholdAlert(
         year: r.year,
         dispatch_country: c,
         vat_scheme: opts.scheme ?? "undecided",
+        dropship_transport: transport ?? "undecided",
         doc: "docs/operations/vat-oss.md",
       },
       responsible_role: "finance",
+      // B178-02: once DROPSHIP_TRANSPORT_BY records who carries the
+      // transport, the action names the route; undecided keeps the check.
       recommended_action:
         c === "unknown"
           ? "set_supplier_dispatch_countries"
-          : "dispatch_outside_home_route_check_supply_chain",
+          : transport === "seller"
+            ? "destination_vat_via_oss_from_first_euro"
+            : transport === "supplier"
+              ? "register_for_vat_in_buyer_country"
+              : "dispatch_outside_home_route_check_supply_chain",
+      retry_eligible: false,
+      approval_required: false,
+    })
+    if (res.created) out.opened += 1
+  }
+  // B178-02 (IR-204 L1): goods dispatched from outside the EU are imports.
+  for (const c of r.third_country_dispatch) {
+    const k = ossDispatchDedupeKey(r.year, c)
+    if (await ports.alreadyRaised(k)) continue
+    const res = await exceptions.open({
+      kind: "risk_review",
+      severity: "high",
+      store_id: OSS_ALERT_STORE_ID,
+      subject_type: "oss_dispatch",
+      subject_id: `oss_dispatch_${r.year}_${c}`,
+      dedupe_key: k,
+      reason_code: "oss_dispatch_third_country",
+      evidence: {
+        year: r.year,
+        dispatch_country: c,
+        vat_scheme: opts.scheme ?? "undecided",
+        doc: "docs/operations/vat-oss.md",
+      },
+      responsible_role: "finance",
+      recommended_action: "check_import_ioss",
       retry_eligible: false,
       approval_required: false,
     })
@@ -154,6 +200,8 @@ export async function runOssThresholdAlert(
       vat_scheme: opts.scheme ?? "undecided",
       informational: info,
       non_eur_documents: r.non_eur_documents,
+      // IR-204 L4: "dispatch" when the totals alone are not over.
+      forced_by: r.forced_by_dispatch ? "dispatch" : "totals",
       doc: "docs/operations/vat-oss.md",
     },
     responsible_role: "finance",
@@ -169,46 +217,7 @@ export async function runOssThresholdAlert(
   return out
 }
 
-/**
- * Dispatch country per supplier id from SUPPLIER_DISPATCH_COUNTRIES
- * ("sup_a=DE,sup_b=NL"; ISO alpha-2). A supplier not listed is unknown.
- */
-export function supplierDispatchCountries(
-  raw: string | undefined = process.env.SUPPLIER_DISPATCH_COUNTRIES
-): Map<string, string> {
-  const m = new Map<string, string>()
-  for (const part of (raw ?? "").split(",")) {
-    const [id, c] = part.split("=").map((x) => x.trim())
-    if (id && /^[A-Za-z]{2}$/.test(c ?? "")) m.set(id, c.toUpperCase())
-  }
-  return m
-}
-
-/** order_line_id -> dispatch country (null unknown); undefined = no supplier order (own stock). */
-async function dispatchByLine(
-  svc: { getTrace(order_id: string, store_id: string): Promise<any> },
-  order_id: string,
-  store_id: string,
-  countries: Map<string, string>
-): Promise<any> {
-  let trace: any
-  try {
-    trace = await svc.getTrace(order_id, store_id)
-  } catch (e) {
-    if ((e as { status?: number })?.status === 404) return undefined
-    throw e
-  }
-  const out = new Map<string, string | null>()
-  for (const so of trace.supplier_orders ?? []) {
-    if (so.status === "cancelled") continue
-    for (const it of so.items ?? [])
-      out.set(
-        String(it.order_line_id),
-        countries.get(String(so.supplier_id)) ?? null
-      )
-  }
-  return out
-}
+export { supplierDispatchCountries }
 
 /** Read-only wiring: invoicing documents of every store, exception history. */
 export function containerOssAlertPorts(c: MedusaContainer): OssAlertPorts {
@@ -229,46 +238,14 @@ export function containerOssAlertPorts(c: MedusaContainer): OssAlertPorts {
         )
         // Dispatch country per item line from the order's supplier orders
         // (read-only), once per order. No supplier order = own stock.
-        const byOrder = new Map<string, (string | null)[] | undefined>()
-        for (const d of docs) {
-          const row = d as ThresholdDocument & {
-            order_id?: string
-            document: ThresholdDocument["document"] & {
-              lines?: { kind?: string; order_line_id?: string }[]
-            }
-          }
-          const items = (row.document.lines ?? []).filter(
-            (l) => l.kind === "item"
-          )
-          const credit = d.series === "credit_note"
-          if (!row.order_id || (!items.length && !credit)) {
-            all.push(d)
-            continue
-          }
-          if (!byOrder.has(row.order_id))
-            byOrder.set(
-              row.order_id,
-              await dispatchByLine(
-                supplierOrders,
-                row.order_id,
-                s.id,
-                countries
-              )
-            )
-          const map = byOrder.get(row.order_id) as unknown as
-            Map<string, string | null> | undefined
-          all.push(
-            map
-              ? {
-                  ...d,
-                  // A credit note follows the dispatch of the whole order.
-                  dispatch_countries: credit
-                    ? [...new Set(map.values())]
-                    : items.map((l) => map.get(l.order_line_id ?? "") ?? null),
-                }
-              : d
-          )
-        }
+        all.push(
+          ...((await withDispatchCountries(
+            docs as any[],
+            s.id,
+            supplierOrders,
+            countries
+          )) as ThresholdDocument[])
+        )
       }
       return all
     },
@@ -301,6 +278,7 @@ export default async function ossThresholdAlert(container: MedusaContainer) {
         scheme: vatSchemeFromEnv(),
         now: new Date(),
         timeZone: process.env.OSS_YEAR_TIMEZONE || DEFAULT_OSS_TIMEZONE,
+        transport: dropshipTransportFromEnv(),
       }
     )
     logger.info(formatLog("invoicing", "oss_threshold.run", r))

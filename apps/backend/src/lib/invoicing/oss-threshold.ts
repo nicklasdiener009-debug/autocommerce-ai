@@ -1,4 +1,4 @@
-import type { VatScheme } from "./vat-scheme"
+import type { DropshipTransport, VatScheme } from "./vat-scheme"
 import { EU_COUNTRIES } from "./vat-scheme"
 
 /**
@@ -45,12 +45,20 @@ export type OssThresholdResult = {
   non_eur_documents: number
   documents_counted: number
   /**
-   * Countries (member state or other) goods were dispatched from, other than
+   * Member states goods were dispatched from, other than
    * the seller's, on EU-buyer documents of the year or the one before; the
    * pseudo country "unknown" when a supplier's dispatch country is not known.
    */
   other_dispatch_countries: string[]
-  /** Member states where buyer = dispatch country != seller: domestic supply there. */
+  /** Non-EU dispatch countries (imports: import VAT or IOSS), B178-02. */
+  third_country_dispatch: string[]
+  /** Level is "over" because of dispatch, not because of the totals (IR-204 L4). */
+  forced_by_dispatch: boolean
+  /**
+   * Member states where the seller's sale is domestic: buyer = dispatch
+   * country != seller, or (DROPSHIP_TRANSPORT_BY=supplier) the buyer's member
+   * state of an intra-EU dropship. VAT registration there.
+   */
   foreign_vat_countries: string[]
 }
 
@@ -99,7 +107,9 @@ export function ossThreshold(
   docs: readonly ThresholdDocument[],
   sellerCountry: string,
   now: Date,
-  timeZone: string = DEFAULT_OSS_TIMEZONE
+  timeZone: string = DEFAULT_OSS_TIMEZONE,
+  /** B178-02: DROPSHIP_TRANSPORT_BY (vat-scheme.ts); null = undecided. */
+  transport: DropshipTransport | null = null
 ): OssThresholdResult {
   const s = norm(sellerCountry)
   if (!EU_COUNTRIES.has(s)) throw new Error("seller_country_not_eu")
@@ -110,6 +120,7 @@ export function ossThreshold(
   let counted = 0
   const other = new Set<string>()
   const foreign = new Set<string>()
+  const third = new Set<string>()
   for (const d of docs) {
     const y = yearIn(new Date(d.issued_at), timeZone)
     if (y !== year && y !== year - 1) continue
@@ -125,8 +136,18 @@ export function ossThreshold(
       // Any line dispatched elsewhere breaks the home-VAT route for the whole
       // document: it is not counted, and the countries are reported.
       for (const c of away) {
+        // B178-02 (IR-204 L1): goods from outside the EU are imports, not
+        // intra-EU distance sales: reported apart.
+        if (c !== "unknown" && !EU_COUNTRIES.has(c)) {
+          third.add(c)
+          continue
+        }
         other.add(c)
         if (c === buyer) foreign.add(c)
+        // B178-02: when the supplier carries the transport, the seller's sale
+        // is domestic in the buyer's member state: registration there.
+        else if (c !== "unknown" && transport === "supplier" && buyer !== s)
+          foreign.add(buyer)
       }
       continue
     }
@@ -148,12 +169,16 @@ export function ossThreshold(
     level: maxLevel(
       levelFor(current, previous),
       nonEur > 0 ? "warn80" : "ok",
-      other.size > 0 ? "over" : "ok"
+      other.size > 0 || third.size > 0 ? "over" : "ok"
     ),
+    forced_by_dispatch:
+      (other.size > 0 || third.size > 0) &&
+      levelFor(current, previous) !== "over",
     non_eur_documents: nonEur,
     documents_counted: counted,
     other_dispatch_countries: [...other].sort(),
     foreign_vat_countries: [...foreign].sort(),
+    third_country_dispatch: [...third].sort(),
   }
 }
 

@@ -2,7 +2,11 @@ import { MedusaError } from "@medusajs/framework/utils"
 import { bigSum, toSafe } from "./bigsum"
 import { csvInteger, csvText, entriesCsv } from "./csv"
 import type { LedgerEntry } from "./types"
-import { ossFlag, type VatScheme } from "../invoicing/vat-scheme"
+import {
+  ossFlagForDispatch,
+  type DropshipTransport,
+  type VatScheme,
+} from "../invoicing/vat-scheme"
 
 /**
  * Monthly accountant export (B135-01). Pure: ledger entries in, a set of CSV
@@ -41,6 +45,11 @@ export type ExportDocument = {
   issued_at: string | Date
   currency: string
   gross_minor: number
+  /**
+   * B178-02: dispatch country per item line (lib/invoicing/dispatch.ts);
+   * absent = own stock, dispatched from the seller's country.
+   */
+  dispatch_countries?: (string | null)[]
   document: {
     net_minor: number
     vat_minor: number
@@ -64,7 +73,8 @@ function documentFiles(
   docs: readonly ExportDocument[],
   from: Date,
   to: Date,
-  scheme: VatScheme | null
+  scheme: VatScheme | null,
+  transport: DropshipTransport | null
 ) {
   const inPeriod = docs
     .filter((d) => {
@@ -110,9 +120,17 @@ function documentFiles(
         ...amounts,
       ])
     const country = doc.buyer.country_code.toUpperCase()
-    const oss = ossFlag(country, doc.seller.country ?? "", scheme)
+    const oss = ossFlagForDispatch(
+      country,
+      doc.seller.country ?? "",
+      scheme,
+      d.dispatch_countries,
+      transport
+    )
     for (const g of doc.vat) {
-      const k = `${country}\u0000${g.rate_bp}\u0000${d.currency}`
+      // B178-02: the OSS flag is part of the key, so rows with different
+      // declaration routes are never summed into one.
+      const k = `${country}\u0000${g.rate_bp}\u0000${d.currency}\u0000${oss}`
       const cur = groups.get(k) ?? {
         country,
         rate_bp: g.rate_bp,
@@ -130,8 +148,8 @@ function documentFiles(
   }
   let vat = header(VAT_COLUMNS)
   for (const g of [...groups.values()].sort((a, b) =>
-    `${a.country}${a.currency}${String(a.rate_bp).padStart(6, "0")}`.localeCompare(
-      `${b.country}${b.currency}${String(b.rate_bp).padStart(6, "0")}`
+    `${a.country}${a.currency}${String(a.rate_bp).padStart(6, "0")}${a.oss}`.localeCompare(
+      `${b.country}${b.currency}${String(b.rate_bp).padStart(6, "0")}${b.oss}`
     )
   ))
     vat += row([
@@ -306,6 +324,8 @@ export function buildAccountantExport(input: {
   documents?: readonly ExportDocument[]
   /** LEGAL_SELLER_VAT_SCHEME (vat-scheme.ts); null = undecided. */
   vat_scheme?: VatScheme | null
+  /** DROPSHIP_TRANSPORT_BY (vat-scheme.ts); null = undecided. */
+  dropship_transport?: DropshipTransport | null
 }): { files: ExportFiles; totals: Totals } {
   const { from, to } = monthRange(input.month)
   const entries = input.entries.filter(
@@ -326,7 +346,8 @@ export function buildAccountantExport(input: {
     input.documents ?? [],
     from,
     to,
-    input.vat_scheme ?? null
+    input.vat_scheme ?? null,
+    input.dropship_transport ?? null
   )
   const files: ExportFiles = {
     "entries.csv": entriesCsv(entries),
@@ -345,7 +366,8 @@ export function buildAccountantExport(input: {
       `reconciled=${totals.reconciled}`,
       `documents=${docs.count}`,
       `vat_scheme=${input.vat_scheme ?? "undecided"}`,
-      "vat-by-country.csv: oss=no domestic, yes OSS Union scheme (member state of consumption in oss_member_state), not_registered cross-border without OSS (VAT owed in that country), review scheme undecided or non-EU",
+      `dropship_transport=${input.dropship_transport ?? "undecided"}`,
+      "vat-by-country.csv: oss=no domestic, yes OSS Union scheme (member state of consumption in oss_member_state), not_registered cross-border without OSS (VAT owed in that country), review scheme undecided, non-EU, unknown dispatch country or dropship transport undecided, local_registration domestic supply in that country (goods dispatched there or supplier-carried dropship: VAT registration there, not OSS), import_review goods dispatched from outside the EU (import VAT or IOSS)",
     ].join("\r\n") + "\r\n"
   return { files, totals }
 }

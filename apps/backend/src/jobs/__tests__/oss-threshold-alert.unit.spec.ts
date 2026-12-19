@@ -187,6 +187,88 @@ describe("oss dispatch country (B170-05)", () => {
   })
 })
 
+describe("oss dispatch origin (B178-02)", () => {
+  const d = (
+    net: number,
+    buyer: string,
+    dispatch: (string | null)[]
+  ): ThresholdDocument => ({
+    ...inv(net, "2027-03-01T00:00:00Z"),
+    document: { buyer: { country_code: buyer }, net_minor: net },
+    dispatch_countries: dispatch,
+  })
+  const action = (exc: RecordingExceptionPort) =>
+    exc.opened.find((e) => e.reason_code === "oss_dispatch_other_ms")
+      ?.recommended_action
+
+  it("X->Y action follows DROPSHIP_TRANSPORT_BY", async () => {
+    const run = async (transport: "seller" | "supplier" | null) => {
+      const exc = new RecordingExceptionPort()
+      const { p } = ports([d(100, "BE", ["DE"])], exc)
+      const r = await runOssThresholdAlert(p, exc, { ...opts, transport })
+      return { exc, r }
+    }
+    const u = await run(null)
+    expect(action(u.exc)).toBe("dispatch_outside_home_route_check_supply_chain")
+    expect(u.r.foreign_vat_countries).toEqual([])
+    const s = await run("seller")
+    expect(action(s.exc)).toBe("destination_vat_via_oss_from_first_euro")
+    expect(s.r.foreign_vat_countries).toEqual([])
+    const p = await run("supplier")
+    expect(action(p.exc)).toBe("register_for_vat_in_buyer_country")
+    // Supplier-carried transport: the sale is domestic in the buyer's state.
+    expect(p.r.foreign_vat_countries).toEqual(["BE"])
+    expect(p.exc.opened.map((e) => e.dedupe_key)).toContain(
+      "foreign_vat_registration_needed:2027:BE"
+    )
+    expect(
+      p.exc.opened.find((e) => e.reason_code === "oss_dispatch_other_ms")
+        ?.evidence.dropship_transport
+    ).toBe("supplier")
+  })
+
+  it("supplier transport into the seller's own state needs no foreign registration", async () => {
+    const exc = new RecordingExceptionPort()
+    const { p } = ports([d(100, "NL", ["DE"])], exc)
+    const r = await runOssThresholdAlert(p, exc, {
+      ...opts,
+      transport: "supplier",
+    })
+    expect(r.foreign_vat_countries).toEqual([])
+    expect(r.other_dispatch_countries).toEqual(["DE"])
+  })
+
+  it("a non-EU dispatch country is an import: own reason and action", async () => {
+    const exc = new RecordingExceptionPort()
+    const { p } = ports([d(100, "BE", ["CN"])], exc)
+    const r = await runOssThresholdAlert(p, exc, {
+      ...opts,
+      transport: "seller",
+    })
+    expect(r.other_dispatch_countries).toEqual([])
+    expect(r.third_country_dispatch).toEqual(["CN"])
+    expect(r.level).toBe("over")
+    const e = exc.opened.find(
+      (x) => x.dedupe_key === "oss_dispatch_other_ms:2027:CN"
+    )
+    expect(e?.reason_code).toBe("oss_dispatch_third_country")
+    expect(e?.recommended_action).toBe("check_import_ioss")
+    expect(e?.severity).toBe("high")
+  })
+
+  it("the over alert says when dispatch, not the totals, forced it", async () => {
+    const exc = new RecordingExceptionPort()
+    const { p } = ports([d(100, "BE", ["DE"])], exc)
+    await runOssThresholdAlert(p, exc, opts)
+    const over = exc.opened.find((e) => e.reason_code === "oss_threshold_over")
+    expect(over?.evidence.forced_by).toBe("dispatch")
+    const exc2 = new RecordingExceptionPort()
+    const { p: p2 } = ports([inv(1_000_001, "2027-02-01T00:00:00Z")], exc2)
+    await runOssThresholdAlert(p2, exc2, opts)
+    expect(exc2.opened[0].evidence.forced_by).toBe("totals")
+  })
+})
+
 describe("supplierDispatchCountries", () => {
   it("parses id=CC pairs and ignores junk", () => {
     const { supplierDispatchCountries } = require("../oss-threshold-alert")

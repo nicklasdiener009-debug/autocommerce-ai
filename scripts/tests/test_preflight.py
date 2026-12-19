@@ -43,6 +43,22 @@ def statuses(rows):
 
 
 class PreflightTest(unittest.TestCase):
+    def test_seller_country_and_dropship_transport(self):
+        # B178-02: seller country is required and must be an EU member state.
+        env = good_env()
+        del env["LEGAL_SELLER_COUNTRY"]
+        self.assertEqual(statuses(pf.check_all(env))["LEGAL_SELLER_COUNTRY"], "BLOCK")
+        env["LEGAL_SELLER_COUNTRY"] = "GB"
+        self.assertEqual(statuses(pf.check_all(env))["LEGAL_SELLER_COUNTRY"], "BLOCK")
+        env = good_env()
+        env.pop("DROPSHIP_TRANSPORT_BY", None)
+        env["SUPPLIER_DISPATCH_COUNTRIES"] = "sup_a=DE"
+        self.assertEqual(statuses(pf.check_all(env))["DROPSHIP_TRANSPORT_BY"], "WARN")
+        env["DROPSHIP_TRANSPORT_BY"] = "supplier"
+        self.assertEqual(statuses(pf.check_all(env))["DROPSHIP_TRANSPORT_BY"], "OK")
+        env["DROPSHIP_TRANSPORT_BY"] = "both"
+        self.assertEqual(statuses(pf.check_all(env))["DROPSHIP_TRANSPORT_BY"], "BLOCK")
+
     def test_parse_env(self):
         env = pf.parse_env("# c\nexport A=1\nB='x y'\nC=\"z\"\nD=v # note\nbad line\n")
         self.assertEqual(env, {"A": "1", "B": "x y", "C": "z", "D": "v"})

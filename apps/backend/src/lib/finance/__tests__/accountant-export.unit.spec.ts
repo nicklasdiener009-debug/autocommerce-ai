@@ -246,6 +246,48 @@ describe("accountant export", () => {
       "DE,1900,EUR,10000,1900,11900,not_registered,DE",
       "NL,2100,EUR,5000,1050,6050,no,",
     ])
+
+    // B178-02: the OSS column follows the dispatch country and, for an
+    // intra-EU dropship, who carries the transport. Different routes are
+    // separate rows, never summed.
+    const deDrop = {
+      ...de,
+      number_text: "INV-000004",
+      dispatch_countries: ["FR"],
+    }
+    const deLocal = {
+      ...de,
+      number_text: "INV-000005",
+      dispatch_countries: ["DE"],
+    }
+    const dropRows = (transport: "seller" | "supplier" | null) => {
+      const r = buildAccountantExport({
+        store_id: "sc_a",
+        month: "2026-11",
+        entries: [],
+        documents: [de, deDrop, deLocal],
+        vat_scheme: "oss_union",
+        dropship_transport: transport,
+      }).files
+      return {
+        rows: r["vat-by-country.csv"].trim().split("\r\n").slice(1),
+        manifest: r["manifest.txt"],
+      }
+    }
+    expect(dropRows(null).rows).toEqual([
+      "DE,1900,EUR,10000,1900,11900,local_registration,DE",
+      "DE,1900,EUR,10000,1900,11900,review,DE",
+      "DE,1900,EUR,10000,1900,11900,yes,DE",
+    ])
+    expect(dropRows(null).manifest).toContain("dropship_transport=undecided")
+    expect(dropRows("seller").rows).toEqual([
+      "DE,1900,EUR,10000,1900,11900,local_registration,DE",
+      "DE,1900,EUR,20000,3800,23800,yes,DE",
+    ])
+    expect(dropRows("supplier").rows).toEqual([
+      "DE,1900,EUR,20000,3800,23800,local_registration,DE",
+      "DE,1900,EUR,10000,1900,11900,yes,DE",
+    ])
   })
 
   it("zip: valid structure and crc", () => {
