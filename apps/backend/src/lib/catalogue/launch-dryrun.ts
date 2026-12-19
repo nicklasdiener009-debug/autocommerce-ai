@@ -1,3 +1,4 @@
+import { gpsrRequired, gpsrStatus, safetyFromRow } from "../product-safety"
 import { parseCsv } from "../../modules/catalogue-import/lib/csv"
 import {
   COST_COMPONENT_KEYS,
@@ -26,6 +27,8 @@ export type DryRunConfig = {
   fee_fixed_minor: number
   /** Seed price = supplier cost x this multiplier x VAT, before the floor search. */
   seed_multiplier_bp: number
+  /** GPSR Art. 19 data required to be sellable (B168-11); default from CATALOGUE_GPSR_REQUIRED. */
+  require_gpsr: boolean
 }
 
 export const DEFAULT_CONFIG: DryRunConfig = {
@@ -36,6 +39,9 @@ export const DEFAULT_CONFIG: DryRunConfig = {
   fee_bp: 290,
   fee_fixed_minor: 25,
   seed_multiplier_bp: 20000,
+  get require_gpsr() {
+    return gpsrRequired()
+  },
 }
 
 export type VariantVerdict = {
@@ -147,6 +153,9 @@ export function evaluateFeed(
     const cost = parseMinor(get(cells, "net_price"))
     const qtyText = get(cells, "qty")
     const stock = /^\d+$/.test(qtyText) ? Number(qtyText) : null
+    if (cfg.require_gpsr) {
+      reasons.push(...gpsrStatus(safetyFromRow((n) => get(cells, n))).reasons)
+    }
     if (cost === null) reasons.push("missing_cost")
     else if (cost === 0) reasons.push("zero_cost")
     if (get(cells, "currency").toLowerCase() !== cfg.currency)

@@ -94,11 +94,11 @@ export function readSafety(
   }
 }
 
-/** STOREFRONT_GPSR_REQUIRED=1 (go-live): no safety information, no sale. */
+/** Fail closed (B168-11): no safety information, no sale, unless STOREFRONT_GPSR_REQUIRED=0 (demo/test data). */
 export function gpsrRequired(
   env: Record<string, string | undefined> = process.env
 ): boolean {
-  return env.STOREFRONT_GPSR_REQUIRED === "1"
+  return env.STOREFRONT_GPSR_REQUIRED !== "0"
 }
 
 /** A contact that is an https URL is a link; anything else is shown as text. */

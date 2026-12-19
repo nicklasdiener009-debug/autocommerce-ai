@@ -55,9 +55,13 @@ describe("readSafety", () => {
 })
 
 describe("GPSR gate on products", () => {
-  it("hides a product without safety info only when STOREFRONT_GPSR_REQUIRED=1", () => {
-    expect(gpsrRequired({})).toBe(false)
-    expect(toProductView(mugProduct, "de", {})).not.toBeNull()
+  it("hides a product without safety info unless STOREFRONT_GPSR_REQUIRED=0", () => {
+    expect(gpsrRequired({})).toBe(true)
+    expect(
+      toProductView(mugProduct, "de", { STOREFRONT_GPSR_REQUIRED: "0" })
+    ).not.toBeNull()
+    expect(toProductView(mugProduct, "de", {})).toBeNull()
+    expect(gpsrRequired({ STOREFRONT_GPSR_REQUIRED: "0" })).toBe(false)
     expect(
       toProductView(mugProduct, "de", { STOREFRONT_GPSR_REQUIRED: "1" })
     ).toBeNull()

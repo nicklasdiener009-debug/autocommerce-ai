@@ -1,6 +1,9 @@
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
-import { evaluateFeed, parseMinor, renderReport } from "../launch-dryrun"
+import { DEFAULT_CONFIG, evaluateFeed, parseMinor, renderReport } from "../launch-dryrun"
+
+// GPSR gate is fail closed (B168-11); these fixtures carry no safety data.
+process.env.CATALOGUE_GPSR_REQUIRED = "0"
 
 const HEAD =
   "product_id,variant_id,sku,ean,size,name_de,name_nl,description_de,brand,category,images,net_price,currency,availability,qty,updated_at\n"
@@ -56,5 +59,33 @@ describe("launch dry run", () => {
     const md = renderReport(r)
     expect(md).toContain("Catalogue launch dry run")
     expect(md).toContain("| line | sku |")
+  })
+})
+
+describe("GPSR gate in the dry run (B168-11)", () => {
+  const G = "manufacturer_name,manufacturer_address,manufacturer_contact,manufacturer_country,eu_rp_name,eu_rp_address,eu_rp_contact,eu_rp_country,warning_de,warning_nl\n"
+  const feed = (cells: string) => HEAD.trimEnd() + "," + G + row("A", "11,50").trimEnd() + "," + cells + "\n"
+  const on = { ...DEFAULT_CONFIG, require_gpsr: true }
+  it("missing data is unsellable with a visible reason", () => {
+    const r = evaluateFeed(HEAD + row("A", "11,50"), on)
+    expect(r.variants[0].sellable).toBe(false)
+    expect(r.variants[0].reasons).toContain("gpsr_missing")
+    expect(renderReport(r)).toContain("gpsr_missing")
+  })
+  it("partial data is unsellable and names the field", () => {
+    const r = evaluateFeed(feed("Acme BV,,,NL,,,,,,"), on)
+    expect(r.variants[0].sellable).toBe(false)
+    expect(r.variants[0].reasons.join()).toContain("gpsr_invalid:manufacturer.address")
+  })
+  it("non-EU manufacturer needs an EU responsible person", () => {
+    const r = evaluateFeed(feed("Acme Ltd,1 Road London UK,hi@acme.example,GB,,,,,,"), on)
+    expect(r.variants[0].reasons.join()).toContain("gpsr_invalid:responsible_person")
+  })
+  it("complete data is sellable, and the gate can be switched off", () => {
+    const ok = evaluateFeed(feed("Acme BV,1 Straat 2 Utrecht NL,hi@acme.example,NL,,,,,,"), on)
+    expect(ok.variants[0].reasons).toEqual([])
+    expect(ok.variants[0].sellable).toBe(true)
+    const off = evaluateFeed(HEAD + row("A", "11,50"), { ...DEFAULT_CONFIG, require_gpsr: false })
+    expect(off.variants[0].sellable).toBe(true)
   })
 })

@@ -94,7 +94,77 @@ export const productSafetySchema = z
 
 export type ProductSafety = z.output<typeof productSafetySchema>
 
-/** CATALOGUE_GPSR_REQUIRED=1: publishing needs safety information (go-live). */
+/**
+ * Fail closed (B168-11): publishing and selling need safety information
+ * unless CATALOGUE_GPSR_REQUIRED=0 is set explicitly (demo and test data).
+ */
 export function gpsrRequired(env: NodeJS.ProcessEnv = process.env): boolean {
-  return env.CATALOGUE_GPSR_REQUIRED === "1"
+  return env.CATALOGUE_GPSR_REQUIRED !== "0"
+}
+
+export type GpsrStatus = { ok: boolean; reasons: string[] }
+
+/** Why a product's `ac_safety` metadata is not enough, as stable reason codes. */
+export function gpsrStatus(safety: unknown): GpsrStatus {
+  if (safety === undefined || safety === null) {
+    return { ok: false, reasons: ["gpsr_missing"] }
+  }
+  const r = productSafetySchema.safeParse(safety)
+  if (r.success) return { ok: true, reasons: [] }
+  const reasons = [
+    ...new Set(
+      r.error.issues.map((i) => `gpsr_invalid:${i.path.join(".") || "root"}`)
+    ),
+  ]
+  return { ok: false, reasons }
+}
+
+/** Optional feed columns (CSV) that carry the safety data. */
+export const GPSR_COLUMNS = [
+  "manufacturer_name",
+  "manufacturer_address",
+  "manufacturer_contact",
+  "manufacturer_country",
+  "eu_rp_name",
+  "eu_rp_address",
+  "eu_rp_contact",
+  "eu_rp_country",
+  "warning_de",
+  "warning_nl",
+] as const
+
+/** Build the safety object from one feed row; undefined when no GPSR cell is filled. */
+export function safetyFromRow(
+  get: (name: (typeof GPSR_COLUMNS)[number]) => string
+): unknown {
+  const v = Object.fromEntries(GPSR_COLUMNS.map((c) => [c, get(c)]))
+  if (GPSR_COLUMNS.every((c) => !v[c])) return undefined
+  const rp = v.eu_rp_name || v.eu_rp_address || v.eu_rp_contact || v.eu_rp_country
+  const w = { "de-DE": v.warning_de, "nl-NL": v.warning_nl }
+  return {
+    manufacturer: {
+      name: v.manufacturer_name,
+      address: v.manufacturer_address,
+      contact: v.manufacturer_contact,
+      country: v.manufacturer_country,
+    },
+    ...(rp
+      ? {
+          responsible_person: {
+            name: v.eu_rp_name,
+            address: v.eu_rp_address,
+            contact: v.eu_rp_contact,
+            country: v.eu_rp_country,
+          },
+        }
+      : {}),
+    ...(w["de-DE"] || w["nl-NL"]
+      ? {
+          warnings: {
+            ...(w["de-DE"] ? { "de-DE": w["de-DE"] } : {}),
+            ...(w["nl-NL"] ? { "nl-NL": w["nl-NL"] } : {}),
+          },
+        }
+      : {}),
+  }
 }

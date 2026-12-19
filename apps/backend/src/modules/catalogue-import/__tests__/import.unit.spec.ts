@@ -18,6 +18,9 @@ import { parseCliArgs } from "../../../scripts/catalogue-import"
 import { isContention } from "../lib/run"
 import { MedusaError } from "@medusajs/framework/utils"
 
+// GPSR gate is fail closed (B168-11); these fixtures carry no safety data.
+process.env.CATALOGUE_GPSR_REQUIRED = "0"
+
 const SAMPLES = join(__dirname, "../../../scripts/catalogue-samples")
 const sampleJson = () =>
   JSON.parse(readFileSync(join(SAMPLES, "demo-supplier.json"), "utf8"))

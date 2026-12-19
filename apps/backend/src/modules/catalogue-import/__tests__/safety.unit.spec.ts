@@ -79,12 +79,14 @@ describe("publishing gate (CATALOGUE_GPSR_REQUIRED)", () => {
     // a draft product may still be imported without it
     expect(r.valid.map((v) => v.product.external_id)).toEqual(["DS-1002"])
   })
-  it("accepts it with safety information, and leaves the gate off by default", () => {
+  it("accepts it with safety information, and is off only with an explicit 0", () => {
     process.env.CATALOGUE_GPSR_REQUIRED = "1"
     const f = sample()
     f.products[0].safety = { manufacturer: maker("NL") }
     expect(validate(f).invalid).toEqual([])
     delete process.env.CATALOGUE_GPSR_REQUIRED
+    expect(validate(sample()).invalid.length).toBeGreaterThan(0)
+    process.env.CATALOGUE_GPSR_REQUIRED = "0"
     expect(validate(sample()).invalid).toEqual([])
   })
 })
