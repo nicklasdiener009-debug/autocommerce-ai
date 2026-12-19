@@ -1241,9 +1241,110 @@ export async function advanceReturn(
     actor: Actor
   }
 ) {
-  const advanced = await postPurchase(container).advanceReturn(input)
+  const advanced =
+    input.to === "closed"
+      ? await closeReturn(container, input)
+      : await postPurchase(container).advanceReturn(input)
   await emitReturnChanged(container, advanced)
   return advanced
+}
+
+/** Ordinary admin refusals: no money was due yet, nothing for operations. */
+const CLOSE_PLAIN_REFUSALS = new Set([
+  "invalid_state",
+  "invalid_transition",
+  "invalid_request",
+  "return_not_found",
+  "admin_required",
+  // supplierCancelledLines already opened its own retry-eligible exception.
+  "supplier_orders_unreadable",
+])
+
+/**
+ * B171-11 (DEC return-close-refund): closing a received return creates its
+ * refund through the capped return refund (module closeReturn: one
+ * transaction, idempotent per return). The flow reads the order's payment
+ * and paid line and shipping totals, as createRefund does. If the refund
+ * cannot be created, nothing is closed and one `refund_failed` exception
+ * opens per return (dedupe key), retry-eligible: a retry of the close is
+ * safe. A return that already has a refund (admin-created) closes by the
+ * old rule; any other state answers the module's 409.
+ */
+async function closeReturn(
+  container: Resolver,
+  input: {
+    return_request_id: string
+    store_id: string
+    reason_code: string
+    evidence_ref?: string | null
+    actor: Actor
+  }
+) {
+  const service = postPurchase(container)
+  const ret = await service.getReturn(input.return_request_id, input.store_id)
+  if (ret.status !== "received" || ret.refund_request_id)
+    return service.advanceReturn({ ...input, to: "closed" })
+  try {
+    const facts = await orderFacts(container, ret.order_id, input.store_id)
+    const payment = singlePayment(facts)
+    if (payment.currency !== "eur")
+      throw new PostPurchaseError(
+        "currency_unsupported",
+        409,
+        "refunds run in EUR only (Stripe TEST store)"
+      )
+    const { return_request } = await service.closeReturn({
+      return_request_id: input.return_request_id,
+      store_id: input.store_id,
+      reason_code: input.reason_code,
+      evidence_ref: input.evidence_ref ?? null,
+      payment,
+      return_value: {
+        ordered: facts.lines.map((l) => ({
+          order_line_id: l.order_line_id,
+          quantity: l.quantity,
+          total_minor: l.total_minor ?? null,
+        })),
+        shipping_total_minor: facts.shipping_total_minor ?? null,
+        cancelled: await supplierCancelledLines(
+          container,
+          {
+            order_id: ret.order_id,
+            store_id: input.store_id,
+            return_request_id: input.return_request_id,
+          },
+          facts.lines
+        ),
+      },
+      actor: input.actor,
+    })
+    return return_request
+  } catch (e) {
+    const code = String((e as { code?: unknown })?.code ?? "unknown").slice(
+      0,
+      64
+    )
+    if (!CLOSE_PLAIN_REFUSALS.has(code)) {
+      warn(container, "return_close_refund_failed", {
+        return_request_id: input.return_request_id,
+        code,
+      })
+      await openException(container, {
+        kind: "refund_failed",
+        severity: "high",
+        store_id: input.store_id,
+        order_id: ret.order_id,
+        subject_type: "return_request",
+        subject_id: input.return_request_id,
+        dedupe_key: `return_close_refund:${input.return_request_id}`,
+        reason_code: "return_close_refund_failed",
+        evidence: { code },
+        recommended_action: "fix_cause_then_close_return_again",
+        retry_eligible: true,
+      })
+    }
+    throw e
+  }
 }
 
 // ----- risk -----------------------------------------------------------------------

@@ -12,12 +12,19 @@ import { ORDER_OPS_MODULE } from "../../src/modules/order-ops"
 import type { OrderOpsModuleService } from "../../src/modules/order-ops"
 import { createPaidOrder } from "./helpers/paid-order"
 import { POST_PURCHASE_MODULE } from "../../src/modules/post-purchase"
+import {
+  advanceReturn,
+  createRefund,
+} from "../../src/workflows/post-purchase/flows"
+import { resolveOrderPayments } from "../../src/workflows/post-purchase/sources"
 
 /**
  * B169-08: the customer's return journey end to end over HTTP. The customer
  * side (return request, order status page) goes through the store routes; the
  * admin steps (authorise with an allow decision, supplier RMA, receipt,
- * refund) use the module service, as the admin routes only add governance.
+ * refund) use the module service, as the admin routes only add governance;
+ * transitions and refunds go through the flows the admin routes call
+ * (B171-11: closing a received return creates its refund there).
  * All data is synthetic.
  */
 
@@ -152,8 +159,12 @@ medusaIntegrationTestRunner({
         },
         actor: ADMIN,
       })
-    const advance = (id: string, to: string, extra = {}) =>
-      pp().advanceReturn({
+    const advance = (
+      id: string,
+      to: "in_transit" | "received" | "closed" | "cancelled",
+      extra = {}
+    ) =>
+      advanceReturn(container, {
         return_request_id: id,
         store_id: store,
         to,
@@ -162,17 +173,9 @@ medusaIntegrationTestRunner({
         ...extra,
       })
     const refundFor = (return_request_id: string, amount_minor: number) =>
-      pp().createRefundRequest({
+      createRefund(container, {
         store_id: store,
         order_id: order.id,
-        payment: {
-          payment_id: "pay_lifecycle",
-          provider_id: "pp_system_default",
-          provider_payment_ref: "pi_lifecycle",
-          currency: "eur",
-          captured_minor: 3_000,
-          provider_refunded_minor: 0,
-        },
         amount_minor,
         currency: "eur",
         reason_code: "customer_return",
@@ -257,29 +260,150 @@ medusaIntegrationTestRunner({
       expect(s.actions.can_return).toBe(true)
     })
 
-    // FINDING (B169-08): closing a return does not create a refund. A return
-    // can be closed with no refund at all, and `closed` is the last step the
-    // customer sees. Kept as a failing test until a decision on automatic
-    // refund creation (admin-created today). Remove `.failing` when fixed.
-    it.failing(
-      "closing a return leaves exactly one refund linked to it",
-      async () => {
+    // FINDING (B169-08), fixed by B171-11 (DEC return-close-refund): closing
+    // a received return creates its refund through the capped refund path.
+    it("closing a return leaves exactly one refund linked to it", async () => {
+      const id = (await post({ order: proof(), reason_code: "damaged" })).data
+        .return_request_id as string
+      await authorise(id)
+      await advance(id, "in_transit", { supplier_return_ref: "RMA-2" })
+      await advance(id, "received", { evidence_ref: "scan:2" })
+      await advance(id, "closed")
+      const n = Number(
+        (
+          await pg().raw(
+            `select count(*)::int n from refund_request where return_request_id = ?`,
+            [id]
+          )
+        ).rows[0].n
+      )
+      expect(n).toBe(1)
+    })
+
+    describe("B171-11: closing a received return refunds it through the capped path", () => {
+      const refunds = async (id: string) =>
+        (
+          await pg().raw(
+            `select id, amount_minor, status, reason_code from refund_request where return_request_id = ? order by created_at`,
+            [id]
+          )
+        ).rows as { id: string; amount_minor: string; status: string }[]
+      const exceptions = async (id: string) =>
+        (
+          await pg().raw(
+            `select kind, reason_code, retry_eligible from ops_exception where subject_id = ? and deleted_at is null`,
+            [id]
+          )
+        ).rows
+      const receivedReturn = async (
+        lines?: unknown,
+        reason_code = "changed_mind"
+      ) => {
+        const res = await post({
+          order: proof(),
+          reason_code,
+          ...(lines ? { lines } : {}),
+        })
+        expect(res.status).toBe(202)
+        const id = res.data.return_request_id as string
+        await authorise(id)
+        await advance(id, "in_transit", { supplier_return_ref: `RMA-${id}` })
+        await advance(id, "received", { evidence_ref: `scan:${id}` })
+        return id
+      }
+
+      it("partial then the rest: each close refunds its own unit, the same amount each", async () => {
+        const unit = [{ order_line_id: order.lines[0], quantity: 1 }]
+        const a = await receivedReturn(unit)
+        expect((await advance(a, "closed")).status).toBe("closed")
+        const b = await receivedReturn(unit, "damaged")
+        expect(b).not.toBe(a)
+        expect((await advance(b, "closed")).status).toBe("closed")
+        const [ra] = await refunds(a)
+        const [rb] = await refunds(b)
+        expect(ra).toMatchObject({
+          status: "requested",
+          reason_code: "customer_return",
+        })
+        expect(Number(ra.amount_minor)).toBeGreaterThan(0)
+        expect(Number(ra.amount_minor)).toBe(Number(rb.amount_minor))
+        const s = (await status()).data
+        expect(s.returns.map((r: any) => [r.step, r.refund])).toEqual([
+          ["completed", "processing"],
+          ["completed", "processing"],
+        ])
+      })
+
+      it("a return that never came back (cancelled) stays refund-free", async () => {
         const id = (await post({ order: proof(), reason_code: "damaged" })).data
           .return_request_id as string
         await authorise(id)
-        await advance(id, "in_transit", { supplier_return_ref: "RMA-2" })
-        await advance(id, "received", { evidence_ref: "scan:2" })
+        expect((await advance(id, "cancelled")).status).toBe("cancelled")
+        expect(await refunds(id)).toHaveLength(0)
+      })
+
+      it("double close: the second is refused and there is still one refund", async () => {
+        const id = await receivedReturn()
         await advance(id, "closed")
-        const n = Number(
-          (
-            await pg().raw(
-              `select count(*)::int n from refund_request where return_request_id = ?`,
-              [id]
-            )
-          ).rows[0].n
-        )
-        expect(n).toBe(1)
-      }
-    )
+        await expect(advance(id, "closed")).rejects.toMatchObject({
+          code: "invalid_state",
+        })
+        expect(await refunds(id)).toHaveLength(1)
+        expect(await exceptions(id)).toHaveLength(0)
+      })
+
+      it("concurrent closes: exactly one succeeds and one refund exists", async () => {
+        const id = await receivedReturn()
+        const out = await Promise.allSettled([
+          advance(id, "closed"),
+          advance(id, "closed"),
+        ])
+        expect(out.filter((r) => r.status === "fulfilled")).toHaveLength(1)
+        expect(
+          out
+            .filter((r): r is PromiseRejectedResult => r.status === "rejected")
+            .map((r) => r.reason.code)
+        ).toEqual(["invalid_state"])
+        expect(await refunds(id)).toHaveLength(1)
+        expect(await exceptions(id)).toHaveLength(0)
+      })
+
+      it("refund path failing: nothing closes, one retry-eligible ops exception, a later retry refunds once", async () => {
+        const id = await receivedReturn()
+        // A goodwill refund took the whole capture: no room for the return.
+        const facts = await resolveOrderPayments(container).read(order.id)
+        const goodwill = await createRefund(container, {
+          store_id: store,
+          order_id: order.id,
+          amount_minor: facts!.payments[0].captured_minor,
+          currency: "eur",
+          reason_code: "goodwill",
+          idempotency_key: `goodwill-${id}`,
+          actor: ADMIN,
+        })
+        for (let i = 0; i < 2; i++)
+          await expect(advance(id, "closed")).rejects.toMatchObject({
+            code: "refund_exceeds_captured",
+          })
+        expect((await pp().getReturn(id, store)).status).toBe("received")
+        expect(await refunds(id)).toHaveLength(0)
+        expect(await exceptions(id)).toEqual([
+          {
+            kind: "refund_failed",
+            reason_code: "return_close_refund_failed",
+            retry_eligible: true,
+          },
+        ])
+        // Operations cancel the goodwill refund; the retry closes with one refund.
+        await pp().cancelRefund({
+          refund_request_id: goodwill.refund.id,
+          store_id: store,
+          reason_code: "ops_fix",
+          actor: ADMIN,
+        })
+        expect((await advance(id, "closed")).status).toBe("closed")
+        expect(await refunds(id)).toHaveLength(1)
+      })
+    })
   },
 })
