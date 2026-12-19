@@ -1,1 +1,8 @@
-{"id":"900123","internalReference":"so:contract1:v1","status":"CREATED","total":12.5,"currency":"EUR","createdAt":"2026-12-19T09:00:00Z"}
+{
+  "id": "900123",
+  "internalReference": "so:contract1:v1",
+  "status": "CREATED",
+  "total": 12.5,
+  "currency": "EUR",
+  "createdAt": "2026-12-19T09:00:00Z"
+}
