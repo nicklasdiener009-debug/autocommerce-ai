@@ -185,11 +185,12 @@ jobs:
       - name: Run the mocked-Stripe checkout journeys (nl and de, desktop)
         run: >-
           pnpm --dir apps/storefront exec playwright test
-          checkout.mocked.spec.ts --project=desktop
+          checkout.mocked.spec.ts checkout.variants.spec.ts --project=desktop
 
       # A self-skipping spec is not a pass.
       - name: Require the journeys to have run (not skipped)
         run: node apps/storefront/e2e/ci/assert-ran.mjs apps/storefront/e2e/results/report.json checkout.mocked.spec.ts desktop
+          node apps/storefront/e2e/ci/assert-ran.mjs apps/storefront/e2e/results/report.json checkout.variants.spec.ts desktop
 
       - name: Redact logs before upload
         if: always()
