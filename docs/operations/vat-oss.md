@@ -1,0 +1,32 @@
+# EU VAT: OSS and the EUR 10,000 threshold alert
+
+Status: Active (B165-10, self-reviewed against official sources, not by an accountant)
+Owner: CEO (finance)
+
+## The rule
+VAT Directive art. 59c(1)(c), inserted by Directive (EU) 2017/2455: a seller established in one member state may charge its own country's VAT on intra-EU B2C distance sales of goods (and telecom, broadcasting and electronic services) only while their total value excluding VAT is at most EUR 10,000 in the current calendar year and was at most EUR 10,000 in the preceding calendar year. The total is one EU-wide figure, not per country. Once it is exceeded, destination-country VAT applies from the sale that crosses it, normally declared through the OSS Union scheme.
+
+Sources (SEARCH-QUOTED 2026-12-19; both hosts are blocked for direct fetch in the cloud container, so the wording was checked through search results, not read in full):
+- Directive (EU) 2017/2455: https://eur-lex.europa.eu/eli/dir/2017/2455/oj
+- European Commission, OSS explanatory notes (revised, 1 Jan 2027): https://vat-one-stop-shop.ec.europa.eu/document/download/774b31ca-03c6-4fb1-8209-9e447aeeb1e9_en?filename=Explanatory+Notes_revised_1Jan2027_0.pdf
+
+## What the alert counts
+Code: `apps/backend/src/lib/invoicing/oss-threshold.ts` (pure) and the daily job `apps/backend/src/jobs/oss-threshold-alert.ts` (05:41 UTC, read-only on invoices).
+- Every issued invoice minus every credit note, net (excl. VAT), across all stores (one seller for all stores at launch).
+- Only documents whose buyer country is an EU country other than `LEGAL_SELLER_COUNTRY`. Domestic and non-EU sales are left out.
+- Calendar year by the document's issue date in UTC (1 Jan 00:00 UTC starts a new year). The previous year is read too.
+- EUR minor units, summed exactly (bigint). Documents in another currency are not converted and not counted; their number is in the alert evidence and the job log (`non_eur_documents`).
+
+Levels: `warn80` at a current-year total of EUR 8,000 or more; `over` above EUR 10,000 this year, or when last year was above EUR 10,000. Each level opens one ops exception per year (kind `risk_review`, store `global`, key `oss_threshold:<year>:<level>`). A resolved or dismissed alert is not reopened in the same year.
+
+With `LEGAL_SELLER_VAT_SCHEME=oss_union` the alert is informational (severity low): destination VAT already applies. A missing or non-EU `LEGAL_SELLER_COUNTRY` makes the job fail with `seller_country_not_eu` (logged, job failure recorded), never a silent "ok".
+
+## What the owner does
+- `warn80` (medium): prepare the OSS Union registration in your own member state's tax portal, so it can start the moment the threshold is passed. Nothing changes on invoices yet.
+- `over` (high): register for OSS Union now (or confirm it is done), set `LEGAL_SELLER_VAT_SCHEME=oss_union`, and declare destination VAT from the crossing sale on. Invoices already charge destination VAT (B119-04), so the declaration route is what changes.
+- Informational (low, OSS Union already set): nothing to do; dismiss it.
+
+## Known limits (GUESS, check before relying on them)
+- Dispatch location is not checked: every cross-border sale is counted as if dispatched from the seller's member state. Goods a supplier ships from outside that state follow different rules (art. 14(4), 33); dropship flows need a separate check.
+- Issue date stands in for the date of supply; a credit note in January for a December sale lowers the new year, not the old one.
+- Services other than telecom, broadcasting and electronic services are not sold, so they are not counted.
