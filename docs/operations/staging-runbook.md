@@ -249,6 +249,9 @@ General journeys: [troubleshooting.md](troubleshooting.md).
 ### Revoking an order-status link (AG-015-44)
 A signed order-status link (`ORDER_LINK_SECRET`, 90 days) cannot be revoked for one order: it is not stored. To invalidate a leaked link, rotate `ORDER_LINK_SECRET`; that kills every outstanding link (customers then use display id + e-mail). The link is not kept in the saved notification row after sending.
 
+### Maintenance mode (B133-07)
+Set `MAINTENANCE_MODE=1` on the storefront and restart it: every page answers a static nl/de 503 with `Retry-After: 600`; `/health`, `/healthz`, `/api/health` and static assets stay up. `MAINTENANCE_BYPASS_IPS=ip1,ip2` lets those client IPs through (matched on the last `X-Forwarded-For` entry set by Caddy). Unset or `0` to end it.
+
 ## 12. Oracle Ampere run C (A4, closes R-014)
 Only after the CEO confirms owner approval and access. Run through Remote Control on the owner's Mac (`ssh deploy@<vm-ip> ...`), record each result and time in [arm-compatibility.md](arm-compatibility.md) as run C:
 1. Host facts: `uname -m`, `lscpu | grep -E 'Model name|^CPU\(s\)'`, `getconf PAGESIZE`, `free -h`, `df -h /`, `docker version`, `docker compose version`, `cat /etc/os-release`.

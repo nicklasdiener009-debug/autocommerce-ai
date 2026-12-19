@@ -143,6 +143,7 @@ export function CheckoutFormView({
       action={action}
       className={styles.form}
       noValidate
+      aria-busy={pending || undefined}
       data-testid="checkout-form"
     >
       <input type="hidden" name="locale" value={locale} />
