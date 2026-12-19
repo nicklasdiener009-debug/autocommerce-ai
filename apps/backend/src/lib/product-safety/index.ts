@@ -97,8 +97,10 @@ export type ProductSafety = z.output<typeof productSafetySchema>
 /**
  * Fail closed (B168-11): publishing and selling need safety information
  * unless CATALOGUE_GPSR_REQUIRED=0 is set explicitly (demo and test data).
+ * B170-04: never off in production (NODE_ENV=production), whatever the switch.
  */
 export function gpsrRequired(env: NodeJS.ProcessEnv = process.env): boolean {
+  if (env.NODE_ENV === "production") return true
   return env.CATALOGUE_GPSR_REQUIRED !== "0"
 }
 
@@ -139,7 +141,8 @@ export function safetyFromRow(
 ): unknown {
   const v = Object.fromEntries(GPSR_COLUMNS.map((c) => [c, get(c)]))
   if (GPSR_COLUMNS.every((c) => !v[c])) return undefined
-  const rp = v.eu_rp_name || v.eu_rp_address || v.eu_rp_contact || v.eu_rp_country
+  const rp =
+    v.eu_rp_name || v.eu_rp_address || v.eu_rp_contact || v.eu_rp_country
   const w = { "de-DE": v.warning_de, "nl-NL": v.warning_nl }
   return {
     manufacturer: {
