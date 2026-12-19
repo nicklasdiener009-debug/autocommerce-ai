@@ -177,8 +177,8 @@ P1=$(store_products "$PK"); P2=$(store_products "$PK2")
 [ "$(echo "$P1" | grep -c .)" -ge 7 ] && ok "store 1 key: $(echo "$P1" | grep -c .) products" || bad "store 1 products ($P1)"
 [ "$(echo "$P2" | grep -c .)" = 5 ] && ! echo "$P2" | grep -qE 'demo-(cap|socks):' \
   && ok "store 2 key: its own 5 products (no cap, no socks)" || bad "store 2 products ($P2)"
-[ "$(echo "$P1" | grep '^demo-mug:' | cut -d: -f2)" = 12.95 ] && [ "$(echo "$P2" | grep '^demo-mug:' | cut -d: -f2)" = 14.25 ] \
-  && ok "store prices differ per store (demo-mug 12.95 vs 14.25)" || bad "store prices (mug: '$(echo "$P1" | grep '^demo-mug:')' vs '$(echo "$P2" | grep '^demo-mug:')')"
+[ "$(echo "$P1" | grep '^demo-mug:' | cut -d: -f2)" = 12.95 ] && [ "$(echo "$P2" | grep '^demo-mug:' | cut -d: -f2)" = 11.65 ] \
+  && ok "store prices differ per store (demo-mug 12.95 vs 11.65)" || bad "store prices (mug: '$(echo "$P1" | grep '^demo-mug:')' vs '$(echo "$P2" | grep '^demo-mug:')')"
 [ "$(code http://127.0.0.1:9000/app)" = 200 ] && ok "admin /app 200" || bad "admin /app"
 [ "$(code http://127.0.0.1:8000/nl)" = 200 ] && ok "storefront /nl 200" || bad "storefront /nl"
 [ "$(code http://127.0.0.1:8000/de)" = 200 ] && ok "storefront /de 200" || bad "storefront /de"
