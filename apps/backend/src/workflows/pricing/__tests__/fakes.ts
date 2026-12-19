@@ -319,7 +319,14 @@ export class FakePricing {
     }
   >()
   statsFail = false
-  async refundRateStats(store_id: string) {
+  refundCalls: [string, string, Date, Date | null | undefined][] = []
+  async refundRateStats(
+    store_id: string,
+    sales_channel_id: string,
+    since: Date,
+    until?: Date | null
+  ) {
+    this.refundCalls.push([store_id, sales_channel_id, since, until])
     if (this.statsFail) throw new Error("db down")
     return this.refunds.get(store_id) ?? { orders: 0, refunded_orders: 0 }
   }

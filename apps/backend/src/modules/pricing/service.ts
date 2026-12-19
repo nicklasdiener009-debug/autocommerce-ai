@@ -906,7 +906,8 @@ class PricingModuleService extends MedusaService({
 
   /**
    * FINAL-03 (PROMPT-012 item 60): read-only order and refund counts of one
-   * store since `since`: non-cancelled orders of its sales channel, and how
+   * store created in `[since, until)` (no `until` = up to now; the alert run
+   * passes a lagged window, IR-W2-273 L3): non-cancelled orders of its sales channel, and how
    * many of them have a net refund above zero in measurement_order_refund
    * (corrections are summed per order). Counts only, no order data.
    */
@@ -915,15 +916,26 @@ class PricingModuleService extends MedusaService({
     store_id: string,
     sales_channel_id: string,
     since: Date,
+    until: Date | null = null,
     @MedusaContext() sharedContext: Context = {}
   ): Promise<RefundRateStats> {
     const store = need(store_id, "store")
     const channel = need(sales_channel_id, "sales channel")
+    // IR-W2-273 L3: optional end (exclusive); an invalid window fails closed
+    const valid = (d: unknown): d is Date =>
+      d instanceof Date && !Number.isNaN(d.getTime())
+    if (
+      !valid(since) ||
+      (until !== null && (!valid(until) || until.getTime() <= since.getTime()))
+    )
+      throw new PricingError("invalid_request", 400, "invalid refund window")
+    const endSql = until === null ? "" : ` and "created_at" < ?`
+    const bounds = until === null ? [since] : [since, until]
     const sql = sharedContext.manager as unknown as Sql
     const [o] = await sql.execute(
       `select count(*)::int as n from "order"
-       where "sales_channel_id" = ? and "created_at" >= ? and "status" <> 'canceled' and "deleted_at" is null`,
-      [channel, since]
+       where "sales_channel_id" = ? and "created_at" >= ?${endSql} and "status" <> 'canceled' and "deleted_at" is null`,
+      [channel, ...bounds]
     )
     const [r] = await sql.execute(
       `select count(*)::int as n from (
@@ -931,10 +943,10 @@ class PricingModuleService extends MedusaService({
          where mr."store_id" = ? and mr."deleted_at" is null
            and mr."order_id" in (
              select "id" from "order"
-             where "sales_channel_id" = ? and "created_at" >= ? and "status" <> 'canceled' and "deleted_at" is null)
+             where "sales_channel_id" = ? and "created_at" >= ?${endSql} and "status" <> 'canceled' and "deleted_at" is null)
          group by mr."order_id" having sum(mr."gross_refund_minor"::numeric) > 0
        ) x`,
-      [store, channel, since]
+      [store, channel, ...bounds]
     )
     return { orders: Number(o?.n ?? 0), refunded_orders: Number(r?.n ?? 0) }
   }

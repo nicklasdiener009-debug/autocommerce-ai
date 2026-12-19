@@ -2,10 +2,11 @@ import {
   evaluateRefundRate,
   evaluateShippingChange,
   experimentBody,
+  REFUND_LAG_DAYS,
   experimentDesign,
   STORE_LEVEL_VARIANT,
 } from "../../../modules/pricing/rules"
-import { runPricingAlerts } from "../alerts"
+import { NO_PROPOSAL_SAMPLE, runPricingAlerts } from "../alerts"
 import { container } from "./fakes"
 import { NOW, inputs } from "./fixtures"
 
@@ -295,5 +296,110 @@ describe("FINAL-03 alert run: missing cost = breach, store-level alerts", () => 
     expect(await runPricingAlerts(u.c, { now: NOW })).toMatchObject({
       raised: 0,
     })
+  })
+
+  it("L1: many unproposed variants open ONE store exception; alerts stay per variant x region and keep holding", async () => {
+    const t = container()
+    t.prices.storeList = [
+      store,
+      { ...store, id: "acstore_b", sales_channel_id: "sc_b" },
+    ]
+    const many = Array.from({ length: 12 }, (_, i) => [
+      priced(`v_${i}`),
+      priced(`v_${i}`, "reg_nl"),
+    ]).flat()
+    t.prices.priced.set(S, many)
+    t.prices.priced.set("acstore_b", [priced("v_b")])
+    const first = await runPricingAlerts(t.c, { now: NOW })
+    expect(first).toMatchObject({ raised: 25, exceptions: 2 })
+    const mine = t.pricing.alerts.filter((a: any) => a.store_id === S)
+    expect(mine).toHaveLength(24)
+    for (const a of mine)
+      expect(a).toMatchObject({
+        kind: "cost_data_missing",
+        status: "open",
+        details: { reason: "no_proposal" },
+      })
+    // one exception per store, never another store's
+    expect(t.exceptions.opened).toHaveLength(2)
+    const exc = t.exceptions.opened.find((e) => e.store_id === S)!
+    expect(exc).toMatchObject({
+      severity: "high",
+      reason_code: "cost_data_missing",
+      subject_type: "pricing_store",
+      subject_id: S,
+      evidence: { reason: "no_proposal", new_held: 24, held_total: 24 },
+    })
+    expect(
+      (exc.evidence as { sample_variant_ids: string[] }).sample_variant_ids
+    ).toHaveLength(NO_PROPOSAL_SAMPLE)
+    // every alert of the store points at that one exception
+    const ids = new Set(mine.map((a: any) => a.exception_id))
+    expect(ids.size).toBe(1)
+    expect([...ids][0]).toBeTruthy()
+    // still a hold: the alert kind is a hold kind for each variant
+    expect(new Set(mine.map((a: any) => a.variant_id)).size).toBe(12)
+
+    // next run: nothing new, no exception opened or linked again
+    const links = t.pricing.links.length
+    const second = await runPricingAlerts(t.c, { now: NOW })
+    expect(second).toMatchObject({ raised: 0, refreshed: 25, exceptions: 0 })
+    expect(t.pricing.links.length).toBe(links)
+
+    // a new unproposed variant joins the same open exception (deduped)
+    t.prices.priced.set(S, [...many, priced("v_new")])
+    const third = await runPricingAlerts(t.c, { now: NOW })
+    expect(third.raised).toBe(1)
+    expect(t.exceptions.opened).toHaveLength(2)
+    const added = t.pricing.alerts.find((a: any) => a.variant_id === "v_new")
+    expect(added.exception_id).toBe([...ids][0])
+  })
+
+  it("L1: a failed exception open still holds (alerts written) and is retried on the next run", async () => {
+    const failing = {
+      open: async () => {
+        throw new Error("exceptions down")
+      },
+    }
+    const t = container({ ops_exception: failing })
+    t.prices.storeList = [store]
+    t.prices.priced.set(S, [priced("v_a"), priced("v_b")])
+    const first = await runPricingAlerts(t.c, { now: NOW })
+    expect(first).toMatchObject({ raised: 2, exceptions: 0 })
+    expect(
+      t.pricing.alerts.every(
+        (a: any) => a.status === "open" && a.exception_id === null
+      )
+    ).toBe(true)
+    // port back: the unlinked alerts get the one store exception
+    const u = container()
+    u.prices.storeList = [store]
+    u.prices.priced.set(S, [priced("v_a"), priced("v_b")])
+    u.pricing.alerts = t.pricing.alerts
+    const second = await runPricingAlerts(u.c, { now: NOW })
+    expect(second).toMatchObject({ raised: 0, refreshed: 2, exceptions: 1 })
+    expect(u.exceptions.opened).toHaveLength(1)
+    expect(u.exceptions.opened[0].evidence).toMatchObject({ new_held: 2 })
+    expect(new Set(u.pricing.alerts.map((a: any) => a.exception_id)).size).toBe(
+      1
+    )
+  })
+
+  it("L3: the refund rate reads a lagged window (orders 15 to 45 days old), not the last 30 days", async () => {
+    const t = container()
+    t.prices.storeList = [store]
+    t.pricing.refunds.set(S, { orders: 40, refunded_orders: 10 })
+    await runPricingAlerts(t.c, { now: NOW })
+    expect(t.pricing.refundCalls).toHaveLength(1)
+    const [sid, channel, since, until] = t.pricing.refundCalls[0]
+    const day = 86_400_000
+    expect([sid, channel]).toEqual([S, "sc_a"])
+    expect(REFUND_LAG_DAYS).toBe(15)
+    expect(NOW.getTime() - until!.getTime()).toBe(15 * day)
+    expect(NOW.getTime() - since.getTime()).toBe(45 * day)
+    const alert = t.pricing.alerts.find(
+      (a: any) => a.kind === "refund_rate_high"
+    )
+    expect(alert.details).toMatchObject({ window_days: 30, lag_days: 15 })
   })
 })

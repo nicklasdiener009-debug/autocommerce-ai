@@ -68,6 +68,8 @@ export interface StorePriceGateway {
 }
 
 const REGION_RULE = "region_id"
+/** Price set ids per variant-link query in `listPriced` (L4). */
+export const LINK_CHUNK = 500
 export const PRICE_CHANGED = "price_changed_since_proposal"
 
 /** Medusa implementation over the store_launch service and the pricing module. */
@@ -133,23 +135,25 @@ export class MedusaStorePrices implements StorePriceGateway {
     const query = this.container.resolve(ContainerRegistrationKeys.QUERY) as {
       graph(q: unknown): Promise<{ data: any[] }>
     }
+    // IR-W2-273 L4: read only the variant links of the price sets found,
+    // in chunks, not every variant in the database
     const out: PricedVariant[] = []
-    const TAKE = 500
-    for (let skip = 0; ; skip += TAKE) {
+    const ids = [...bySet.keys()].sort()
+    for (let i = 0; i < ids.length; i += LINK_CHUNK) {
       const { data } = await query.graph({
-        entity: "variant",
-        fields: ["id", "price_set.id"],
-        pagination: { skip, take: TAKE, order: { id: "ASC" } },
+        entity: "product_variant_price_set",
+        fields: ["variant_id", "price_set_id"],
+        filters: { price_set_id: ids.slice(i, i + LINK_CHUNK) },
       })
-      for (const v of data) {
-        for (const pr of bySet.get(v.price_set?.id) ?? [])
+      for (const l of data) {
+        if (typeof l?.variant_id !== "string") continue
+        for (const pr of bySet.get(l.price_set_id) ?? [])
           out.push({
-            variant_id: v.id,
+            variant_id: l.variant_id,
             region_id: pr.region,
             amount_minor: pr.minor,
           })
       }
-      if (data.length < TAKE) break
     }
     return out
   }

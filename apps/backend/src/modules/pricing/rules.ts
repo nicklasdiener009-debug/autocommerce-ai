@@ -74,6 +74,12 @@ export const REFUND_RATE_ALERT_BP = 1500
 /** ... measured over at least this many orders in the window. */
 export const REFUND_RATE_MIN_ORDERS = 20
 export const ALERT_WINDOW_DAYS = 30
+/**
+ * IR-W2-273 L3: refunds arrive 14-30+ days after the order, so the refund
+ * rate counts orders created in `[now - lag - window, now - lag)` (orders 15
+ * to 45 days old); the newest orders would otherwise read as not refunded.
+ */
+export const REFUND_LAG_DAYS = 15
 /** Shipping cost alert: mean per line moved by this much (basis points) between windows ... */
 export const SHIPPING_CHANGE_ALERT_BP = 1500
 /** ... with at least this many measured lines in each window. */
@@ -738,6 +744,7 @@ export function evaluateRefundRate(
       rate_bp,
       threshold_bp,
       window_days: ALERT_WINDOW_DAYS,
+      lag_days: REFUND_LAG_DAYS,
       label: "actual",
     },
   }

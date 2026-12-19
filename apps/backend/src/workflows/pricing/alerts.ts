@@ -1,5 +1,6 @@
 import {
   ALERT_WINDOW_DAYS,
+  REFUND_LAG_DAYS,
   STORE_LEVEL_VARIANT,
   alertDedupeKey,
   costMaxAgeS,
@@ -108,15 +109,20 @@ export async function runPricingAlerts(
 type Key = { store_id: string; variant_id: string; region_id: string | null }
 const keyOf = (k: Key) => `${k.store_id}|${k.variant_id}|${k.region_id ?? ""}`
 
-/** Raises or refreshes one alert and opens its exception once. */
+/**
+ * Raises or refreshes one alert and opens its exception once. With
+ * `own_exception: false` only the alert is written (the caller opens one
+ * shared exception instead, L1); the alert still holds the variant.
+ */
 async function raiseFinding(
   container: Resolver,
   f: AlertFinding,
   key: Key,
   extra: Record<string, unknown>,
   now: Date,
-  out: AlertRunResult
-): Promise<void> {
+  out: AlertRunResult,
+  own_exception = true
+): Promise<{ id: string; exception_id?: string | null; created: boolean }> {
   const pricing = pricingService(container)
   const dedupe_key = alertDedupeKey(
     key.store_id,
@@ -136,7 +142,8 @@ async function raiseFinding(
   })
   if (created) out.raised++
   else out.refreshed++
-  if (alert.exception_id) return
+  const result = { id: alert.id, exception_id: alert.exception_id, created }
+  if (alert.exception_id || !own_exception) return result
   const exception_id = await openException(container, {
     kind: ALERT_EXCEPTION_KIND,
     severity: f.severity,
@@ -160,6 +167,51 @@ async function raiseFinding(
     await pricing.linkAlertException(alert.id, exception_id)
     out.exceptions++
   }
+  return result
+}
+
+/** Variant ids listed in the shared no_proposal exception (evidence stays small). */
+export const NO_PROPOSAL_SAMPLE = 10
+
+/**
+ * IR-W2-273 L1: one store-level exception for all variants newly held for
+ * reason `no_proposal`, instead of one per variant x region (a first run on a
+ * launched catalogue would otherwise bury real money exceptions). The alert
+ * rows stay per variant and keep holding. Same key while open = the same
+ * exception, so later runs only link new alerts to it.
+ */
+async function openNoProposalException(
+  container: Resolver,
+  store_id: string,
+  fresh: string[],
+  unproposed_total: number,
+  sample: string[],
+  out: AlertRunResult
+): Promise<void> {
+  const exception_id = await openException(container, {
+    kind: ALERT_EXCEPTION_KIND,
+    severity: "high",
+    store_id,
+    subject_type: "pricing_store",
+    subject_id: store_id,
+    dedupe_key: `pricing:cost_data_missing:no_proposal:${store_id}`,
+    reason_code: "cost_data_missing",
+    evidence: {
+      reason: "no_proposal",
+      new_held: fresh.length,
+      held_total: unproposed_total,
+      sample_variant_ids: sample.slice(0, NO_PROPOSAL_SAMPLE),
+    },
+    responsible_role: "pricing_admin",
+    recommended_action: "create_price_proposals_with_complete_cost_data",
+    retry_eligible: false,
+    approval_required: false,
+  })
+  if (!exception_id) return
+  const pricing = pricingService(container)
+  for (const alert_id of fresh)
+    await pricing.linkAlertException(alert_id, exception_id)
+  out.exceptions++
 }
 
 const RECOMMENDED: Record<AlertKind, string> = {
@@ -205,6 +257,9 @@ async function runStoreChecks(
     try {
       const priced = await prices.listPriced(store.id)
       const live = new Set<string>()
+      const fresh: string[] = []
+      const sample: string[] = []
+      let unproposed = 0
       for (const p of priced) {
         const key: Key = {
           store_id: store.id,
@@ -214,7 +269,8 @@ async function runStoreChecks(
         live.add(keyOf(key))
         if (snapshotKeys.has(keyOf(key))) continue
         out.checked++
-        await raiseFinding(
+        unproposed++
+        const a = await raiseFinding(
           container,
           {
             kind: "cost_data_missing",
@@ -224,9 +280,23 @@ async function runStoreChecks(
           key,
           {},
           now,
+          out,
+          false
+        )
+        if (!a.exception_id) {
+          fresh.push(a.id)
+          if (sample.length < NO_PROPOSAL_SAMPLE) sample.push(p.variant_id)
+        }
+      }
+      if (fresh.length)
+        await openNoProposalException(
+          container,
+          store.id,
+          fresh,
+          unproposed,
+          sample,
           out
         )
-      }
       // resolve no_proposal alerts whose price is gone (a variant with a
       // proposal is resolved by the proposal pass above)
       const open = await pricing.listAlerts({
@@ -272,9 +342,16 @@ async function runStoreLevel(
   try {
     const findings: AlertFinding[] = []
     if (store.sales_channel_id) {
-      const since = new Date(now.getTime() - ALERT_WINDOW_DAYS * 86_400_000)
+      // L3: lagged window, orders old enough for their refunds to be in
+      const until = new Date(now.getTime() - REFUND_LAG_DAYS * 86_400_000)
+      const since = new Date(until.getTime() - ALERT_WINDOW_DAYS * 86_400_000)
       const refund = evaluateRefundRate(
-        await pricing.refundRateStats(store.id, store.sales_channel_id, since)
+        await pricing.refundRateStats(
+          store.id,
+          store.sales_channel_id,
+          since,
+          until
+        )
       )
       if (refund) findings.push(refund)
     }
