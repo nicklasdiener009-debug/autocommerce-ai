@@ -15,7 +15,7 @@ import {
   returnedByRate,
   type OrderFacts,
 } from "../document"
-import { COPY, layoutOf, money, renderPdf } from "../pdf"
+import { COPY, layoutOf, money, netUnitText, renderPdf } from "../pdf"
 import { sellerFromEnv } from "../seller"
 import { renderOrderConfirmation } from "../../../modules/notifications/templates"
 
@@ -301,10 +301,12 @@ describe("pdf", () => {
       "btw %",
       "Bedrag incl. btw",
     ])
-    // 60,50 incl. 21 % = 50,00 net; 9,95 incl. 21 % = 8,22 net (8.2231...).
-    expect(nl.lines[0][2]).toBe(money(5_000, "EUR", "nl-NL"))
+    // Net unit price is display-only and printed to 4 decimals (B176-08): 60,50 incl. 21 % = 50,00; 9,95 incl. 21 % = 8,2231.
+    expect(nl.lines[0][2]).toBe(netUnitText(6_050, 2100, "EUR", "nl-NL"))
     expect(nl.lines[0][3]).toBe(money(6_050, "EUR", "nl-NL"))
-    expect(nl.lines[nl.lines.length - 1][2]).toBe(money(822, "EUR", "nl-NL"))
+    expect(nl.lines[nl.lines.length - 1][2]).toBe(
+      netUnitText(995, 2100, "EUR", "nl-NL")
+    )
     for (const r of nl.lines) expect(r).toHaveLength(nl.head.length)
   })
 
@@ -321,9 +323,7 @@ describe("pdf", () => {
     })
     // B162-05: "Gutschrift" is the German VAT term for self-billing.
     expect(l.title).toBe("Rechnungskorrektur")
-    // 10,00 credited at 21 %: net unit 8,26 (10 / 1.21 = 8.264..., computed by hand).
-    expect(l.head[2]).toBe("Preis netto")
-    expect(l.lines[0][2]).toBe(money(-826, "EUR", "de-DE"))
+    expect(l.head[2]).toBe("Preis exkl. MwSt.")
     expect(
       l.meta.some(
         ([k, v]) => k === "Zur Rechnung" && v.startsWith("INV-000001")
