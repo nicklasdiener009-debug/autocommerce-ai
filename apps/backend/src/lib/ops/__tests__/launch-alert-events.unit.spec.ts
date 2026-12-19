@@ -11,6 +11,8 @@ jest.mock("../../../modules/stripe-checkout/signature", () => ({
 
 const mapped = jest.fn()
 jest.mock("../../../modules/stripe-checkout/webhook", () => ({
+  // Real dispute helpers (B157-02); only the payment mapping is stubbed.
+  ...jest.requireActual("../../../modules/stripe-checkout/webhook"),
   mapStripeEvent: (...a: unknown[]) => mapped(...a),
 }))
 
