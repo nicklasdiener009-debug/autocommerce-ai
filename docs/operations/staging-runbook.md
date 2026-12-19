@@ -83,7 +83,7 @@ cd /srv/autocommerce && git checkout <release-tag-or-sha>
 ### 4.2 Environment files (names only; templates in [`docs/operations/staging/`](staging/))
 | File | Consumer | Variables |
 |---|---|---|
-| `staging.env` | backend, worker | `DATABASE_URL` (must end `?sslmode=disable`), `REDIS_URL` (`redis://:<pw>@redis:6379`), `STORE_CORS`, `ADMIN_CORS`, `AUTH_CORS`, `JWT_SECRET`, `COOKIE_SECRET`, `AUTH_MFA_ENCRYPTION_KEY`, `PII_HASH_SECRET` (random, at least 16 characters; the backend refuses to start in production without it), `MEDUSA_DISABLE_TELEMETRY`, `STRIPE_TEST_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STOREFRONT_URL`, `TRUSTED_PROXY_HOPS=1` (Caddy is one proxy hop); optional `STATUS_RATE_LIMIT`, `START_RATE_LIMIT`, `PAYMENT_UNRECONCILED_MINUTES`; email: `MAIL_TRANSPORT`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_REQUIRE_TLS`, `SMTP_USER`, `SMTP_PASSWORD`, `MAIL_FROM`, `MAIL_ENV_LABEL`, `MAIL_SUPPORT_CONTACT`, `NOTIFY_OPERATOR_EMAIL`, `ORDER_LINK_SECRET` (>= 32 chars; signs the order-status link in mails) (template points SMTP at `mailpit:1025`; guest-email workstream AG-003-03) |
+| `staging.env` | backend, worker | `DATABASE_URL` (must end `?sslmode=disable`), `REDIS_URL` (`redis://:<pw>@redis:6379`), `STORE_CORS`, `ADMIN_CORS`, `AUTH_CORS`, `JWT_SECRET`, `COOKIE_SECRET`, `AUTH_MFA_ENCRYPTION_KEY`, `PII_HASH_SECRET` (random, at least 16 characters; the backend refuses to start in production without it), `MEDUSA_DISABLE_TELEMETRY`, `STRIPE_TEST_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STOREFRONT_URL`, `TRUSTED_PROXY_HOPS=1` (Caddy is one proxy hop); optional `STATUS_RATE_LIMIT`, `START_RATE_LIMIT`, `PAYMENT_UNRECONCILED_MINUTES`; email: `MAIL_TRANSPORT`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_REQUIRE_TLS`, `SMTP_USER`, `SMTP_PASSWORD`, `MAIL_FROM`, `MAIL_ENV_LABEL`, `MAIL_SUPPORT_CONTACT`, `NOTIFY_OPERATOR_EMAIL`, `CHECKOUT_RETURN_SECRET`, `LOG_HASH_SECRET`, `SUPPORT_EMAIL_HASH_KEY`, `MARKETING_CONSENT_HASH_KEY` (random; the backend does not migrate or boot without them), `ORDER_LINK_SECRET` (>= 32 chars; signs the order-status link in mails) (template points SMTP at `mailpit:1025`; guest-email workstream AG-003-03) |
 | `storefront.env` | storefront | `NEXT_PUBLIC_MEDUSA_BACKEND_URL` (`http://backend:9000`), `NEXT_PUBLIC_MEDUSA_PUBLISHABLE_KEY`, `NEXT_TELEMETRY_DISABLED`, `TRUSTED_PROXY_HOPS=1` |
 | `stripe-cli.env` | Stripe forwarder | `STRIPE_API_KEY` (TEST key only; the service refuses others) |
 | `backup.env` | backup job | `RESTIC_REPOSITORY`, `RESTIC_PASSWORD`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` |
@@ -100,7 +100,7 @@ openssl rand -hex 24 | tr -d '\n' > secrets/redis_password
 sed -e "s/REPLACE_POSTGRES_PASSWORD/$(cat secrets/postgres_password)/" \
     -e "s/REPLACE_REDIS_PASSWORD/$(cat secrets/redis_password)/" \
     docs/operations/staging/staging.env.example > staging.env
-for v in JWT_SECRET COOKIE_SECRET AUTH_MFA_ENCRYPTION_KEY; do
+for v in JWT_SECRET COOKIE_SECRET AUTH_MFA_ENCRYPTION_KEY PII_HASH_SECRET ORDER_LINK_SECRET CHECKOUT_RETURN_SECRET LOG_HASH_SECRET SUPPORT_EMAIL_HASH_KEY MARKETING_CONSENT_HASH_KEY; do
   sed -i "s/^$v=.*/$v=$(openssl rand -hex 32)/" staging.env; done
 sed -i '/^STRIPE_TEST_SECRET_KEY=/d; /^STRIPE_WEBHOOK_SECRET=/d' staging.env
 cp docs/operations/staging/storefront.env.example storefront.env
@@ -172,6 +172,8 @@ docker compose -f docker-compose.staging.yml --profile stripe --profile mail ps 
 docker compose -f docker-compose.staging.yml logs --tail 20 stripe-cli            # "Ready!"
 ls BACKUP_FAILED 2>/dev/null && echo "LAST BACKUP FAILED"; cat backup-status       # ok <time> ...
 ```
+**One command (B161-05).** `python3 -I scripts/ops/smoke.py --base-url http://localhost:9000` (settings by flag or env, see its header: `SMOKE_PUBLISHABLE_KEY`, `SMOKE_ADMIN_EMAIL`, `SMOKE_ADMIN_PASSWORD`, `STRIPE_TEST_SECRET_KEY`, optional `SMOKE_STOREFRONT_URL`). It checks `/health`, `/ready`, admin login plus `/admin/ac/monitoring`, `/store/ac/storefront-config`, then builds a guest cart, starts checkout and requires the order status page to say `pending`; it finally expires the Stripe Checkout session it created. Every failed step prints one line with the reason and the exit code is 1. It refuses live keys and any checkout URL that is not `cs_test_`. Stripe Checkout is a hosted page, so the script cannot type the card: after you pay by hand run it again with `--order-ref REF --order-token TOKEN` (run the first pass with `--print-order`; the session is then expired, so for a paid run skip cleanup by leaving `STRIPE_TEST_SECRET_KEY` unset, which reports the cleanup step as failed on purpose) to wait for `paid`. Tests: `scripts/tests/test_smoke.py` against a stub server; it has not been run against a real staging VM, none exists yet.
+
 Then one guest TEST checkout through the tunnel (card `4242 4242 4242 4242`), and a declined card (`4000 0000 0000 0002`) that must never become paid. With the `mail` profile: the order confirmation, and any operator alert, appear in Mailpit (`http://localhost:8025`). Both are sent by the worker (S3-04).
 
 ## 6. Update procedure
@@ -307,3 +309,4 @@ Not run here: Stripe TEST checkout and webhook delivery (blocked network; covere
 ## Go-live preflight (AG-015-22)
 
 Before the first real start, run `python3 -I scripts/ops/preflight.py <env-file>`. It checks every secret and switch the backend needs (missing or weak secrets under 32 characters, live Stripe keys, CORS and URL schemes, job switches), lists which scheduled jobs would run, and never prints a value. Exit 1 means at least one BLOCK. A live Stripe key stays a BLOCK unless the owner approved it and `--owner-approved-live` is passed. Keep its `SPECS` table in step with the backend (a unit test fails when main reads an unlisted variable).
+- 2026-12-19 B161-05: `scripts/ops/smoke.py` one-command post-deploy smoke (section 5).

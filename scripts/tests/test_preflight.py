@@ -189,14 +189,62 @@ class PreflightTest(unittest.TestCase):
                 self.assertEqual(pf.main([str(Path(d) / "missing")]), 2)
 
     def test_every_env_name_read_on_main_is_listed(self):
-        src = ROOT / "apps" / "backend" / "src"
         names = set()
-        for f in list(src.rglob("*.ts")) + [ROOT / "apps" / "backend" / "medusa-config.ts"]:
-            if "__tests__" in f.parts or not f.exists():
-                continue
-            names |= set(re.findall(r"process\.env\.([A-Z][A-Z0-9_]+)", f.read_text(encoding="utf-8")))
-        known = {s[0] for s in pf.SPECS} | pf.IGNORED
-        self.assertEqual(sorted(names - known), [], "add to SPECS or IGNORED in preflight.py")
+        for base in (ROOT / "apps" / "backend", ROOT / "apps" / "storefront"):
+            for f in base.rglob("*.ts*"):
+                if {"__tests__", "node_modules", ".next", "integration-tests"} & set(f.parts) or ".spec." in f.name:
+                    continue
+                txt = f.read_text(encoding="utf-8")
+                names |= set(re.findall(r"process\.env\.([A-Z][A-Z0-9_]+)", txt))
+                names |= set(re.findall(r"\benv\.([A-Z][A-Z0-9_]{3,})", txt))
+                names |= set(re.findall(r"\bv\(\"([A-Z][A-Z0-9_]+)\"\)", txt))
+        names -= {"NODE_ENV", "CI", "TZ", "JEST_WORKER_ID", "TEST_TYPE", "NEXT_PUBLIC_MEDUSA_BACKEND_URL",
+                  "NEXT_PUBLIC_MEDUSA_PUBLISHABLE_KEY", "MEDUSA_BACKEND_URL"}  # storefront vars: own .env.example
+        known = {s[0] for s in pf.SPECS}
+        unlisted = sorted(n for n in names - known if not pf.is_ignored(n))
+        self.assertEqual(unlisted, [], "add to SPECS or IGNORED in preflight.py")
+
+    def test_production_required_vars_are_specced_and_in_env_example(self):
+        required = ["REDIS_URL", "ORDER_LINK_SECRET", "STRIPE_WEBHOOK_SECRET", "SUPPORT_EMAIL_HASH_KEY",
+                    "MARKETING_CONSENT_HASH_KEY", "LEGAL_SELLER_NAME", "LEGAL_SELLER_STREET",
+                    "LEGAL_SELLER_POSTAL_CODE", "LEGAL_SELLER_CITY", "LEGAL_SELLER_COUNTRY", "LEGAL_SELLER_VAT_ID"]
+        spec = {s[0]: s for s in pf.SPECS}
+        example = (ROOT / "apps" / "backend" / ".env.example").read_text(encoding="utf-8")
+        for n in required:
+            self.assertTrue(spec[n][2], f"{n} must be BLOCK when missing")
+            self.assertRegex(example, rf"(?m)^#?\s*{n}=", f"{n} missing in apps/backend/.env.example")
+
+    def test_missing_order_link_secret_and_seller_block(self):
+        env = good_env()
+        for n in ("ORDER_LINK_SECRET", "LEGAL_SELLER_VAT_ID", "REDIS_URL"):
+            del env[n]
+        st = statuses(pf.check_all(env))
+        for n in ("ORDER_LINK_SECRET", "LEGAL_SELLER_VAT_ID", "REDIS_URL"):
+            self.assertEqual(st[n], "BLOCK")
+
+    def _run_isolated(self, env):
+        import os, subprocess
+        with tempfile.NamedTemporaryFile("w", suffix=".env", delete=False) as f:
+            f.write("".join(f"{k}={v}\n" for k, v in env.items()))
+        try:
+            return subprocess.run([sys.executable, "-I", str(ROOT / "scripts" / "ops" / "preflight.py"), f.name],
+                                  capture_output=True, text=True, cwd=tempfile.gettempdir())
+        finally:
+            os.unlink(f.name)
+
+    def test_documented_invocation_python_dash_I_does_not_crash(self):
+        # IR-W2-205 H1: -I drops the script folder from sys.path; the import must still work
+        r = self._run_isolated(good_env())
+        self.assertNotIn("failed unexpectedly", r.stderr)
+        self.assertIn(r.returncode, (0, 1), r.stdout + r.stderr)
+
+    def test_dash_I_prints_legal_hint_and_blocks_on_incomplete_seller(self):
+        env = good_env()
+        del env["LEGAL_SELLER_VAT_ID"]
+        r = self._run_isolated(env)
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("legal seller incomplete", r.stdout)
+        self.assertNotIn("failed unexpectedly", r.stderr)
 
 
 if __name__ == "__main__":
