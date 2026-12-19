@@ -19,6 +19,10 @@ describe("runtime agent catalogue", () => {
     id: "test_agent",
     purpose: "test",
     allowed_actions: ["price.propose"],
+    reads: ["ledger"],
+    outputs: ["decision_draft"],
+    budget_limit_minor_per_day: 0,
+    audit: ["cycle_step_log", "business_decision", "governance_audit"],
     max_runs_per_day: 1,
     escalation: "owner_review",
     enabled: true,
@@ -113,8 +117,29 @@ describe("runtime agent catalogue", () => {
     ["zero runs", { max_runs_per_day: 0 }, /max_runs_per_day/],
     ["fraction runs", { max_runs_per_day: 1.5 }, /max_runs_per_day/],
     ["too many runs", { max_runs_per_day: 1000 }, /max_runs_per_day/],
+    ["no input contract", { reads: [] }, /input contract/],
+    ["unknown input", { reads: ["customers" as never] }, /unknown input/],
+    ["no output contract", { outputs: [] }, /output contract/],
+    ["unknown output", { outputs: ["child_agent" as never] }, /unknown output/],
+    ["a budget", { budget_limit_minor_per_day: 100 as never }, /budget limit/],
+    ["missing audit", { audit: ["cycle_step_log"] }, /audit must include/],
   ])("rejects a catalogue entry with %s", (_n, over, msg) => {
     expect(() => assertAgentCatalogue([{ ...base, ...over }])).toThrow(msg)
+  })
+
+  it("every agent has purpose, input and output contracts, a 0 budget and full audit (43)", () => {
+    for (const a of AGENTS) {
+      expect(a.purpose.length).toBeGreaterThan(10)
+      expect(a.reads.length).toBeGreaterThan(0)
+      expect(a.outputs.length).toBeGreaterThan(0)
+      expect(a.budget_limit_minor_per_day).toBe(0)
+      expect([...a.audit].sort()).toEqual([
+        "business_decision",
+        "cycle_step_log",
+        "governance_audit",
+      ])
+      expect(Object.isFrozen(a.reads)).toBe(true)
+    }
   })
 
   it("rejects duplicate ids and accepts a valid list", () => {

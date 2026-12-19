@@ -110,6 +110,7 @@ describe("attributionFlow", () => {
       unverified: {
         not_found: 1,
         not_paid: 1,
+        refunded: 0,
         other_store: 1,
         currency_mismatch: 1,
       },

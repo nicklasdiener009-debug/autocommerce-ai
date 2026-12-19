@@ -1,11 +1,12 @@
 import type { AgentDefinition } from "../governance/agents"
 import { meetsTarget, readMetric } from "./state"
-import type {
-  BusinessState,
-  Label,
-  MetricKey,
-  ObjectiveTarget,
-  Risk,
+import {
+  METRICS,
+  type BusinessState,
+  type Label,
+  type MetricKey,
+  type ObjectiveTarget,
+  type Risk,
 } from "./types"
 
 /**
@@ -85,7 +86,12 @@ export type DecisionDraft = {
 export type RuleNote = {
   agent_id: string
   metric: MetricKey
-  code: "source_unavailable" | "no_target" | "target_met"
+  code:
+    | "source_unavailable"
+    | "no_target"
+    | "target_met"
+    | "input_not_permitted"
+    | "constraint_guard"
   reason?: string
 }
 
@@ -125,6 +131,29 @@ function recommendationFor(
   }
 }
 
+/**
+ * Objective constraints (41: never improve one metric while violating
+ * another). Every other target in force that is missed, or cannot be read,
+ * is a constraint an action recommendation must show. Fail closed: an
+ * unknown constraint counts as violated.
+ */
+export function violatedConstraints(
+  state: BusinessState,
+  targets: ReadonlyMap<MetricKey, TargetInForce>,
+  except: MetricKey
+): { metric: MetricKey; reason: "missed" | "unknown" }[] {
+  const out: { metric: MetricKey; reason: "missed" | "unknown" }[] = []
+  for (const [metric, t] of [...targets.entries()].sort(([a], [b]) =>
+    a.localeCompare(b)
+  )) {
+    if (metric === except) continue
+    const r = readMetric(state, metric)
+    if (!r.available) out.push({ metric, reason: "unknown" })
+    else if (!meetsTarget(t, r.value)) out.push({ metric, reason: "missed" })
+  }
+  return out
+}
+
 /** Runs one agent's rules over the state. Pure and deterministic. */
 export function runAgentRules(
   agent: Readonly<AgentDefinition>,
@@ -134,6 +163,11 @@ export function runAgentRules(
   const decisions: DecisionDraft[] = []
   const notes: RuleNote[] = []
   for (const metric of AGENT_METRICS[agent.id] ?? []) {
+    // Input contract (43): an agent reads only the sources it declares.
+    if (!(agent.reads as readonly string[]).includes(METRICS[metric].source)) {
+      notes.push({ agent_id: agent.id, metric, code: "input_not_permitted" })
+      continue
+    }
     const t = targets.get(metric)
     if (!t) {
       notes.push({ agent_id: agent.id, metric, code: "no_target" })
@@ -154,6 +188,37 @@ export function runAgentRules(
       continue
     }
     const recommendation = recommendationFor(agent, state.store_id, metric, t)
+    // Constraint guard (41): an action never hides another objective it
+    // would work against. Every other target in force that is missed is
+    // added to the evidence with its value, the risk becomes high and a
+    // review alternative is listed, so the approver sees the trade-off. The
+    // action still only runs after a human approves it (governance gate).
+    const violated =
+      recommendation.kind === "action"
+        ? violatedConstraints(state, targets, metric)
+        : []
+    if (violated.length) {
+      notes.push({
+        agent_id: agent.id,
+        metric,
+        code: "constraint_guard",
+        reason: violated.map((v) => `${v.metric}:${v.reason}`).join(","),
+      })
+    }
+    const constraintEvidence: Evidence[] = []
+    for (const v of violated) {
+      const r2 = readMetric(state, v.metric)
+      const t2 = targets.get(v.metric)
+      if (!r2.available || !t2) continue
+      constraintEvidence.push({
+        source: v.metric.split(".")[0],
+        metric: v.metric,
+        value: r2.value,
+        label: r2.label,
+        observed_at: r2.observed_at,
+        target: { op: t2.op, value: t2.value },
+      })
+    }
     decisions.push({
       agent_id: agent.id,
       trigger: `objective_miss:${metric}`,
@@ -167,6 +232,7 @@ export function runAgentRules(
           observed_at: r.observed_at,
           target: { op: t.op, value: t.value },
         },
+        ...constraintEvidence,
       ],
       alternatives: [
         { option: "no_action", summary_code: "metric_stays_off_target" },
@@ -176,6 +242,9 @@ export function runAgentRules(
               summary_code: recommendation.reason_code,
             }
           : { option: "review", summary_code: recommendation.note_code },
+        ...(violated.length
+          ? [{ option: "review", summary_code: "constraint_conflict" }]
+          : []),
       ],
       recommendation,
       expected_impact: {
@@ -185,7 +254,8 @@ export function runAgentRules(
         target: t.value,
         baseline: r.value,
       },
-      risk: riskOf(metric, t, r.value),
+      // Fail closed: an unknown or missed constraint makes the action high risk.
+      risk: violated.length ? "high" : riskOf(metric, t, r.value),
       confidence_bp: 5000,
       financial_impact_minor: null,
       financial_impact_label: "unknown",

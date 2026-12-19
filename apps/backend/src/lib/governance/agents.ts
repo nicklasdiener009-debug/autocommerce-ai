@@ -15,11 +15,50 @@ import { lookupAction, type BudgetCategory } from "./catalogue"
  */
 export type AgentEscalation = "owner_review" | "ops_exception"
 
+/** Business-state sources an agent may read (its input contract, 43). */
+export const AGENT_INPUT_SOURCES = [
+  "orders",
+  "supplier_orders",
+  "exceptions",
+  "ledger",
+  "support",
+  "campaigns",
+] as const
+export type AgentInputSource = (typeof AGENT_INPUT_SOURCES)[number]
+
+/** What an agent run may produce (its output contract, 43). */
+export const AGENT_OUTPUTS = [
+  "decision_draft",
+  "rule_note",
+  "approval_request",
+] as const
+export type AgentOutput = (typeof AGENT_OUTPUTS)[number]
+
+/** Records every agent run leaves behind (its audit requirement, 43). */
+export const AGENT_AUDIT = [
+  "cycle_step_log",
+  "business_decision",
+  "governance_audit",
+] as const
+export type AgentAudit = (typeof AGENT_AUDIT)[number]
+
 export type AgentDefinition = {
   id: string
   purpose: string
   allowed_actions: readonly string[]
   budget_category?: BudgetCategory
+  /** Input contract: the only business-state sources the agent reads. */
+  reads: readonly AgentInputSource[]
+  /** Output contract: the only things a run may produce. */
+  outputs: readonly AgentOutput[]
+  /**
+   * Budget limit per day in minor units the agent may commit by itself.
+   * 0 for every agent (EUR 0, D-014): spend only ever goes through an
+   * approval. Code only; no agent can change it.
+   */
+  budget_limit_minor_per_day: 0
+  /** Audit records every run must write. */
+  audit: readonly AgentAudit[]
   max_runs_per_day: number
   escalation: AgentEscalation
   /** false = defined but not run by cycles yet (no state source on main). */
@@ -36,6 +75,10 @@ const definitions: AgentDefinition[] = [
     purpose:
       "Watches supplier orders that need attention and fulfilment exceptions; recommends reviews or cancellations",
     allowed_actions: ["supplier_order.cancel"],
+    reads: ["supplier_orders"],
+    outputs: ["decision_draft", "rule_note", "approval_request"],
+    budget_limit_minor_per_day: 0,
+    audit: ["cycle_step_log", "business_decision", "governance_audit"],
     max_runs_per_day: 48,
     escalation: "ops_exception",
     enabled: true,
@@ -46,6 +89,10 @@ const definitions: AgentDefinition[] = [
     purpose:
       "Watches open finance exceptions and ledger entries that are not final; recommends reviews or refund requests",
     allowed_actions: ["refund.request"],
+    reads: ["exceptions", "ledger"],
+    outputs: ["decision_draft", "rule_note", "approval_request"],
+    budget_limit_minor_per_day: 0,
+    audit: ["cycle_step_log", "business_decision", "governance_audit"],
     max_runs_per_day: 48,
     escalation: "owner_review",
     enabled: true,
@@ -56,6 +103,10 @@ const definitions: AgentDefinition[] = [
     purpose:
       "Watches open and escalated support cases against the store's objectives; recommends staffing reviews",
     allowed_actions: ["support.draft"],
+    reads: ["support"],
+    outputs: ["decision_draft", "rule_note", "approval_request"],
+    budget_limit_minor_per_day: 0,
+    audit: ["cycle_step_log", "business_decision", "governance_audit"],
     max_runs_per_day: 48,
     escalation: "owner_review",
     enabled: true,
@@ -66,6 +117,10 @@ const definitions: AgentDefinition[] = [
     purpose:
       "Compares order volume and the open exception load with the store's objectives and records decisions for the owner",
     allowed_actions: ["price.propose", "campaign.draft"],
+    reads: ["orders", "exceptions"],
+    outputs: ["decision_draft", "rule_note", "approval_request"],
+    budget_limit_minor_per_day: 0,
+    audit: ["cycle_step_log", "business_decision", "governance_audit"],
     max_runs_per_day: 48,
     escalation: "owner_review",
     enabled: true,
@@ -76,6 +131,10 @@ const definitions: AgentDefinition[] = [
     purpose:
       "Recommends price proposals from contribution data (wave 3: needs the PROMPT-012 proposal flow)",
     allowed_actions: ["price.propose"],
+    reads: ["ledger"],
+    outputs: ["decision_draft", "rule_note"],
+    budget_limit_minor_per_day: 0,
+    audit: ["cycle_step_log", "business_decision", "governance_audit"],
     max_runs_per_day: 4,
     escalation: "owner_review",
     enabled: false,
@@ -86,6 +145,10 @@ const definitions: AgentDefinition[] = [
     purpose:
       "Drafts campaign plans (wave 3: needs the PROMPT-013 plans and consent flow)",
     allowed_actions: ["campaign.draft"],
+    reads: ["campaigns"],
+    outputs: ["decision_draft", "rule_note"],
+    budget_limit_minor_per_day: 0,
+    audit: ["cycle_step_log", "business_decision", "governance_audit"],
     max_runs_per_day: 4,
     escalation: "owner_review",
     enabled: false,
@@ -132,6 +195,28 @@ export function assertAgentCatalogue(list: readonly AgentDefinition[]): void {
         throw invalidAgent(`agent ${a.id} may not hold ai.invoke (AI budget 0)`)
       }
     }
+    if (a.reads.length === 0) {
+      throw invalidAgent(`agent ${a.id} needs an input contract`)
+    }
+    for (const r of a.reads) {
+      if (!(AGENT_INPUT_SOURCES as readonly string[]).includes(r))
+        throw invalidAgent(`agent ${a.id}: unknown input ${r}`)
+    }
+    if (a.outputs.length === 0) {
+      throw invalidAgent(`agent ${a.id} needs an output contract`)
+    }
+    for (const o of a.outputs) {
+      if (!(AGENT_OUTPUTS as readonly string[]).includes(o))
+        throw invalidAgent(`agent ${a.id}: unknown output ${o}`)
+    }
+    if (a.budget_limit_minor_per_day !== 0) {
+      // EUR 0 (D-014): no agent commits money by itself.
+      throw invalidAgent(`agent ${a.id}: budget limit must be 0`)
+    }
+    for (const req of AGENT_AUDIT) {
+      if (!a.audit.includes(req))
+        throw invalidAgent(`agent ${a.id}: audit must include ${req}`)
+    }
     if (
       !Number.isSafeInteger(a.max_runs_per_day) ||
       a.max_runs_per_day < 1 ||
@@ -145,7 +230,13 @@ export function assertAgentCatalogue(list: readonly AgentDefinition[]): void {
 assertAgentCatalogue(definitions)
 
 export const AGENTS: readonly Readonly<AgentDefinition>[] = deepFreeze(
-  definitions.map((d) => ({ ...d, allowed_actions: [...d.allowed_actions] }))
+  definitions.map((d) => ({
+    ...d,
+    allowed_actions: [...d.allowed_actions],
+    reads: [...d.reads],
+    outputs: [...d.outputs],
+    audit: [...d.audit],
+  }))
 )
 
 export const AGENT_IDS: readonly string[] = Object.freeze(
@@ -175,5 +266,11 @@ export function agentActionsMap(): Record<string, string[]> {
 
 /** Read model for GET /admin/ac/commerce-ceo/agents. */
 export function agentCatalogueView() {
-  return AGENTS.map((a) => ({ ...a, allowed_actions: [...a.allowed_actions] }))
+  return AGENTS.map((a) => ({
+    ...a,
+    allowed_actions: [...a.allowed_actions],
+    reads: [...a.reads],
+    outputs: [...a.outputs],
+    audit: [...a.audit],
+  }))
 }

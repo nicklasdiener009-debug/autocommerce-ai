@@ -92,6 +92,7 @@ describe("attribution", () => {
       unverified: {
         not_found: 1,
         not_paid: 1,
+        refunded: 0,
         other_store: 1,
         currency_mismatch: 1,
       },
@@ -186,6 +187,76 @@ describe("attribution", () => {
           return (
             credited + s.orders.contested === distinct &&
             s.orders.verified_paid === distinct
+          )
+        }
+      )
+    )
+  })
+  it("never credits a refunded order and counts it as refunded (70 refund adjustment)", () => {
+    expect(claimStatus(order("r", { refunded: true }), "sc_a", "eur")).toBe(
+      "refunded"
+    )
+    expect(
+      claimStatus(
+        order("r", { refunded: true, store_id: "sc_b" }),
+        "sc_a",
+        "eur"
+      )
+    ).toBe("other_store")
+    const s = summariseAttribution({
+      store_id: "sc_a",
+      currency: "eur",
+      campaign_ids: ["c1"],
+      aggregates: [],
+      claims: [
+        { campaign_id: "c1", order_id: "ok" },
+        { campaign_id: "c1", order_id: "part" },
+      ],
+      orders: new Map<string, VerifiedOrder | null>([
+        ["ok", order("ok", { net_sales_minor: 700 })],
+        ["part", order("part", { net_sales_minor: 900, refunded: true })],
+      ]),
+      spend: [],
+    })
+    expect(s.orders.unverified.refunded).toBe(1)
+    expect(s.orders.verified_paid).toBe(1)
+    expect(s.campaigns[0].verified).toEqual({
+      orders: 1,
+      net_sales_minor: 700,
+      label: "actual",
+    })
+  })
+
+  it("property: verified net sales never include a refunded order", () => {
+    fc.assert(
+      fc.property(
+        fc.array(fc.tuple(fc.nat({ max: 5000 }), fc.boolean()), {
+          maxLength: 20,
+        }),
+        (rows) => {
+          const orders = new Map<string, VerifiedOrder | null>()
+          const claims = rows.map(([net, refunded], i) => {
+            orders.set(
+              `o${i}`,
+              order(`o${i}`, { net_sales_minor: net, refunded })
+            )
+            return { campaign_id: "c1", order_id: `o${i}` }
+          })
+          const s = summariseAttribution({
+            store_id: "sc_a",
+            currency: "eur",
+            campaign_ids: ["c1"],
+            aggregates: [],
+            claims,
+            orders,
+            spend: [],
+          })
+          const expected = rows
+            .filter(([, r]) => !r)
+            .reduce((n, [net]) => n + net, 0)
+          expect(s.campaigns[0].verified.net_sales_minor).toBe(expected)
+          expect(s.orders.unverified.refunded).toBe(
+            rows.filter(([, r]) => r).length
           )
         }
       )
