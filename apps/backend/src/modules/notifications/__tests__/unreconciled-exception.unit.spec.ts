@@ -1,5 +1,8 @@
 import { RecordingExceptionPort } from "../../../lib/ops/exception-port"
-import { openUnreconciledException } from "../unreconciled-exception"
+import {
+  cartForGoneSession,
+  openUnreconciledException,
+} from "../unreconciled-exception"
 
 function fake(
   opts: {
@@ -228,5 +231,67 @@ describe("openUnreconciledException (AG-015-12b)", () => {
     await openUnreconciledException(f.container, "payses_1", "job")
     expect(f.port.opened).toHaveLength(0)
     expect(f.warns.join(" ")).toContain("store_unknown")
+  })
+})
+
+describe("cartForGoneSession (IR-W2-231 M1)", () => {
+  const ctr = (registry: Record<string, unknown>) =>
+    ({
+      resolve: (k: string) => {
+        if (!(k in registry)) throw new Error(`no ${k}`)
+        return registry[k]
+      },
+    }) as any
+  const orderAccess = (rows: any[]) => ({
+    listOrderAccesses: async (f: any) =>
+      rows.filter((r) => r.bound_session_id === f.bound_session_id),
+  })
+
+  it("uses the checkout-start binding first", async () => {
+    const c = ctr({
+      order_access: orderAccess([
+        { cart_id: "cart_1", bound_session_id: "payses_1" },
+      ]),
+      ops_exception: { listOpsExceptions: async () => [] },
+    })
+    expect(await cartForGoneSession(c, "payses_1")).toBe("cart_1")
+  })
+
+  it("falls back to the cart on the session's own exception when a restart re-bound the cart", async () => {
+    const seen: any[] = []
+    const c = ctr({
+      order_access: orderAccess([
+        { cart_id: "cart_1", bound_session_id: "payses_new" },
+      ]),
+      ops_exception: {
+        listOpsExceptions: async (f: any) => {
+          seen.push(f)
+          return f.dedupe_key === "payment_unreconciled:payses_old"
+            ? [{ evidence: { cart_id: "cart_1" } }]
+            : []
+        },
+      },
+    })
+    expect(await cartForGoneSession(c, "payses_old")).toBe("cart_1")
+    expect(seen).toEqual([{ dedupe_key: "payment_unreconciled:payses_old" }])
+    expect(await cartForGoneSession(c, "payses_other")).toBeNull()
+  })
+
+  it("returns null when the exception store is missing or fails", async () => {
+    expect(
+      await cartForGoneSession(
+        ctr({ order_access: orderAccess([]) }),
+        "payses_x"
+      )
+    ).toBeNull()
+    const c = ctr({
+      order_access: orderAccess([]),
+      ops_exception: {
+        listOpsExceptions: async () => {
+          throw new Error("db down")
+        },
+      },
+    })
+    expect(await cartForGoneSession(c, "payses_x")).toBeNull()
   })
 })

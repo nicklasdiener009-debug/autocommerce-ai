@@ -273,6 +273,63 @@ describe("prepareOpsUnreconciled", () => {
     ).toEqual({ kind: "skip", reason: "session_not_found" })
   })
 
+  it("IR-W2-231 M1: a replaced session is alerted when the cart's order was paid by another session", async () => {
+    const order = (psId: string) => [
+      {
+        id: "order_1",
+        payment_collections: [{ payments: [{ payment_session_id: psId }] }],
+      },
+    ]
+    const deleted = { ...session, deleted_at: "2026-11-27T10:01:00Z" }
+    const tables = (o: any[]) => ({
+      payment_session: [deleted],
+      cart_payment_collection: [{ cart_id: "cart_1" }],
+      order_cart: [{ order_id: "order_1" }],
+      order: o,
+    })
+    const p: any = await prepareOpsUnreconciled(
+      fakeQuery(tables(order("payses_2"))),
+      "payses_1",
+      env
+    )
+    expect(p.kind).toBe("ready")
+    expect(p.data).toMatchObject({
+      cart_id: "cart_1",
+      payment_session_id: "payses_1",
+    })
+    // The order's payment is this same session: reconciled.
+    expect(
+      await prepareOpsUnreconciled(
+        fakeQuery(tables(order("payses_1"))),
+        "payses_1",
+        env
+      )
+    ).toEqual({ kind: "skip", reason: "reconciled" })
+    // Hard-deleted (gone) session, order paid by another session: alerted.
+    const gone: any = await prepareOpsUnreconciled(
+      fakeQuery({
+        order_cart: [{ order_id: "order_1" }],
+        order: order("payses_2"),
+      }),
+      "payses_gone",
+      env,
+      async () => "cart_1"
+    )
+    expect(gone.kind).toBe("ready")
+    // Gone, order paid by this session: reconciled.
+    expect(
+      await prepareOpsUnreconciled(
+        fakeQuery({
+          order_cart: [{ order_id: "order_1" }],
+          order: order("payses_gone"),
+        }),
+        "payses_gone",
+        env,
+        async () => "cart_1"
+      )
+    ).toEqual({ kind: "skip", reason: "reconciled" })
+  })
+
   it("skips a payment that was reconciled meanwhile (the cart now has an order)", async () => {
     const q = fakeQuery({
       payment_session: [session],

@@ -1,6 +1,7 @@
 import type { MedusaContainer } from "@medusajs/framework/types"
 import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
 import { formatLog } from "../../lib/log"
+import { EXCEPTION_PORT_KEY } from "../../lib/ops/exception-port"
 import { resolveExceptionPort } from "../../workflows/supplier-orders/steps"
 import { STORE_LAUNCH_MODULE } from "../store-launch/setup"
 import { ORDER_ACCESS_MODULE } from "../order-access"
@@ -41,7 +42,37 @@ export async function cartForGoneSession(
   const [record] = await orderAccess.listOrderAccesses({
     bound_session_id: paymentSessionId,
   })
-  return typeof record?.cart_id === "string" ? record.cart_id : null
+  if (typeof record?.cart_id === "string") return record.cart_id
+  return cartFromOpenException(container, paymentSessionId)
+}
+
+/**
+ * IR-W2-231 M1: after a restart (double submit) the binding names the NEW
+ * session, so a paid replaced one is found through the cart recorded on its
+ * payment_uncertain exception (opened from the webhook's cart hint).
+ */
+async function cartFromOpenException(
+  container: MedusaContainer,
+  paymentSessionId: string
+): Promise<string | null> {
+  try {
+    const svc = container.resolve(EXCEPTION_PORT_KEY, {
+      allowUnregistered: true,
+    }) as {
+      listOpsExceptions?(f: Record<string, unknown>): Promise<any[]>
+    } | null
+    if (typeof svc?.listOpsExceptions !== "function") return null
+    const rows = await svc.listOpsExceptions({
+      dedupe_key: `${UNRECONCILED_REASON}:${paymentSessionId}`,
+    })
+    for (const r of rows) {
+      const cart = r?.evidence?.cart_id
+      if (typeof cart === "string" && cart) return cart
+    }
+    return null
+  } catch {
+    return null
+  }
 }
 
 /**

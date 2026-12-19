@@ -11,6 +11,7 @@ import {
   WEBHOOK_PATH,
 } from "../helpers"
 import { StripeFixtureServer } from "../fixtures/stripe-fixture-server"
+import { memoryOutbox } from "../../src/modules/notifications/providers/email/memory-outbox"
 import { seedDemo, type SeedResult } from "../../src/scripts/seed-demo"
 import { ORDER_ACCESS_MODULE } from "../../src/modules/order-access"
 
@@ -28,6 +29,9 @@ import { ORDER_ACCESS_MODULE } from "../../src/modules/order-access"
  */
 
 applyTestEnv()
+// IR-W2-231: the double-submit case asserts the operator alert mail.
+process.env.MAIL_TRANSPORT = "memory"
+process.env.NOTIFY_OPERATOR_EMAIL = "ops@example.com"
 jest.setTimeout(240 * 1000)
 
 const stripe = new StripeFixtureServer()
@@ -351,6 +355,25 @@ medusaIntegrationTestRunner({
           status: "open",
         })
       ).toHaveLength(1)
+      // IR-W2-231 M1: the cart's order came from the OTHER session, so the
+      // charge on the replaced one is a second payment, never "reconciled":
+      // the operator gets exactly one alert for it.
+      const alerts = () =>
+        memoryOutbox.filter(
+          (m) =>
+            m.template === "ops-payment-unreconciled" &&
+            m.text.includes(first.psId)
+        )
+      await waitFor(async () => alerts().length > 0, { timeoutMs: 60_000 })
+      await sleep(1500)
+      expect(alerts()).toHaveLength(1)
+      expect(
+        memoryOutbox.filter(
+          (m) =>
+            m.template === "ops-payment-unreconciled" &&
+            m.text.includes(second.psId)
+        )
+      ).toHaveLength(0)
     })
 
     it("capture vs cart edit: an edit racing the paid webhook never yields an order that differs from the charge", async () => {

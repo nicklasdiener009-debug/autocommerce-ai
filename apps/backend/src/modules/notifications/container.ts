@@ -275,6 +275,24 @@ async function orderIdForCart(
   return data[0]?.order_id ?? null
 }
 
+/** True when one of the order's payments came from this payment session. */
+async function orderPaidBySession(
+  query: Query,
+  orderId: string,
+  paymentSessionId: string
+): Promise<boolean> {
+  const { data } = await query.graph({
+    entity: "order",
+    fields: ["id", "payment_collections.payments.payment_session_id"],
+    filters: { id: orderId },
+  })
+  return (data[0]?.payment_collections ?? []).some((pc: any) =>
+    (pc?.payments ?? []).some(
+      (p: any) => p?.payment_session_id === paymentSessionId
+    )
+  )
+}
+
 export async function prepareOpsUnreconciled(
   query: Query,
   paymentSessionId: string,
@@ -292,6 +310,7 @@ export async function prepareOpsUnreconciled(
       "amount",
       "currency_code",
       "payment_collection_id",
+      "deleted_at",
       "payment.id",
       "payment.captured_at",
     ],
@@ -320,9 +339,18 @@ export async function prepareOpsUnreconciled(
   if (!cartId) {
     return { kind: "skip", reason: "cart_not_found" }
   }
-  if (await orderIdForCart(query, cartId)) {
-    // Reconciled in the meantime (e.g. a late webhook completed the cart).
-    return { kind: "skip", reason: "reconciled" }
+  const orderId = await orderIdForCart(query, cartId)
+  if (orderId) {
+    // IR-W2-231 M1: a gone or replaced session whose cart got an order from
+    // ANOTHER session is a second charge (double submit), not reconciled.
+    const replaced = !session || !!session.deleted_at
+    if (
+      !replaced ||
+      (await orderPaidBySession(query, orderId, paymentSessionId))
+    ) {
+      // Reconciled in the meantime (e.g. a late webhook completed the cart).
+      return { kind: "skip", reason: "reconciled" }
+    }
   }
   const capturedAt = session?.payment?.captured_at
   const payload: OpsUnreconciledData = {
@@ -488,14 +516,16 @@ export async function alertUnreconciled(
   }
   const deps = safeDispatchDeps(container)
   if (!deps) return "busy" as const
+  // AG-015-12b: also an operational exception for the control centre,
+  // deduplicated per payment session like the alert. Opened FIRST: for a
+  // replaced session its evidence is where the alert finds the cart
+  // (IR-W2-231 M1). Never throws.
+  await openUnreconciledException(container, paymentSessionId, source, hint)
   const result = await enqueueAndAttempt(
     deps,
     OPS_PAYMENT_UNRECONCILED,
     paymentSessionId
   )
-  // AG-015-12b: also an operational exception for the control centre,
-  // deduplicated per payment session like the alert.
-  await openUnreconciledException(container, paymentSessionId, source, hint)
   if (result !== "duplicate") {
     deps.logger.warn(
       formatLog("notifications", "payment.unreconciled", {
