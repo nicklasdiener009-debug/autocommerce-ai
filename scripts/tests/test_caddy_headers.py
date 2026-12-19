@@ -40,10 +40,6 @@ class CaddyHeaders(unittest.TestCase):
         self.assertNotIn("Content-Security-Policy", block(":8000"))  # Next owns the storefront CSP
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class HstsDecision(unittest.TestCase):
     """B168-12: HSTS without includeSubDomains and without preload, in every config file."""
 
@@ -61,9 +57,26 @@ class HstsDecision(unittest.TestCase):
         bad = []
         for f in scanned:
             for n, line in enumerate((root / f).read_text(errors="ignore").splitlines(), 1):
-                if "strict-transport-security" in line.lower() and pat.search(line):
+                low = line.lower()
+                # An HSTS value is also set through a constant (B119-02: HSTS = "max-age=...;
+                # includeSubDomains" in next.config.ts), so match the max-age directive too.
+                if ("strict-transport-security" in low or "max-age=" in low or "hsts" in low) and pat.search(line):
                     bad.append(f"{f}:{n}")
         self.assertEqual(bad, [], "HSTS must not set includeSubDomains or preload (owner decision)")
 
+    def test_scan_catches_a_constant_with_include_subdomains(self):
+        """The B119-02 shape: no header name on the line, only the value."""
+        import re
+        pat = re.compile(r"includesubdomains|[;\s\"']preload\b", re.I)
+        line = 'export const HSTS = "max-age=31536000; includeSubDomains"'
+        low = line.lower()
+        self.assertTrue(("strict-transport-security" in low or "max-age=" in low or "hsts" in low) and pat.search(line))
+        ok = 'export const HSTS = "max-age=31536000"'
+        self.assertFalse(pat.search(ok))
+
     def test_hsts_snippet_still_defined_with_max_age(self):
         self.assertIn("max-age=31536000", block("(hsts)"))
+
+
+if __name__ == "__main__":
+    unittest.main()
