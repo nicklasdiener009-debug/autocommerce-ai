@@ -1,11 +1,12 @@
 import { loadEnv, defineConfig } from "@medusajs/framework/utils"
 import { assertLogHashSecret, isServerStart } from "./src/lib/privacy"
 import { installAccessLogPrivacy } from "./src/lib/privacy/install"
-import { assertNoLiveStripeKeys } from "./src/modules/stripe-checkout/guard"
+import { assertStripeKeysForBoot } from "./src/modules/stripe-checkout/guard"
 import { stripeOptionsFromEnv } from "./src/modules/stripe-checkout/client"
 import { mailOptionsFromEnv } from "./src/modules/notifications/providers/email/options"
 import { agentActionsMap } from "./src/lib/governance/agents"
 import { assertPiiHashSecret } from "./src/lib/support/sender"
+import { authTtlsFromEnv } from "./src/lib/auth/ttl"
 
 loadEnv(process.env.NODE_ENV || "development", process.cwd())
 
@@ -14,9 +15,11 @@ loadEnv(process.env.NODE_ENV || "development", process.cwd())
 // Set before any Date use; an explicit TZ in the environment still wins.
 process.env.TZ ??= "UTC"
 
-// Live-key guard (first-shopping-journey.md sections 1.4 and 9): Stripe TEST
-// mode only (D-020). A live key anywhere in the environment stops startup.
-assertNoLiveStripeKeys(process.env)
+// Live-key guard (first-shopping-journey.md sections 1.4 and 9; B115-02):
+// Stripe TEST mode (D-020). A live key anywhere in the environment stops
+// startup unless AC_ALLOW_LIVE_PAYMENTS=true, AC_LIVE_PAYMENT_STORES is set
+// and NODE_ENV and AC_ENVIRONMENT are both "production" (fail closed).
+assertStripeKeysForBoot(process.env)
 
 // Personal-data hash key (support sender check, contract 5.4): production
 // refuses to start without a private PII_HASH_SECRET of 16+ characters.
@@ -36,6 +39,8 @@ const webhookDelayMs = Number(process.env.PAYMENT_WEBHOOK_DELAY_MS || 5000)
 
 const redisUrl = process.env.REDIS_URL
 
+const authTtls = authTtlsFromEnv(process.env)
+
 // Medusa labels its in-memory event bus and workflow engine "for development"
 // and the Redis modules "for production". When REDIS_URL is set we use Redis;
 // without it Medusa falls back to its in-memory defaults (local quick start only).
@@ -46,7 +51,17 @@ const redisModules = redisUrl
         // removeOnFail: a failed job (e.g. a payment webhook after its last
         // retry) must not keep its payload, which holds personal data, in
         // Redis (security review B-02). Failures are still logged.
-        options: { redisUrl, jobOptions: { removeOnFail: true } },
+        // AC_EVENTS_QUEUE (B171-01): integration test runs set a queue per
+        // process, so a delayed job (payment webhooks wait 5 s) left by one
+        // run is never taken by another run's worker on another database.
+        // Unset everywhere else: Medusa's default "events-queue".
+        options: {
+          redisUrl,
+          jobOptions: { removeOnFail: true },
+          ...(process.env.AC_EVENTS_QUEUE
+            ? { queueName: process.env.AC_EVENTS_QUEUE }
+            : {}),
+        },
       },
       {
         resolve: "@medusajs/medusa/workflow-engine-redis",
@@ -82,8 +97,11 @@ module.exports = defineConfig({
       adminCors: process.env.ADMIN_CORS!,
       authCors: process.env.AUTH_CORS!,
       jwtSecret: process.env.JWT_SECRET,
+      jwtExpiresIn: authTtls.jwtExpiresIn,
       cookieSecret: process.env.COOKIE_SECRET,
     },
+    // B119-03: explicit admin session lifetime (Medusa default 10 h).
+    sessionOptions: { ttl: authTtls.sessionTtlMs },
   },
   admin: {
     disable: process.env.DISABLE_MEDUSA_ADMIN === "true",

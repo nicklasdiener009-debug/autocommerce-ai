@@ -15,7 +15,7 @@ Last verified: 33cb9017 (PR 120 head, branch claude/prompt-009-015-wave-2c). Pat
 ## Invariants
 - Integer minor units; margin in basis points; formulas only in lib/pricing, module rules reuse them unchanged.
 - Decision: margin floor 20%, no category overrides, missing cost = breach (D-043 kept).
-- Store carts cannot apply promotions that push a price under the floor; F1: an overrun already promised is honoured and alerted.
+- Store carts cannot apply promotions that push a price under the floor; F1: an overrun already promised is honoured and alerted. Checkout start counts other live checkouts holding the code under a per-code lock, so a promotion `limit` holds before payment (B158-05, lib/checkout/promotion-hold.ts); F1 stays the backstop (campaign budgets, a session expiring mid-payment).
 - Apply uses claimApply then beginAttempt, so it is one-at-a-time per proposal.
 
 ## Test commands
