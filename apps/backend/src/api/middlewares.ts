@@ -37,6 +37,7 @@ import {
 } from "./guards/public-abuse"
 import { refuseCartEditWhilePaying } from "./guards/cart-payment-pending"
 import {
+  refuseCoreAdminPasswordReset,
   refuseCoreInviteIssue,
   refuseCoreSecretApiKeyCreate,
 } from "./guards/api-key-step-up"
@@ -535,6 +536,13 @@ export default defineMiddlewares({
       matcher,
       middlewares: [refuseCoreInviteIssue],
     })),
+    // IR-W2-271 H1: a reset token in the response would let a session set a
+    // new password and pass every step-up; refused for everyone.
+    {
+      method: ["POST"],
+      matcher: "/admin/users/:id/reset-password",
+      middlewares: [refuseCoreAdminPasswordReset],
+    },
     // Store prices are written only through the store_launch service.
     ...["/admin/price-lists", "/admin/price-lists/*"].map((matcher) => ({
       method: ["POST" as const, "DELETE" as const],

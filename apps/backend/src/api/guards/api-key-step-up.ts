@@ -52,3 +52,24 @@ export function refuseCoreInviteIssue(
       "create or resend invites with POST /admin/ac/invites {email, password} or POST /admin/ac/invites/:id/resend {password}",
   })
 }
+
+/**
+ * No admin-minted password resets (IR-W2-271 H1). Medusa's
+ * `POST /admin/users/:id/reset-password` returns a reset token for any user
+ * to any signed-in session. With it a stolen session sets a new password
+ * and then passes every step-up (keys, invites, the owner's own approval),
+ * or takes over another admin. So the route answers 403
+ * `reset_needs_step_up` for everyone, fail closed; an admin who forgot the
+ * password uses the server's user CLI (docs/security/admin-auth.md).
+ */
+export function refuseCoreAdminPasswordReset(
+  _req: MedusaRequest,
+  res: MedusaResponse,
+  _next: MedusaNextFunction
+): void {
+  res.status(403).json({
+    code: "reset_needs_step_up",
+    message:
+      "admin password resets are not issued over the API; use the server's user CLI",
+  })
+}

@@ -494,6 +494,43 @@ medusaIntegrationTestRunner({
       expect(await inviteCount()).toBe(1)
     })
 
+    it("a session cannot mint a password-reset token for any admin (IR-W2-271 H1)", async () => {
+      // The bypass: session -> reset token for its own (or another admin's)
+      // user -> sets a new password -> passes every step-up. The core route
+      // returns the token in the body, so it is refused outright.
+      for (const email of ["reset-me@example.test", "reset-other@example.test"])
+        expect(
+          (
+            await api.post(
+              "/auth/user/emailpass/register",
+              { email, password: "k7#Qm2vL9pXz-reset-step-up" },
+              ok
+            )
+          ).status
+        ).toBe(200)
+      const users = container.resolve(Modules.USER)
+      const me = await users.createUsers({ email: "reset-me@example.test" })
+      const other = await users.createUsers({ email: "reset-other@example.test" })
+      const t = token(me.id)
+      const s = await api.post("/auth/session", {}, { headers: bearer(t), ...ok })
+      expect(s.status).toBe(200)
+      const cookie = String(s.headers["set-cookie"] ?? "").split(";")[0]
+      for (const headers of [{ cookie }, bearer(t)])
+        for (const id of [me.id, other.id, "user_01MISSING000000000000000000"]) {
+          const r = await api.post(
+            `/admin/users/${id}/reset-password`,
+            {},
+            { headers, ...ok }
+          )
+          expect([id, r.status, r.data?.code]).toEqual([
+            id,
+            403,
+            "reset_needs_step_up",
+          ])
+          expect(r.data?.token).toBeUndefined()
+        }
+    })
+
     it("refuses weak passwords on register, accepts a strong one (B138-01)", async () => {
       const weak = await api.post(
         "/auth/user/emailpass/register",

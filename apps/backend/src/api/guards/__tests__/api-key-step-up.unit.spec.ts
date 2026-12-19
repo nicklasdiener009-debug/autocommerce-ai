@@ -1,5 +1,6 @@
 import middlewares from "../../middlewares"
 import {
+  refuseCoreAdminPasswordReset,
   refuseCoreInviteIssue,
   refuseCoreSecretApiKeyCreate,
 } from "../api-key-step-up"
@@ -60,6 +61,24 @@ describe("IR-W2-268 M1 secret API key creation needs step-up", () => {
     expect(hits.map((r) => [r.matcher, r.methods ?? r.method])).toEqual([
       ["/admin/invites", ["POST"]],
       ["/admin/invites/:id/resend", ["POST"]],
+    ])
+  })
+
+  it("refuses core admin password resets (IR-W2-271 H1), wired on that route only", () => {
+    const res = resMock()
+    const next = jest.fn()
+    refuseCoreAdminPasswordReset({ params: { id: "user_1" } } as never, res, next)
+    expect(next).not.toHaveBeenCalled()
+    expect(res.status).toHaveBeenCalledWith(403)
+    expect(res.json).toHaveBeenCalledWith(
+      expect.objectContaining({ code: "reset_needs_step_up" })
+    )
+    const routes = (middlewares as any).routes as any[]
+    const hits = routes.filter((r) =>
+      (r.middlewares ?? []).includes(refuseCoreAdminPasswordReset)
+    )
+    expect(hits.map((r) => [r.matcher, r.methods ?? r.method])).toEqual([
+      ["/admin/users/:id/reset-password", ["POST"]],
     ])
   })
 })
