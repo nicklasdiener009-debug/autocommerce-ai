@@ -14,6 +14,8 @@ export type Seller = {
   returnAddress: string
   /** Delivery time in working days (shipping page). */
   deliveryDays: string
+  /** Accepted payment methods, as enabled in Stripe (§ 312j(1) BGB). */
+  paymentMethods: string
   /** True while at least one required field is still a placeholder. */
   incomplete: boolean
 }
@@ -31,6 +33,7 @@ const FIELDS = {
   representative: "LEGAL_SELLER_REPRESENTATIVE",
   returnAddress: "LEGAL_RETURN_ADDRESS",
   deliveryDays: "LEGAL_DELIVERY_DAYS",
+  paymentMethods: "LEGAL_PAYMENT_METHODS",
 } as const
 
 const REQUIRED: (keyof typeof FIELDS)[] = [
@@ -38,6 +41,7 @@ const REQUIRED: (keyof typeof FIELDS)[] = [
   "address",
   "email",
   "deliveryDays",
+  "paymentMethods",
 ]
 
 // Control characters and angle brackets never belong in these values.

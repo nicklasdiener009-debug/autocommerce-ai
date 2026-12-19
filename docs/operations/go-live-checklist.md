@@ -55,6 +55,7 @@ Order and evidence: [activation-checklist step 4](activation-checklist.md#4-sche
 | `STOREFRONT_INDEXING` | `1` to allow indexing | default off: site stays `noindex`, `robots.txt` disallows all. Turn on only after sections D and F |
 | `LEGAL_SELLER_NAME`, `LEGAL_SELLER_ADDRESS`, `LEGAL_SELLER_EMAIL`, `LEGAL_SELLER_PHONE`, `LEGAL_SELLER_KVK`, `LEGAL_SELLER_REGISTER`, `LEGAL_SELLER_VAT_ID`, `LEGAL_SELLER_REPRESENTATIVE`, `LEGAL_RETURN_ADDRESS`, `LEGAL_DELIVERY_DAYS` (storefront, legal pages AG-013-19b) | seller name, address, contact, register and VAT number in the imprint and terms; return address; delivery time | real company data, no placeholders (`apps/storefront/.env.example`) |
 | `LEGAL_DELIVERY_DAYS` (branch) | delivery time shown in the terms | must match what the supplier can deliver |
+| `LEGAL_PAYMENT_METHODS` (storefront, B162-04) | accepted payment methods shown in the terms (§ 312j(1) BGB) | must list exactly the methods enabled in the Stripe dashboard |
 
 - [ ] Every variable above is set in the real environment file.
 - [ ] No value is a placeholder (`replace-with-...`, `example`, `changeme`).

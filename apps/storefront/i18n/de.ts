@@ -42,7 +42,7 @@ export const de: Dictionary = {
     checkoutPricesNote:
       "Alle Preise inklusive MwSt. Die Versandkosten siehst du in der Zusammenfassung, bevor du bestellst.",
     checkoutWithdrawalNote:
-      "Informationen zu deinem Widerrufsrecht findest du in der Widerrufsbelehrung. Dort gibt es auch das Muster-Widerrufsformular. [PLATZHALTER: Texte vor dem Livegang juristisch prüfen lassen]",
+      "Informationen zu deinem Widerrufsrecht findest du in der Widerrufsbelehrung. Dort gibt es auch das Muster-Widerrufsformular.",
     checkoutLinksIntro: "Rechtliche Informationen",
     pageBack: "Zurück zum Shop",
   },

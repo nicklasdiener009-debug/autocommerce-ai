@@ -14,6 +14,7 @@ const full = readSeller({
   LEGAL_SELLER_ADDRESS: "Teststraat 1, 1234 AB Teststad",
   LEGAL_SELLER_EMAIL: "info@example.invalid",
   LEGAL_DELIVERY_DAYS: "2-4",
+  LEGAL_PAYMENT_METHODS: "Kreditkarte",
 })
 
 function text(locale: "nl" | "de", seller = full) {
@@ -92,6 +93,110 @@ describe("legal pages", () => {
     const body = text("de")
     expect(body).toMatch(/\bdu\b|\bdein/)
     expect(body).not.toMatch(/\bSie\b|\bIhre?[mnrs]?\b/)
+  })
+})
+
+// B162-04 legal self-review: each check names its primary source.
+describe("legal self-review B162-04", () => {
+  it("withdrawal text keeps the model sentences (CRD Annex I(A); Anlage 1 zu Art. 246a § 1 Abs. 2 EGBGB)", () => {
+    const de_ = text("de")
+    expect(de_).toMatch(/Zur Wahrung der Widerrufsfrist reicht es aus/)
+    expect(de_).toMatch(
+      /in keinem Fall werden dir wegen dieser Rückzahlung Entgelte berechnet/
+    )
+    expect(de_).toMatch(/Die Frist ist gewahrt, wenn du die Waren vor Ablauf/)
+    expect(de_).toMatch(/günstigste Standardlieferung/)
+    const nl_ = text("nl")
+    expect(nl_).toMatch(/volstaat het dat je je mededeling/)
+    expect(nl_).toMatch(/in geen geval worden je voor die terugbetaling kosten/)
+    expect(nl_).toMatch(/op tijd als je de zaken terugstuurt/)
+    expect(nl_).toMatch(/goedkoopste standaardlevering/)
+  })
+
+  it("terms explain the technical steps, corrections, storage and language (Art. 246c EGBGB; art. 6:227b BW)", () => {
+    for (const [locale, re] of [
+      [
+        "de",
+        [
+          /Zahlungspflichtig bestellen/,
+          /Eingabefehler korrigieren/,
+          /Vertragstext/,
+          /Vertragssprache ist Deutsch/,
+          /Verhaltenskodex/,
+        ],
+      ],
+      [
+        "nl",
+        [
+          /Bestelling met betalingsverplichting/,
+          /Invoerfouten herstellen/,
+          /Wij bewaren de overeenkomst/,
+          /in het Nederlands gesloten/,
+          /gedragscode/,
+        ],
+      ],
+    ] as const) {
+      const t = text(locale)
+      for (const r of re) expect(t, `${locale} ${r}`).toMatch(r)
+    }
+  })
+
+  it("terms name the accepted payment methods, placeholder when unset (§ 312j(1) BGB)", () => {
+    expect(text("de")).toContain("Akzeptierte Zahlungsarten: Kreditkarte.")
+    expect(text("nl")).toContain("Geaccepteerde betaalmethoden: Kreditkarte.")
+    const noMethods = readSeller({
+      LEGAL_SELLER_NAME: "a",
+      LEGAL_SELLER_ADDRESS: "b",
+      LEGAL_SELLER_EMAIL: "c",
+      LEGAL_DELIVERY_DAYS: "2",
+    })
+    expect(noMethods.incomplete).toBe(true)
+    expect(text("de", noMethods)).toContain(
+      `Akzeptierte Zahlungsarten: ${PLACEHOLDER}`
+    )
+  })
+
+  it("privacy notice covers Art. 13 GDPR items (logs, objection, consent withdrawal, requirement, no automated decisions)", () => {
+    for (const [locale, re] of [
+      [
+        "de",
+        [
+          /lit\. f/,
+          /Art\. 21 DSGVO/,
+          /mit Wirkung für die Zukunft widerrufen/,
+          /Ohne sie können wir deine Bestellung nicht annehmen/,
+          /Art\. 22 DSGVO/,
+          /Standardvertragsklauseln/,
+        ],
+      ],
+      [
+        "nl",
+        [
+          /sub f/,
+          /art\. 21 AVG/,
+          /Toestemming .* kun je altijd intrekken/,
+          /Zonder deze gegevens kunnen we je bestelling niet aannemen/,
+          /art\. 22 AVG/,
+          /modelcontractbepalingen/,
+        ],
+      ],
+    ] as const) {
+      const t = text(locale)
+      for (const r of re) expect(t, `${locale} ${r}`).toMatch(r)
+    }
+  })
+
+  it("never makes a return pre-announcement a condition of withdrawal (Art. 11(1) CRD)", () => {
+    expect(text("de")).toMatch(/keine Voraussetzung für deinen Widerruf/)
+    expect(text("nl")).toMatch(/geen voorwaarde voor je herroeping/)
+  })
+
+  it("checkout notes carry no lawyer-review placeholder", () => {
+    for (const d of [de, nl]) {
+      expect(d.legal.checkoutWithdrawalNote).not.toMatch(
+        /PLATZHALTER|PLACEHOLDER/
+      )
+    }
   })
 })
 

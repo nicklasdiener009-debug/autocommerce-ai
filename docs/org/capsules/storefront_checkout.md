@@ -26,6 +26,7 @@ Last verified: 33cb9017 (PR 120 head, branch claude/prompt-009-015-wave-2c). Pat
 - Order-status states fff2b28c (IR-104); B116-04 checkout errors; B116-05 order-status UX; B114-08 checkout races (IR-114).
 
 ## Gotchas
+- Legal pages: LEGAL_PAYMENT_METHODS is required (terms); see docs/legal/self-review-B162-04.md for open legal items (withdrawal button, GPSR).
 - Playwright e2e uses fixed locators (B107-01); storefront has its own lint (B105-04).
 
 ## Update rule

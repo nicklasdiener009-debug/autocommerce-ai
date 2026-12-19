@@ -42,7 +42,7 @@ export const nl: Dictionary = {
     checkoutPricesNote:
       "Alle prijzen zijn inclusief btw. De verzendkosten zie je in het overzicht voordat je bestelt.",
     checkoutWithdrawalNote:
-      "Informatie over je herroepingsrecht vind je bij het herroepingsrecht, samen met het modelformulier. [PLACEHOLDER: teksten voor de livegang juridisch laten controleren]",
+      "Informatie over je herroepingsrecht vind je bij het herroepingsrecht, samen met het modelformulier.",
     checkoutLinksIntro: "Juridische informatie",
     pageBack: "Terug naar de winkel",
   },
