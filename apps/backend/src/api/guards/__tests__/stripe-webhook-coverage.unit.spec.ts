@@ -246,6 +246,17 @@ describe("events passed through to Medusa (replay: exactly one effect)", () => {
     expect(mockApplyRefund).not.toHaveBeenCalled()
   })
 
+  it("a redelivery that B183-09 ignores (state already failed) still reaches the recorder, which finishes a half-done reversal", async () => {
+    const w = world()
+    mockApplyRefund.mockResolvedValue({
+      result: "ignored",
+      refund_request_id: "pprfd_1",
+    })
+    const r = await deliver(w, refundEvent("evt_b6", "refund.failed"))
+    expect(r.res.statusCode).toBe(200)
+    expect(mockRecordFailure).toHaveBeenCalledTimes(1)
+  })
+
   it("a refund booked succeeded that Stripe reports failed: B183-09 escalates and the B134-09 recorder reverses it; a recorder error answers 500", async () => {
     const w = world()
     mockApplyRefund.mockResolvedValue({
