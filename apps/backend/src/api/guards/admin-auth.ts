@@ -31,6 +31,13 @@ export async function liveAdminUser(
     next()
     return
   }
+  // No auth_context: Medusa left this route unauthenticated on purpose
+  // (GET /admin/feature-flags, loaded before login). Routes that need
+  // credentials were already refused by Medusa's own authenticate.
+  if (!(req as MedusaRequest & { auth_context?: unknown }).auth_context) {
+    next()
+    return
+  }
   await liveAdminActor(req, res, next)
 }
 
@@ -103,6 +110,13 @@ export function passwordPolicy(
   res: MedusaResponse,
   next: MedusaNextFunction
 ): void {
+  // Admin credentials only: customers keep Medusa's own rules (B171-08).
+  if (
+    (req.originalUrl ?? req.url ?? "").split("?")[0].split("/")[2] !== "user"
+  ) {
+    next()
+    return
+  }
   const body = (req.body ?? {}) as { password?: unknown; email?: unknown }
   const problem = passwordProblem(
     body.password,
