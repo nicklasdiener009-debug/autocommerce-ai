@@ -31,6 +31,19 @@ const check = (over: Partial<Parameters<typeof checkProposal>[0]> = {}) =>
     ...over,
   })
 
+const DESIGN = {
+  hypothesis: "A slightly higher price keeps conversion and lifts margin.",
+  target_population: "all_visitors",
+  period: {
+    starts_at: "2027-01-10T00:00:00Z",
+    ends_at: "2027-02-10T00:00:00Z",
+  },
+  guardrails: { min_margin_bp: 2000, max_arm_deviation_bp: 1000 },
+  min_evidence: { min_orders_per_arm: 100, min_days: 14 },
+  stopping_conditions: ["margin_below_guardrail", "period_end"],
+  outcome_analysis: "two_proportion_z",
+}
+
 describe("majorToMinor", () => {
   it.each([
     [25, 2500],
@@ -438,6 +451,7 @@ describe("request schemas", () => {
         { label: "control", price_minor: 2500 },
         { label: "higher", price_minor: 2700 },
       ],
+      design: DESIGN,
     }
     expect(experimentBody.safeParse(e).success).toBe(true)
     expect(
