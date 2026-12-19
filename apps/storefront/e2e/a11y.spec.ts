@@ -70,11 +70,11 @@ for (const locale of ["nl", "de"] as Locale[]) {
     await openCart(page)
     await scan(page, `${locale} cart`)
     await tid(page, T.checkoutButton).click()
-    await expect(page.locator('main').locator('[name="email"]')).toBeVisible()
+    await expect(page.locator("main").locator('[name="email"]')).toBeVisible()
     await scan(page, `${locale} checkout form`)
 
     // Error state: aria on the validation message.
-    await page.locator('main').locator('[name="email"]').fill("not-an-email")
+    await page.locator("main").locator('[name="email"]').fill("not-an-email")
     await tid(page, T.checkoutSubmit).click()
     await expect(tid(page, T.checkoutError).first()).toBeVisible()
     await scan(page, `${locale} checkout with errors`)

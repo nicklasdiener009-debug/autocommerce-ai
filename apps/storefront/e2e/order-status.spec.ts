@@ -91,7 +91,9 @@ test.describe("order page journey on a mock backend", () => {
 
       await tid(page, "request-cancel").click()
       await expect(tid(page, "request-form")).toBeVisible()
-      await page.locator('main input[name="email"]').fill("someone.else@example.com")
+      await page
+        .locator('main input[name="email"]')
+        .fill("someone.else@example.com")
       await tid(page, "request-submit").click()
       await expect(tid(page, "request-error")).toBeVisible()
       await page.locator('main input[name="email"]').fill(MOCK_EMAIL)
