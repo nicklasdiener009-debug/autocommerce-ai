@@ -28,6 +28,7 @@ Last verified: 33cb9017 (PR 120 head, branch claude/prompt-009-015-wave-2c). Pat
 
 ## Gotchas
 - Case-insensitive cancel guard was a High (fixed db20c121). Supplier-cancelled lines count as returned for shipping refund (IR-111).
+- B171-11: closing a received return with no refund goes only through flows advanceReturn -> module closeReturn (src/modules/post-purchase/service.ts), which creates the capped `customer_return` refund (key `return_close:<return>`) and closes in one transaction; module advanceReturn(closed) answers 409 close_needs_refund. Cap 0 closes refund-free. A failed refund closes nothing and opens one retry-eligible `refund_failed` exception (dedupe `return_close_refund:<return>`).
 
 ## Update rule
 - Whoever changes this module updates this file and bumps Last verified to their head sha.
