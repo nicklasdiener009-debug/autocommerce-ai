@@ -26,6 +26,10 @@ import {
   shippingOptionPrices,
 } from "../lib/markets/shipping"
 import { DEMO_PRODUCTS, type DemoProduct } from "./demo-catalogue"
+import {
+  seedSyntheticSupplier,
+  syntheticSupplierEnabled,
+} from "./seed-demo-supplier"
 
 /**
  * Idempotent demo seed (first-shopping-journey.md section 3, market-and-
@@ -38,6 +42,8 @@ import { DEMO_PRODUCTS, type DemoProduct } from "./demo-catalogue"
  * tax region `country_code`, translation `reference_id` + `locale_code`).
  *
  * Run: pnpm --filter @autocommerce/backend seed:demo
+ * Rehearsals: SEED_SYNTHETIC_SUPPLIER=1 adds a synthetic supplier with routable
+ * offers (seed-demo-supplier.ts, test only, ignored in production).
  */
 
 export const SALES_CHANNEL_NAME = "AutoCommerce Demo"
@@ -99,7 +105,7 @@ export type SeedResult = {
 
 export async function seedDemo(
   container: MedusaContainer,
-  options: { secondStore?: boolean } = {}
+  options: { secondStore?: boolean; syntheticSupplier?: boolean } = {}
 ): Promise<SeedResult> {
   const logger = container.resolve(ContainerRegistrationKeys.LOGGER) as Logger
   const query = container.resolve(ContainerRegistrationKeys.QUERY)
@@ -471,6 +477,11 @@ export async function seedDemo(
     ? await seedSecondStore(container, location.id, count)
     : undefined
 
+  // 9b. Synthetic supplier offers (test-only flag, B185-11)
+  if (options.syntheticSupplier) {
+    await seedSyntheticSupplier(container, count)
+  }
+
   // 9. Translations (Translation Module, exact locale codes nl-NL and de-DE)
   await seedTranslations(container, translationModule, query, logger)
 
@@ -658,6 +669,7 @@ export default async function seedDemoScript({ container }: ExecArgs) {
   // The demo script seeds both stores; SEED_SECOND_STORE=0 seeds only one.
   const result = await seedDemo(container, {
     secondStore: process.env.SEED_SECOND_STORE !== "0",
+    syntheticSupplier: syntheticSupplierEnabled(),
   })
   logger.info(
     `[seed-demo] done: sales_channel=${result.sales_channel_id} regions=${Object.values(result.region_ids).join(",")} created=${JSON.stringify(result.created)}`

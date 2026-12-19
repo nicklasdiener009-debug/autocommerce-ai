@@ -67,6 +67,7 @@ Every environment variable read by the backend and storefront source. A test (`s
 | `RESEARCH_RULES_JSON` | `apps/backend/src/lib/research/rules.ts` | see source and go-live checklist |
 | `RETENTION_ORDER_EMAIL_YEARS` | `apps/backend/src/lib/retention/policy.ts` | may only lengthen the per-market fiscal retention (years) of the order e-mail before anonymisation, never shorten it |
 | `SEED_SECOND_STORE` | `apps/backend/src/scripts/seed-demo.ts` | see source and go-live checklist |
+| `SEED_SYNTHETIC_SUPPLIER` | `apps/backend/src/scripts/seed-demo.ts` | test only: `1` seeds the synthetic supplier (launch-rehearsal.md) |
 | `SMTP_HOST` | `apps/backend/src/lib/marketing-ops/mail-boot.ts` | see source and go-live checklist |
 | `SMTP_PASSWORD` | `apps/backend/src/modules/notifications/providers/email/options.ts` | secret; never commit |
 | `SMTP_PORT` | `apps/backend/src/modules/notifications/providers/email/options.ts` | see source and go-live checklist |
