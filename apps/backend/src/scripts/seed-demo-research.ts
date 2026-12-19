@@ -148,10 +148,32 @@ export async function seedSyntheticResearchHistory(
     }
   }
 
-  // 5. Generate and score through the real research service
+  // 5. Generate and score through the real research service. Generation walks
+  // every supplier's links, so it runs only when no other supplier has linked
+  // products (a database with real suppliers is never touched), and scoring
+  // is limited to the synthetic supplier's candidates.
+  const others = await catalogue.listSupplierProductLinks(
+    { supplier_id: { $ne: SYNTHETIC_SUPPLIER_ID }, product_id: { $ne: null } },
+    { take: 1 }
+  )
+  if (others.length) {
+    logger.info(
+      "[seed-demo] research history: other suppliers have linked products, generate/score skipped"
+    )
+    return { generated: 0, scored: 0 }
+  }
   const deps = containerResearchDeps(container)
   const gen = await generateCandidates(deps, SEED_RESEARCH_ACTOR)
-  const scored = await scoreCandidates(deps, { actor: SEED_RESEARCH_ACTOR })
+  const mine = await deps.store.listCandidates(
+    { link_ids: links.map((l) => l.id) },
+    { skip: 0, take: links.length || 1 }
+  )
+  const scored = mine.length
+    ? await scoreCandidates(deps, {
+        candidate_ids: mine.map((c) => c.id),
+        actor: SEED_RESEARCH_ACTOR,
+      })
+    : { scored: [] as unknown[] }
   logger.info(
     `[seed-demo] research history: ${gen.created.length} candidates created, ${scored.scored.length} scored (TEST ONLY)`
   )
