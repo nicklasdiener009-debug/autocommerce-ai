@@ -83,6 +83,25 @@ SPECS = [
     ("SUPPORT_INTAKE_SWEEP", "enum", False, ("off", "dry", "on"), "branch: support intake sweep"),
     ("FINANCE_LEDGER_BACKFILL", "enum", False, ("off", "dry", "on"), "branch: ledger backfill job"),
     ("COMMERCE_CEO_SCHEDULE", "enum", False, ("off", "on"), "gates the two commerce-ceo jobs"),
+    ("ORDER_LINK_SECRET", "secret", True, None, "signs order status links in mails (no secret = no link)"),
+    ("LEGAL_SELLER_NAME", "text", True, None, "legal seller on invoices (B161-04)"),
+    ("LEGAL_SELLER_STREET", "text", True, None, "legal seller address on invoices"),
+    ("LEGAL_SELLER_POSTAL_CODE", "text", True, None, "legal seller address on invoices"),
+    ("LEGAL_SELLER_CITY", "text", True, None, "legal seller address on invoices"),
+    ("LEGAL_SELLER_COUNTRY", "text", True, None, "legal seller country on invoices"),
+    ("LEGAL_SELLER_VAT_ID", "text", True, None, "legal seller VAT id on invoices"),
+    ("LEGAL_SELLER_EMAIL", "text", False, None, "seller contact e-mail on invoices"),
+    ("LEGAL_SELLER_REGISTRATION", "text", False, None, "company registration number on invoices"),
+    ("LEGAL_SELLER_KEY", "text", False, None, "invoice number sequence key (default 'default')"),
+    ("OWNER_ALERT_EMAIL", "text", False, None, "owner alerts and digest fallback"),
+    ("OWNER_DIGEST_EMAIL", "text", False, None, "weekly digest recipient"),
+    ("ORDER_OPS_SCHEDULE", "enum", False, ("off", "on"), "gates the order ops sweeps"),
+    ("OWNER_DIGEST_SCHEDULE", "enum", False, ("off", "on"), "gates the weekly owner digest"),
+    ("POST_PURCHASE_SCHEDULE", "enum", False, ("off", "on"), "gates the post-purchase job"),
+    ("ORDER_LOCK_LEASE_SECONDS", "number", False, None, "order lock lease (default 60)"),
+    ("ORDER_LOCK_WAIT_SECONDS", "number", False, None, "order lock wait"),
+    ("RETENTION_ORDER_EMAIL_YEARS", "number", False, None, "order e-mail retention years (default per market)"),
+    ("ALERT_WEBHOOK_URL", "text", False, None, "optional alert webhook"),
 ]
 
 # Names read on main that need no go-live check (tuning, fixtures, tests, import helpers).
@@ -96,8 +115,20 @@ IGNORED = {
     "SUPPLIER_API_HOSTS", "SUPPLIER_FEED_DIR", "SUPPLIER_ORDER_ALLOW_SPLIT",
     "SUPPLIER_RECONCILE_SETTLE_MS", "SUPPLIER_TEST_ALLOW_LOCALHOST",
     "SUPPORT_CONTACT_EMAIL_RATE_LIMIT", "SUPPORT_CONTACT_IP_RATE_LIMIT", "TEST_TYPE",
+    "ALERT_WEBHOOK_ENABLED", "STOREFRONT_IMAGE_HOSTS", "FINANCE_LEDGER_BACKFILL_DAYS", "LATE_SHIPMENT_SLA_DAYS", "SUPPLIER_COST_TOLERANCE_MINOR",
+    "STRIPE_FIXTURE_API_URL", "SUPPLIER_STOCK_ALERTS_ENABLED", "SUPPLIER_STOCK_ALERT_LOW_THRESHOLD",
+    "SUPPLIER_STOCK_ALERT_MAX_AGE_MINUTES", "PRICING_COST_MAX_AGE_S", "STORE_MAX_CART_LINES",
     "MEDUSA_DISABLE_TELEMETRY", "MARKETING_SWEEP_MAX", "AC_E2E_FIXTURES", "MARKETING_MAIL_CATCHER_FILE", "SEED_SECOND_STORE", "TZ",
 }
+
+# Per-endpoint tuning and test-only names that need no go-live check.
+IGNORED_SUFFIXES = ("_RATE_LIMIT", "_COOLDOWN_SECONDS")
+IGNORED_PREFIXES = ("E2E_", "SUPPLIER_ACME_")
+
+
+def is_ignored(name: str) -> bool:
+    return name in IGNORED or name.endswith(IGNORED_SUFFIXES) or name.startswith(IGNORED_PREFIXES)
+
 
 # job name -> (cron, gate variable and required value or None)
 JOBS = [

@@ -54,6 +54,7 @@ Order and evidence: [activation-checklist step 4](activation-checklist.md#4-sche
 | `STOREFRONT_SITE_URL` | public https origin | search engines index only if this **and** the next one are set |
 | `STOREFRONT_INDEXING` | `1` to allow indexing | default off: site stays `noindex`, `robots.txt` disallows all. Turn on only after sections D and F |
 | `LEGAL_SELLER_NAME`, `LEGAL_SELLER_ADDRESS`, `LEGAL_SELLER_EMAIL`, `LEGAL_SELLER_PHONE`, `LEGAL_SELLER_KVK`, `LEGAL_SELLER_REGISTER`, `LEGAL_SELLER_VAT_ID`, `LEGAL_SELLER_REPRESENTATIVE`, `LEGAL_RETURN_ADDRESS`, `LEGAL_DELIVERY_DAYS` (storefront, legal pages AG-013-19b) | seller name, address, contact, register and VAT number in the imprint and terms; return address; delivery time | real company data, no placeholders (`apps/storefront/.env.example`) |
+| `LEGAL_SELLER_NAME`, `_STREET`, `_POSTAL_CODE`, `_CITY`, `_COUNTRY`, `_VAT_ID` (backend invoices, B161-04) | legal seller on invoices; preflight BLOCKs when missing | real company data, no placeholders (`apps/backend/.env.example`) |
 | `LEGAL_DELIVERY_DAYS` (branch) | delivery time shown in the terms | must match what the supplier can deliver |
 
 - [ ] Every variable above is set in the real environment file.
