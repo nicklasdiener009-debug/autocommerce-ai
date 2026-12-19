@@ -228,12 +228,14 @@ export function returnRefundCap(input: {
    */
   other_refunds_minor?: number
   /**
-   * Units of the order that the supplier cancelled and that the customer was
-   * refunded for (B125-07, coordinator rule on IR-W2-111 L3'). They count as
-   * already back and refunded: they are in the line base (a return of them
-   * adds nothing) and towards the full withdrawal that earns the shipping.
-   * The service passes them only when the order has a committed
-   * `order_cancelled` refund.
+   * Units of the order that the supplier cancelled (never delivered), from
+   * supplierCancelledQuantities (B165-06 reader, bounded by ordered minus
+   * units still delivered) and passed by the service only when the order has
+   * a committed `order_cancelled` refund (B125-07, coordinator rule on
+   * IR-W2-111 L3'). They count as already back and refunded: they are in the
+   * line base (a return of them adds nothing to lines_minor) and towards the
+   * full withdrawal that earns the shipping (withdrawalComplete). The
+   * shipping stays capped by the shipping paid and the order room above.
    */
   cancelled?: readonly QtyLine[]
 }): { lines_minor: number; shipping_minor: number; max_minor: number } {
@@ -266,9 +268,10 @@ export function returnRefundCap(input: {
     const after = Math.min(before + r.quantity, o.quantity)
     lines_minor += value(o, after) - value(o, before)
   }
-  const all = sumQty([...settled, input.lines])
-  const complete = input.ordered.every(
-    (o) => (all.get(o.order_line_id) ?? 0) >= o.quantity
+  const complete = withdrawalComplete(
+    input.ordered,
+    [...input.earlier, input.lines],
+    input.cancelled ?? []
   )
   let shipping_minor = 0
   if (complete) {
@@ -295,31 +298,68 @@ export function returnRefundCap(input: {
   }
 }
 
+// ----- supplier-cancelled lines (B165-06) -----------------------------------------
+
 /**
- * B125-07: the order's units that the supplier cancelled, for
- * `returnRefundCap({ cancelled })`. A line counts only while every supplier
- * order that holds it is `cancelled`: a line that another supplier order
- * still holds (re-routed, rejected, shipped, ...) may reach the customer,
- * so it is not counted (conservative: no early shipping refund).
+ * B165-06: true when every unit of the order is back (in `returned`) or was
+ * cancelled by the supplier (in `cancelled`, never delivered). Coordinator
+ * decision 12 Dec: supplier-cancelled lines count as returned for the
+ * shipping refund, so a withdrawal of every delivered unit refunds the
+ * standard shipping. Cancelled units are clamped to the ordered quantity.
  */
-export function supplierCancelledUnits(
-  supplierOrders: readonly {
-    status: string
-    items: readonly QtyLine[]
-  }[]
+export function withdrawalComplete(
+  ordered: readonly QtyLine[],
+  returned: readonly (readonly QtyLine[])[],
+  cancelled: readonly QtyLine[]
+): boolean {
+  const back = sumQty(returned)
+  const gone = sumQty([cancelled])
+  return ordered.every(
+    (o) =>
+      (back.get(o.order_line_id) ?? 0) +
+        Math.min(gone.get(o.order_line_id) ?? 0, o.quantity) >=
+      o.quantity
+  )
+}
+
+/** Supplier-order statuses that never deliver the goods and are not cancelled. */
+const NOT_DELIVERING = ["cancelled", "rejected"] as const
+
+/**
+ * B165-06: units per order line the supplier cancelled and that no supplier
+ * order still delivers. Input: the order's line quantities and every item of
+ * every supplier order of the customer order, with its supplier order's
+ * status. Per line: max(0, min(units on `cancelled` supplier orders, ordered
+ * - units on supplier orders that still deliver)). The ordered bound matters
+ * when a line is re-sourced more than once (IR-W2-191 M1: two cancelled and
+ * one delivered supplier order of the same 3 units = 0 cancelled, not 3).
+ * A parked `cancellation_requested` still delivers as far as we know, so it
+ * covers units and does not count; `rejected` neither counts nor covers
+ * (conservative: no shipping refund on it). Lines with 0 are left out.
+ */
+export function supplierCancelledQuantities(
+  ordered: readonly QtyLine[],
+  items: readonly { order_line_id: string; quantity: number; status: string }[]
 ): QtyLine[] {
-  const held = new Set<string>()
   const cancelled = new Map<string, number>()
-  for (const so of supplierOrders)
-    for (const i of so.items ?? []) {
-      if (so.status !== "cancelled") held.add(i.order_line_id)
-      else if (Number.isSafeInteger(i.quantity) && i.quantity > 0)
-        cancelled.set(
-          i.order_line_id,
-          (cancelled.get(i.order_line_id) ?? 0) + i.quantity
-        )
-    }
-  return [...cancelled]
-    .filter(([line]) => !held.has(line))
-    .map(([order_line_id, quantity]) => ({ order_line_id, quantity }))
+  const live = new Map<string, number>()
+  for (const i of items) {
+    if (!(Number.isSafeInteger(i.quantity) && i.quantity > 0)) continue
+    const m =
+      i.status === "cancelled"
+        ? cancelled
+        : (NOT_DELIVERING as readonly string[]).includes(i.status)
+          ? null
+          : live
+    if (m) m.set(i.order_line_id, (m.get(i.order_line_id) ?? 0) + i.quantity)
+  }
+  const out: QtyLine[] = []
+  for (const o of ordered) {
+    const q = Math.min(
+      cancelled.get(o.order_line_id) ?? 0,
+      o.quantity - (live.get(o.order_line_id) ?? 0)
+    )
+    if (q > 0) out.push({ order_line_id: o.order_line_id, quantity: q })
+  }
+  return out
 }

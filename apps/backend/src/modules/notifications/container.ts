@@ -8,12 +8,18 @@ import {
 } from "../../lib/ops/exception-port"
 import { pauseCheck } from "../../lib/ops/pause-guard"
 import { STORE_LAUNCH_MODULE } from "../store-launch/setup"
+import { MARKETING_OPS_MODULE } from "../marketing-ops"
+import { consentHashKey, subjectKey } from "../../lib/marketing-ops/consent"
 import { AC_NOTIFICATIONS_MODULE } from "."
 import { prepareCustomer, statusLinkFor } from "./customer-container"
 import type { StatusLinkFn } from "./customer-container"
 import type { DispatchDeps, Prepared } from "./dispatch"
 import { attemptDispatch, enqueueAndAttempt } from "./dispatch"
-import { openUnreconciledException } from "./unreconciled-exception"
+import {
+  cartForGoneSession,
+  openUnreconciledException,
+} from "./unreconciled-exception"
+import type { GoneSessionHint } from "./unreconciled-exception"
 import type AcNotificationsModuleService from "./service"
 import {
   emailLocale,
@@ -76,6 +82,75 @@ export function messagePauseCheck(container: {
       }
     }
     return isPaused({ action, store_id })
+  }
+}
+
+/**
+ * Hard-bounce check for customer mail (B115-01): the store is resolved from
+ * the order's sales channel as for pauses; no store, no marketing-ops module
+ * or any failure answers false (the mail is sent).
+ */
+export function hardBounceCheck(container: {
+  resolve: (key: string) => unknown
+}): (to: string, s: { sales_channel_id: string | null }) => Promise<boolean> {
+  return async (to, { sales_channel_id }) => {
+    if (!sales_channel_id) return false
+    const key = consentHashKey()
+    if (!key) return false
+    const stores = container.resolve(STORE_LAUNCH_MODULE) as StoreByChannel & {
+      getStore?(id: string): Promise<{ id: string }>
+    }
+    const store_id =
+      (await stores.findStoreByChannel(sales_channel_id))?.id ??
+      // Same fallback as the pause check: a scope id may already be a store
+      // id. B132-08 (IR-W2-102 L4): a Medusa sales channel id (sc_...) is
+      // never a store id, so it is not looked up as one.
+      (stores.getStore && !sales_channel_id.startsWith("sc_")
+        ? (await stores.getStore(sales_channel_id).catch(() => null))?.id
+        : null) ??
+      null
+    if (!store_id) return false
+    const ops = container.resolve(MARKETING_OPS_MODULE) as {
+      isHardBounced(store: string, subject: string): Promise<boolean>
+    }
+    return ops.isHardBounced(store_id, subjectKey(store_id, to, key))
+  }
+}
+
+/**
+ * Opens one `governance_denied` exception (reason customer_message_undeliverable)
+ * for customer mail skipped because the recipient hard-bounced, so an operator
+ * contacts the customer another way (IR-W2-102 M1). Identifiers only. Throws
+ * when it cannot open it (dispatch then retries the row).
+ */
+export function hardBouncedException(container: {
+  resolve: (key: string) => unknown
+}): (
+  row: { id: string; template: string; subject_id: string; created_at?: Date },
+  s: { action: string; sales_channel_id: string | null }
+) => Promise<void> {
+  return async (row, { action, sales_channel_id }) => {
+    const port = container.resolve(EXCEPTION_PORT_KEY) as ExceptionPort
+    const store = sales_channel_id
+      ? await (
+          container.resolve(STORE_LAUNCH_MODULE) as StoreByChannel
+        ).findStoreByChannel(sales_channel_id)
+      : null
+    await port.open({
+      kind: "governance_denied",
+      severity: "medium",
+      store_id: store?.id ?? "global",
+      order_id: row.template === ORDER_CONFIRMATION ? row.subject_id : null,
+      subject_type: "notification_dispatch",
+      subject_id: row.id,
+      dedupe_key: `notification-hard-bounced:${row.id}`,
+      reason_code: "customer_message_undeliverable",
+      evidence: { dispatch_id: row.id, template: row.template, action },
+      responsible_role: "operations",
+      recommended_action: "contact_customer_manually",
+      retry_eligible: false,
+      approval_required: false,
+    })
   }
 }
 
@@ -271,10 +346,29 @@ async function orderIdForCart(
   return data[0]?.order_id ?? null
 }
 
+/** True when one of the order's payments came from this payment session. */
+async function orderPaidBySession(
+  query: Query,
+  orderId: string,
+  paymentSessionId: string
+): Promise<boolean> {
+  const { data } = await query.graph({
+    entity: "order",
+    fields: ["id", "payment_collections.payments.payment_session_id"],
+    filters: { id: orderId },
+  })
+  return (data[0]?.payment_collections ?? []).some((pc: any) =>
+    (pc?.payments ?? []).some(
+      (p: any) => p?.payment_session_id === paymentSessionId
+    )
+  )
+}
+
 export async function prepareOpsUnreconciled(
   query: Query,
   paymentSessionId: string,
-  env: NodeJS.ProcessEnv = process.env
+  env: NodeJS.ProcessEnv = process.env,
+  goneCart?: (paymentSessionId: string) => Promise<string | null>
 ): Promise<Prepared> {
   const to = env.NOTIFY_OPERATOR_EMAIL
   if (!to || !EMAIL.test(to)) {
@@ -287,36 +381,56 @@ export async function prepareOpsUnreconciled(
       "amount",
       "currency_code",
       "payment_collection_id",
+      "deleted_at",
       "payment.id",
       "payment.captured_at",
     ],
     filters: { id: paymentSessionId },
+    // B171-01: a paid session that was deleted (replaced) is still alerted.
+    withDeleted: true,
   })
   const session = data[0]
-  if (!session) {
+  // B171-01: Medusa hard-deletes replaced sessions; a paid one is still
+  // alerted, with the cart from the checkout-start binding.
+  const goneCartId = session
+    ? null
+    : ((await goneCart?.(paymentSessionId)) ?? null)
+  if (!session && !goneCartId) {
     return { kind: "skip", reason: "session_not_found" }
   }
-  const { data: links } = await query.graph({
-    entity: "cart_payment_collection",
-    fields: ["cart_id"],
-    filters: { payment_collection_id: session.payment_collection_id },
-  })
-  const cartId = links[0]?.cart_id
+  let cartId: string | undefined = goneCartId ?? undefined
+  if (session) {
+    const { data: links } = await query.graph({
+      entity: "cart_payment_collection",
+      fields: ["cart_id"],
+      filters: { payment_collection_id: session.payment_collection_id },
+    })
+    cartId = links[0]?.cart_id
+  }
   if (!cartId) {
     return { kind: "skip", reason: "cart_not_found" }
   }
-  if (await orderIdForCart(query, cartId)) {
-    // Reconciled in the meantime (e.g. a late webhook completed the cart).
-    return { kind: "skip", reason: "reconciled" }
+  const orderId = await orderIdForCart(query, cartId)
+  if (orderId) {
+    // IR-W2-231 M1: a gone or replaced session whose cart got an order from
+    // ANOTHER session is a second charge (double submit), not reconciled.
+    const replaced = !session || !!session.deleted_at
+    if (
+      !replaced ||
+      (await orderPaidBySession(query, orderId, paymentSessionId))
+    ) {
+      // Reconciled in the meantime (e.g. a late webhook completed the cart).
+      return { kind: "skip", reason: "reconciled" }
+    }
   }
-  const capturedAt = session.payment?.captured_at
+  const capturedAt = session?.payment?.captured_at
   const payload: OpsUnreconciledData = {
     cart_id: cartId,
-    payment_session_id: session.id,
-    payment_id: session.payment?.id ?? null,
+    payment_session_id: paymentSessionId,
+    payment_id: session?.payment?.id ?? null,
     captured_at: capturedAt ? new Date(capturedAt).toISOString() : null,
-    amount: session.amount === undefined ? null : num(session.amount),
-    currency_code: session.currency_code ?? null,
+    amount: session?.amount === undefined ? null : num(session.amount),
+    currency_code: session?.currency_code ?? null,
     source: "worker",
   }
   return {
@@ -346,6 +460,8 @@ export function dispatchDeps(container: MedusaContainer): DispatchDeps {
       markDeferred: (id, a, r, at) => store.markDeferred(id, a, r, at),
     },
     isPaused: messagePauseCheck(container as never),
+    isHardBounced: hardBounceCheck(container as never),
+    onHardBounced: hardBouncedException(container as never),
     onPauseExpired: pauseExpiredException(container as never),
     onFailed: mailFailedException(container as never),
     prepare: async (template, subjectId) => {
@@ -357,7 +473,9 @@ export function dispatchDeps(container: MedusaContainer): DispatchDeps {
             statusLinkFor(container, query)
           )
         case OPS_PAYMENT_UNRECONCILED:
-          return prepareOpsUnreconciled(query, subjectId)
+          return prepareOpsUnreconciled(query, subjectId, process.env, (id) =>
+            cartForGoneSession(container, id)
+          )
         default:
           return (
             prepareCustomer(container, isCapturedOrder, template, subjectId) ??
@@ -463,21 +581,24 @@ export async function sendOrderConfirmation(
 export async function alertUnreconciled(
   container: MedusaContainer,
   paymentSessionId: string,
-  source: string
+  source: string,
+  hint?: GoneSessionHint
 ) {
   if (!SESSION_ID.test(paymentSessionId)) {
     return "skipped" as const
   }
   const deps = safeDispatchDeps(container)
   if (!deps) return "busy" as const
+  // AG-015-12b: also an operational exception for the control centre,
+  // deduplicated per payment session like the alert. Opened FIRST: for a
+  // replaced session its evidence is where the alert finds the cart
+  // (IR-W2-231 M1). Never throws.
+  await openUnreconciledException(container, paymentSessionId, source, hint)
   const result = await enqueueAndAttempt(
     deps,
     OPS_PAYMENT_UNRECONCILED,
     paymentSessionId
   )
-  // AG-015-12b: also an operational exception for the control centre,
-  // deduplicated per payment session like the alert.
-  await openUnreconciledException(container, paymentSessionId, source)
   if (result !== "duplicate") {
     deps.logger.warn(
       formatLog("notifications", "payment.unreconciled", {

@@ -112,6 +112,21 @@ describe("orderIdForRequest", () => {
     expect(mocks.sendRateLimited).toHaveBeenCalledWith(r, 7)
     expect(r.statusCode).toBe(0)
   })
+  it("uses the largest Retry-After and tolerates a decision that reads as allowed", async () => {
+    cartId = null
+    let reads = 0
+    mocks.checkLimit
+      .mockResolvedValueOnce({
+        get allowed() {
+          return reads++ === 0 ? false : true
+        },
+        retryAfterSeconds: 4,
+      })
+      .mockResolvedValueOnce({ allowed: false, retryAfterSeconds: 11 })
+    const r = res()
+    await orderIdForRequest(req({}), r)
+    expect(mocks.sendRateLimited).toHaveBeenCalledWith(r, 11)
+  })
   it("returns the order id", async () => {
     expect(await orderIdForRequest(req(), res())).toBe("order_1")
   })
@@ -193,6 +208,12 @@ describe("GET invoice pdf", () => {
       expect(r.statusCode).toBe(404)
     }
     expect(mocks.sendPdf).not.toHaveBeenCalled()
+  })
+  it("404s a request without an invoice id", async () => {
+    const r = res()
+    await pdf(req({ order_ref: "ref" }), r)
+    expect(r.statusCode).toBe(404)
+    expect(invoicing.getDocument).not.toHaveBeenCalled()
   })
   it("sends this order's document", async () => {
     const row = { order_id: "order_1" }

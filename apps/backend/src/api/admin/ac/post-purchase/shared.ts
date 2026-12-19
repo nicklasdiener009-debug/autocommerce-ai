@@ -179,7 +179,8 @@ export function routeId(
   return undefined
 }
 
-const STATUSES = new Set([400, 403, 404, 409])
+// 503: retryable read failure (supplier_orders_unreadable, IR-W2-219 M1).
+const STATUSES = new Set([400, 403, 404, 409, 503])
 /** Detail keys a refusal may carry to the client (no personal data). */
 const DETAIL_KEYS = [
   "reasons",
