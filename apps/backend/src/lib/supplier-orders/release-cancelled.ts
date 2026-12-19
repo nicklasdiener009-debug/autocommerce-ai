@@ -62,28 +62,42 @@ export async function releaseSupplierCancelledReservations(
   })
   const keys = [...new Set(held.map((r) => r.inventory_item_id))]
   let released: string[] = []
-  await (container.resolve(Modules.LOCKING) as any).execute(keys, async () => {
-    // Read the supplier orders again under the lock that the re-route
-    // reservation (reReserveRoutedLines) also holds: a generation created
-    // since the first read keeps its line reserved (fail closed).
-    const again = await cancelledInFull(
-      container,
-      so,
-      store_id,
-      order_id,
-      items
+  try {
+    await (container.resolve(Modules.LOCKING) as any).execute(
+      keys,
+      async () => {
+        // Read the supplier orders again under the lock that the re-route
+        // reservation (reReserveRoutedLines) also holds: a generation created
+        // since the first read keeps its line reserved (fail closed).
+        const again = await cancelledInFull(
+          container,
+          so,
+          store_id,
+          order_id,
+          items
+        )
+        const still = new Set(again?.lines ?? [])
+        const now = (await inventory.listReservationItems(
+          { line_item_id: lines },
+          { take: null }
+        )) as { line_item_id: string }[]
+        released = [
+          ...new Set(
+            now.map((r) => r.line_item_id).filter((l) => still.has(l))
+          ),
+        ]
+        if (released.length)
+          await inventory.deleteReservationItemsByLineItem(released)
+      }
     )
-    const still = new Set(again?.lines ?? [])
-    const now = (await inventory.listReservationItems(
-      { line_item_id: lines },
-      { take: null }
-    )) as { line_item_id: string }[]
-    released = [
-      ...new Set(now.map((r) => r.line_item_id).filter((l) => still.has(l))),
-    ]
-    if (released.length)
-      await inventory.deleteReservationItemsByLineItem(released)
-  })
+  } catch (e) {
+    // IR-W2-276 M1: the lock or a read/delete failed after the levels were
+    // pre-lowered. Raise them back to the reservations that remain (floor,
+    // never above, so right whether or not the delete ran), then rethrow so
+    // the bus retries.
+    await restoreReservedFloor(container, variantOf(lines))
+    throw e
+  }
   // Lines pre-lowered above but kept: raise their levels back to the
   // reservations (B135-08 floor, never above).
   const kept = lines.filter((l) => !released.includes(l))

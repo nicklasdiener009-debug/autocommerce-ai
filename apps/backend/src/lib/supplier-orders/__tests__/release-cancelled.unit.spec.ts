@@ -148,4 +148,26 @@ describe("releaseSupplierCancelledReservations", () => {
     ).toEqual([])
     expect(reconcile).not.toHaveBeenCalled()
   })
+
+  it("restores the floor and rethrows when the locked step fails (IR-W2-276 M1)", async () => {
+    const w = world([[A, B1("cancelled")]])
+    const locking = w.container.resolve("locking")
+    locking.execute.mockImplementationOnce(async () => {
+      throw new Error("lock conflict")
+    })
+    await expect(
+      releaseSupplierCancelledReservations(w.container, "s", "o")
+    ).rejects.toThrow("lock conflict")
+    expect(w.deleted).toEqual([])
+    expect(floor).toHaveBeenCalledWith(expect.anything(), ["v_b"])
+  })
+
+  it("locks the inventory items of the held reservations", async () => {
+    const w = world([[A, B1("cancelled")]])
+    await releaseSupplierCancelledReservations(w.container, "s", "o")
+    expect(w.container.resolve("locking").execute).toHaveBeenCalledWith(
+      ["inv_l_b"],
+      expect.any(Function)
+    )
+  })
 })
