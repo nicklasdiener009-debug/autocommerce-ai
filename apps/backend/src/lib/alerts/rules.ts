@@ -113,7 +113,6 @@ const governancePause: AlertRule = {
   },
 }
 
-export const OSS_WARN_BP = 8000
 export const BACKUP_MAX_HOURS = 26
 const RB = "docs/operations/incidents/"
 
@@ -148,15 +147,15 @@ const oversell = count("oversell", (s) => s.open_oversell, "SEV2", "Oversell det
 const ossThreshold: AlertRule = {
   id: "oss_threshold",
   evaluate(s) {
-    const bp = s.oss_threshold_bp
-    if (bp === undefined || bp < OSS_WARN_BP) return []
+    if (!s.oss_level) return []
+    const over = s.oss_level === "over"
     return [
       {
         rule: "oss_threshold",
-        severity: bp >= 10000 ? "SEV2" : "SEV3",
-        key: bp >= 10000 ? "over" : "near",
-        summary: `EU OSS threshold at ${Math.floor(bp / 100)} %. Runbook: ${RB}oss-threshold.md`,
-        details: { threshold_bp: bp, runbook: RB + "oss-threshold.md" },
+        severity: over ? "SEV2" : "SEV3",
+        key: s.oss_level,
+        summary: `EU OSS threshold ${over ? "exceeded" : "at 80 %"}. Runbook: ${RB}oss-threshold.md`,
+        details: { level: s.oss_level, runbook: RB + "oss-threshold.md" },
       },
     ]
   },

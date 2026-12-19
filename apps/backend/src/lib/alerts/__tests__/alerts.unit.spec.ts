@@ -216,11 +216,10 @@ describe("B167-01 runbook rules", () => {
       expect(c.summary).toContain(`docs/operations/incidents/${file}`)
     }
   })
-  it("oss_threshold warns at 80 % and escalates at 100 %", () => {
+  it("oss_threshold follows the open exception level", () => {
     expect(rules({}, "oss_threshold")).toEqual([])
-    expect(rules({ oss_threshold_bp: 7999 }, "oss_threshold")).toEqual([])
-    expect(rules({ oss_threshold_bp: 8000 }, "oss_threshold")[0].severity).toBe("SEV3")
-    expect(rules({ oss_threshold_bp: 10000 }, "oss_threshold")[0].severity).toBe("SEV2")
+    expect(rules({ oss_level: "warn80" }, "oss_threshold")[0].severity).toBe("SEV3")
+    expect(rules({ oss_level: "over" }, "oss_threshold")[0].severity).toBe("SEV2")
   })
   it("backup_stale fires on age over 26 h or a failure marker, not when unknown", () => {
     expect(rules({}, "backup_stale")).toEqual([])

@@ -41,8 +41,8 @@ export type Signals = {
   open_shipment_after_cancel?: number
   /** Open inventory_shortage exceptions (sold more than the supplier has). */
   open_oversell?: number
-  /** EU distance sales this year as basis points of the OSS threshold (10000 = 100 %). */
-  oss_threshold_bp?: number
+  /** Level of the open OSS threshold exception (B165-10 job); absent = none. */
+  oss_level?: "warn80" | "over"
   /** Hours since the last successful backup; unknown when not collected. */
   backup_age_hours?: number
   backup_failed_marker?: boolean

@@ -24,4 +24,4 @@ A unit test (`apps/backend/src/lib/alerts/__tests__/runbooks.unit.spec.ts`) fail
 | Backup stale or failed | `backup_stale` | [backup-stale.md](backup-stale.md) |
 | OSS threshold near | `oss_threshold` | [oss-threshold.md](oss-threshold.md) |
 
-Rules whose signal source is not wired yet (`open_disputes`, `oss_threshold_bp`) stay quiet until it is; backup age needs `BACKUP_STATUS_FILE` and `BACKUP_FAILED_FILE` set.
+Backup age needs `BACKUP_STATUS_FILE` and `BACKUP_FAILED_FILE` set. The OSS rule needs the B165-10 job merged.

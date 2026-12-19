@@ -4,6 +4,7 @@ import type { MedusaContainer } from "@medusajs/framework/types"
 import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
 import { formatLog } from "../log"
 import { GOVERNANCE_MODULE } from "../../modules/governance"
+import { FINANCE_LEDGER_MODULE } from "../../modules/finance-ledger"
 import { OPS_EXCEPTION_MODULE } from "../../modules/ops-exception"
 import { STORE_LAUNCH_MODULE } from "../../modules/store-launch"
 import { SUPPORT_MODULE } from "../../modules/support"
@@ -146,6 +147,46 @@ export function backupSignals(
   return out
 }
 
+const DISPUTE_WINDOW_MS = 21 * 24 * 3_600_000
+
+/** Open OSS exception from the daily job (B165-10): risk_review, store "global". */
+export async function ossLevel(exc: any): Promise<Signals["oss_level"]> {
+  const page = await exc.list({
+    store_id: "global",
+    status: "open",
+    kind: "risk_review",
+    limit: 50,
+  })
+  const codes = (page.exceptions as { reason_code: string }[]).map(
+    (e) => e.reason_code
+  )
+  if (codes.includes("oss_threshold_over")) return "over"
+  if (codes.includes("oss_threshold_warn80")) return "warn80"
+  return undefined
+}
+
+/** Orders with a chargeback ledger entry in the last 21 days and no reversal (won dispute) yet. */
+export async function openDisputes(
+  c: MedusaContainer,
+  storeIds: string[]
+): Promise<number> {
+  const svc = c.resolve<any>(FINANCE_LEDGER_MODULE)
+  const from = new Date(Date.now() - DISPUTE_WINDOW_MS)
+  const to = new Date()
+  let open = 0
+  for (const store_id of storeIds) {
+    const list = async (kind: string) =>
+      ((await svc.listEntries({ store_id, kind, from, to, limit: 200 })).entries as {
+        order_id: string | null
+        id: string
+      }[]).map((e) => e.order_id ?? `entry:${e.id}`)
+    const won = new Set(await list("chargeback_reversal"))
+    open += new Set(await list("chargeback")).size
+    for (const o of new Set(await list("chargeback"))) if (won.has(o)) open -= 1
+  }
+  return open
+}
+
 const CASE_OPEN = ["new", "open", "escalated", "waiting_internal"] as const
 
 export async function collectSignals(
@@ -210,6 +251,8 @@ export async function collectSignals(
   s.open_oversell = oversell
   s.open_shipment_after_cancel = afterCancel
   Object.assign(s, backupSignals())
+  s.oss_level = await ossLevel(exc)
+  s.open_disputes = await openDisputes(c, stores.map((x) => x.id))
   s.support_open = supportOpen
   s.support_oldest_minutes = Math.floor(oldest)
 
