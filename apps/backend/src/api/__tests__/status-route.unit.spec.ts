@@ -59,6 +59,7 @@ const query = {
           data: [
             {
               id: CART,
+              sales_channel_id: "sc_store",
               payment_collection: { payment_sessions: world.sessions },
             },
           ],
@@ -79,7 +80,7 @@ const orderAccess = {
   }),
 }
 
-function req(ip = "198.51.100.20", ref = REF) {
+function req(ip = "198.51.100.20", ref = REF, channels = ["sc_store"]) {
   const registry: Record<string, unknown> = {
     [ContainerRegistrationKeys.LOGGER]: world.logger,
     [ContainerRegistrationKeys.QUERY]: query,
@@ -93,6 +94,7 @@ function req(ip = "198.51.100.20", ref = REF) {
   }
   return {
     params: { order_ref: ref },
+    publishable_key_context: { sales_channel_ids: channels },
     headers: {},
     socket: { remoteAddress: ip },
     get: (h: string) => (h === "x-ac-order-token" ? "token" : undefined),
@@ -108,9 +110,9 @@ function res() {
   return r
 }
 
-async function status(ip?: string, ref?: string) {
+async function status(ip?: string, ref?: string, channels?: string[]) {
   const r = res()
-  await GET(req(ip, ref), r)
+  await GET(req(ip, ref, channels), r)
   return r
 }
 
@@ -487,6 +489,20 @@ describe("status: failed lookups", () => {
     expect(query.graph).not.toHaveBeenCalledWith(
       expect.objectContaining({ entity: "order" })
     )
+  })
+
+  it("a valid token under another store's key: the same 404, no order read (B184-01)", async () => {
+    for (const channels of [["sc_other"], [], null as any]) {
+      query.graph.mockClear()
+      const r = await status("198.51.100.21", REF, channels)
+      expect([r.code, r.body]).toEqual([
+        404,
+        { code: "not_found", message: "Order not found" },
+      ])
+      expect(query.graph).not.toHaveBeenCalledWith(
+        expect.objectContaining({ entity: "order" })
+      )
+    }
   })
 
   it("per order_ref: 429 once the ref's failures are used up, from any IP", async () => {

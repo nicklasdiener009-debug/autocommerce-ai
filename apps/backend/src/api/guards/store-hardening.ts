@@ -68,30 +68,87 @@ export function validateLineQuantity(
   next()
 }
 
-/** 404 for a completed cart on every /store/carts/:id route (guest PII). */
+/**
+ * True when the request's publishable key may act on `channel`: the key names
+ * that sales channel (B184-01). A key without channels, a missing context or
+ * a cart without a channel never matches (fail closed).
+ */
+export function keyAllowsChannel(req: unknown, channel: unknown): boolean {
+  const ids = (
+    req as { publishable_key_context?: { sales_channel_ids?: unknown } }
+  )?.publishable_key_context?.sales_channel_ids
+  return (
+    typeof channel === "string" &&
+    !!channel &&
+    Array.isArray(ids) &&
+    ids.includes(channel)
+  )
+}
+
+/**
+ * 404 unless the cart `id` may be shown to this request: a completed cart is
+ * gone for store clients (guest PII), and a cart of another store is never
+ * read or changed with this store's key, even by someone who holds its id
+ * (B184-01). Unknown ids go on to Medusa's own 404.
+ */
+async function cartGuard(
+  req: MedusaRequest,
+  res: MedusaResponse,
+  next: MedusaNextFunction,
+  id: unknown
+) {
+  try {
+    if (typeof id !== "string" || !id) {
+      next()
+      return
+    }
+    const query = req.scope.resolve(
+      ContainerRegistrationKeys.QUERY
+    ) as unknown as Query
+    const { data } = await query.graph({
+      entity: "cart",
+      fields: ["id", "completed_at", "sales_channel_id"],
+      filters: { id },
+    })
+    const cart = data[0]
+    if (
+      cart &&
+      (cart.completed_at || !keyAllowsChannel(req, cart.sales_channel_id))
+    ) {
+      res.status(404).json(NOT_FOUND)
+      return
+    }
+    next()
+  } catch (e) {
+    next(e)
+  }
+}
+
+/**
+ * Every /store/carts/:id route: 404 for a completed cart and for a cart of
+ * another store than the publishable key's.
+ */
 export async function hideCompletedCart(
   req: MedusaRequest,
   res: MedusaResponse,
   next: MedusaNextFunction
 ) {
-  const id = req.params.id
-  if (!id) {
-    next()
-    return
-  }
-  const query = req.scope.resolve(
-    ContainerRegistrationKeys.QUERY
-  ) as unknown as Query
-  const { data } = await query.graph({
-    entity: "cart",
-    fields: ["id", "completed_at"],
-    filters: { id },
-  })
-  if (data[0]?.completed_at) {
-    res.status(404).json(NOT_FOUND)
-    return
-  }
-  next()
+  await cartGuard(req, res, next, req.params.id)
+}
+
+/**
+ * Store routes that name a cart outside the path: `GET /store/shipping-options`
+ * (`cart_id` query) and `POST /store/shipping-options/:id/calculate` (`cart_id`
+ * body). Same rule as `hideCompletedCart` (B184-01).
+ */
+export async function hideForeignCartRef(
+  req: MedusaRequest,
+  res: MedusaResponse,
+  next: MedusaNextFunction
+) {
+  const fromQuery = (req.query as Record<string, unknown> | undefined)?.cart_id
+  const fromBody = (req.body as Record<string, unknown> | undefined)?.cart_id
+  await cartGuard(req, res, next, fromQuery ?? fromBody)
 }
 
 /**

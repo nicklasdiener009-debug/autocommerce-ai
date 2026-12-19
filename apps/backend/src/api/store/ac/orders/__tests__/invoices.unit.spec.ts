@@ -38,7 +38,15 @@ const scope = {
   resolve: (k: string) => {
     if (k === ORDER_ACCESS_MODULE) return { resolveAccess: async () => cartId }
     if (k === INVOICING_MODULE) return invoicing
-    if (k === "query") return { graph: async () => ({ data: links }) }
+    if (k === "query")
+      return {
+        graph: async (q: { entity: string }) => ({
+          data:
+            q.entity === "cart"
+              ? [{ id: cartId, sales_channel_id: "sc_a" }]
+              : links,
+        }),
+      }
     return { error: jest.fn() }
   },
 }
@@ -48,8 +56,16 @@ const res = () => {
   r.json = (b: unknown) => ((r.body = b), r)
   return r
 }
-const req = (params: Record<string, string> = { order_ref: "ref" }) =>
-  ({ scope, params, get: () => "tok" }) as any
+const req = (
+  params: Record<string, string> = { order_ref: "ref" },
+  channels = ["sc_a"]
+) =>
+  ({
+    scope,
+    params,
+    get: () => "tok",
+    publishable_key_context: { sales_channel_ids: channels },
+  }) as any
 
 beforeEach(() => {
   jest.clearAllMocks()
@@ -70,6 +86,21 @@ describe("orderIdForRequest", () => {
     expect(await orderIdForRequest(req(), b)).toBeUndefined()
     expect(b.statusCode).toBe(404)
     expect(b.body).toEqual(a.body)
+  })
+  it("answers the same 404 for a valid token under another store's key (B184-01)", async () => {
+    cartId = null
+    const a = res()
+    await orderIdForRequest(req(), a)
+    cartId = "cart_1"
+    for (const channels of [["sc_b"], [], null as any]) {
+      const b = res()
+      expect(
+        await orderIdForRequest(req(undefined, channels), b)
+      ).toBeUndefined()
+      expect([b.statusCode, b.body]).toEqual([404, a.body])
+    }
+    const own = res()
+    expect(await orderIdForRequest(req(), own)).toBe("order_1")
   })
   it("rate limits repeated failures", async () => {
     cartId = null

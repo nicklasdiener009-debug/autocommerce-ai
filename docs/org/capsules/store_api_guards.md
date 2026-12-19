@@ -14,12 +14,13 @@ Last verified: 33cb9017 (PR 120 head, branch claude/prompt-009-015-wave-2c). Pat
 - order-money-lock: one order's money/stock action at a time, key ac:order-money:<order>; 20 s wait then 409 order_busy; Redis error 503 (fail closed); max hold 180 s.
 - public-abuse limiters are Redis-shared, keyed by client IP (IPv6 /64) and fail closed.
 - store-channels: a store may touch only its own channels and keys.
+- store-hardening hideCompletedCart/hideForeignCartRef: a cart (path id, shipping-options cart_id) is 404 unless the publishable key names its channel, or when completed (B184-01). Order status and invoices resolve the order only in the key's store (store/ac/order-status.ts resolveStoreOrderAccess), else the same 404.
 - paid-order-cancel: refuses cancelling a paid order with an unrefunded capture (reason refund_required, case-insensitive check).
 - HSTS without includeSubDomains (decision).
 
 ## Test commands
 - Targeted: `cd apps/backend && TEST_TYPE=unit NODE_OPTIONS=--experimental-vm-modules npx jest --runInBand src/api/guards/__tests__` (path under apps/backend)
-- Scope: src/api/guards/__tests__
+- Scope: src/api/guards/__tests__; HTTP: integration-tests/http/store-api-isolation.spec.ts (public API), store-isolation.spec.ts (admin)
 - Typecheck/lint: `cd apps/backend && pnpm typecheck && pnpm lint`; wrap noisy runs with `scripts/org/quiet.sh`.
 
 ## Unmerged branches that change this module
