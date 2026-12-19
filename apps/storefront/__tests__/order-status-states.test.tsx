@@ -20,7 +20,10 @@ import { orderFixture } from "./fixtures"
 const REF = "AbCdEfGhIjKlMnOpQrStUv"
 const TOKEN = `l1.1800000000.${"A".repeat(43)}`
 const text = (html: string) =>
-  html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim()
+  html
+    .replace(/<[^>]+>/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
 
 const noActions = {
   can_cancel: false,
@@ -81,19 +84,22 @@ describe.each([
     expect(text(render(SCENARIOS[name]))).toMatchSnapshot()
   })
 
-  it.each(Object.keys(SCENARIOS))("%s: no token and no PII beyond order data", (name) => {
-    const html = render(SCENARIOS[name])
-    expect(html).not.toContain(TOKEN)
-    expect(html).not.toContain("l1.")
-    // Only the masked address of the fixture may appear, never a raw one.
-    expect(html).not.toMatch(/[\w.+-]+@(?!example\.com)[\w.-]+/)
-    expect(html).not.toContain("street")
-    // Nothing is shown for states without access.
-    if (/no_access|unavailable|failed|expired|canceled/.test(name + "")) {
-      expect(html).not.toContain("order-confirmation")
-      expect(html).not.toContain(orderFixture.shipping_address.city)
+  it.each(Object.keys(SCENARIOS))(
+    "%s: no token and no PII beyond order data",
+    (name) => {
+      const html = render(SCENARIOS[name])
+      expect(html).not.toContain(TOKEN)
+      expect(html).not.toContain("l1.")
+      // Only the masked address of the fixture may appear, never a raw one.
+      expect(html).not.toMatch(/[\w.+-]+@(?!example\.com)[\w.-]+/)
+      expect(html).not.toContain("street")
+      // Nothing is shown for states without access.
+      if (/no_access|unavailable|failed|expired|canceled/.test(name + "")) {
+        expect(html).not.toContain("order-confirmation")
+        expect(html).not.toContain(orderFixture.shipping_address.city)
+      }
     }
-  })
+  )
 
   it("the no-access page is the same for a wrong token and an unknown order", () => {
     expect(render(SCENARIOS.wrong_or_expired_token)).toBe(
