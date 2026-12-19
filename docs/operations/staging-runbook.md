@@ -172,6 +172,8 @@ docker compose -f docker-compose.staging.yml --profile stripe --profile mail ps 
 docker compose -f docker-compose.staging.yml logs --tail 20 stripe-cli            # "Ready!"
 ls BACKUP_FAILED 2>/dev/null && echo "LAST BACKUP FAILED"; cat backup-status       # ok <time> ...
 ```
+**One command (B161-05).** `python3 -I scripts/ops/smoke.py --base-url http://localhost:9000` (settings by flag or env, see its header: `SMOKE_PUBLISHABLE_KEY`, `SMOKE_ADMIN_EMAIL`, `SMOKE_ADMIN_PASSWORD`, `STRIPE_TEST_SECRET_KEY`, optional `SMOKE_STOREFRONT_URL`). It checks `/health`, `/ready`, admin login plus `/admin/ac/monitoring`, `/store/ac/storefront-config`, then builds a guest cart, starts checkout and requires the order status page to say `pending`; it finally expires the Stripe Checkout session it created. Every failed step prints one line with the reason and the exit code is 1. It refuses live keys and any checkout URL that is not `cs_test_`. Stripe Checkout is a hosted page, so the script cannot type the card: after you pay by hand run it again with `--order-ref REF --order-token TOKEN` (run the first pass with `--print-order`; the session is then expired, so for a paid run skip cleanup by leaving `STRIPE_TEST_SECRET_KEY` unset, which reports the cleanup step as failed on purpose) to wait for `paid`. Tests: `scripts/tests/test_smoke.py` against a stub server; it has not been run against a real staging VM, none exists yet.
+
 Then one guest TEST checkout through the tunnel (card `4242 4242 4242 4242`), and a declined card (`4000 0000 0000 0002`) that must never become paid. With the `mail` profile: the order confirmation, and any operator alert, appear in Mailpit (`http://localhost:8025`). Both are sent by the worker (S3-04).
 
 ## 6. Update procedure
@@ -307,3 +309,4 @@ Not run here: Stripe TEST checkout and webhook delivery (blocked network; covere
 ## Go-live preflight (AG-015-22)
 
 Before the first real start, run `python3 -I scripts/ops/preflight.py <env-file>`. It checks every secret and switch the backend needs (missing or weak secrets under 32 characters, live Stripe keys, CORS and URL schemes, job switches), lists which scheduled jobs would run, and never prints a value. Exit 1 means at least one BLOCK. A live Stripe key stays a BLOCK unless the owner approved it and `--owner-approved-live` is passed. Keep its `SPECS` table in step with the backend (a unit test fails when main reads an unlisted variable).
+- 2026-12-19 B161-05: `scripts/ops/smoke.py` one-command post-deploy smoke (section 5).
