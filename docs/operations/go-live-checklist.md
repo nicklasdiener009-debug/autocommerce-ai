@@ -33,7 +33,8 @@ Generate each secret with `openssl rand -hex 32`, different per environment, sto
 | `STOREFRONT_URL` | links in mails | |
 | `MEDUSA_WORKER_MODE` | `shared`, `server` or `worker` | jobs run only in worker or shared |
 | `TRUSTED_PROXY_HOPS` | proxies in front of the backend | rate limits need the real client IP |
-| `STRIPE_TEST_SECRET_KEY` | Stripe secret key | TEST key only until D-020 is superseded (section E) |
+| `STRIPE_TEST_SECRET_KEY` | Stripe secret key | TEST key only, always; a live key here never boots (B132-08) |
+| `STRIPE_LIVE_SECRET_KEY`, `STRIPE_LIVE_WEBHOOK_SECRET` | Live key and its webhook secret | Leave unset until D-020 is superseded (section E); code-gated off |
 | `STRIPE_WEBHOOK_SECRET` | `whsec_...` | new one per environment; rotate for live |
 | `CHECKOUT_RETURN_SECRET` (branch) | signs checkout return links | `_PREVIOUS` only during rotation |
 | `LOG_HASH_SECRET` (branch) | hashes identifiers in logs | rotating breaks matching of old hashes |
@@ -106,7 +107,7 @@ Stopping is always allowed, for anyone and any system. Only a signed-in admin us
 - **Stop the harm first:** pause (section G), then tell yourself what stopped. Severity levels and who may do what: [incident-response.md](incident-response.md).
 - **Code or release:** no migrations in the release, set the previous image tags and restart; with migrations, restore the pre-update backup then start the previous tags ([staging runbook section 7](staging-runbook.md#7-rollback)). Take a manual dump before every release ([backup-restore.md section 3](backup-restore.md#3-backup-procedure)).
 - **Data:** restore into an empty database only, keep the broken dump as evidence, then reconcile payments, supplier orders and pauses for the period after the snapshot ([backup-restore.md sections 4 and 5](backup-restore.md#4-restore-procedure)). Needs your go-ahead.
-- **Live switches:** `AC_ENVIRONMENT=staging` stops all live effects at once; `MAIL_TRANSPORT=noop` stops mail; schedule switches back to `off`; lower the autonomy level; Stripe back to the test key and refund any live order by hand. The ledger is append-only: correct with reversing entries, never edits.
+- **Live switches:** `AC_ENVIRONMENT=staging` stops all live effects at once (with a Stripe live key still set, the backend then refuses to boot: swap in the test key in the same restart); `MAIL_TRANSPORT=noop` stops mail; schedule switches back to `off`; lower the autonomy level; Stripe back to the test key and refund any live order by hand. The ledger is append-only: correct with reversing entries, never edits.
 - **Store:** pause it (a registry fact, nothing is deleted), handle open orders by hand and refund through the governed path.
 
 ## Sign-off
