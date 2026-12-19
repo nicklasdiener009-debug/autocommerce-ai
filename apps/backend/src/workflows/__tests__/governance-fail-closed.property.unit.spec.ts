@@ -26,6 +26,7 @@ import {
   type GovernancePort,
 } from "../../lib/ops/governance-port"
 import { SUPPLIER_ORDER_CONNECTORS_KEY } from "../../lib/supplier-orders/registry"
+import { FINANCE_LEDGER_MODULE } from "../../modules/finance-ledger"
 import { POST_PURCHASE_MODULE } from "../../modules/post-purchase"
 import { SUPPLIER_ORDER_MODULE } from "../../modules/supplier-order"
 import { executeRefund } from "../post-purchase/flows"
@@ -360,6 +361,8 @@ function refundWorld(port: GovernancePort, onCreate: () => void) {
   }
   const container = containerOf({
     [POST_PURCHASE_MODULE]: service,
+    // B139-01 (B163-04): the refund's dispute guard reads the order's chargebacks.
+    [FINANCE_LEDGER_MODULE]: { chargebackEntriesForOrders: async () => [] },
     [GOVERNANCE_PORT_KEY]: port,
     [EXCEPTION_PORT_KEY]: new RecordingExceptionPort(),
     [ORDER_PAYMENT_FACTS_KEY]: {
