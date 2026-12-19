@@ -5,6 +5,7 @@ export type FinderRow = {
   candidate_id: string
   link_id: string
   product_id: string
+  title: string | null
   supplier_id: string
   status: "candidate" | "evaluated" | "disqualified" | "archived"
   lifecycle_state: number | null

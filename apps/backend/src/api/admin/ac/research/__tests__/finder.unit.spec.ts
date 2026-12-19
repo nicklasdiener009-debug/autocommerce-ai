@@ -14,11 +14,15 @@ const res = () => {
   return r
 }
 const users = { listUsers: jest.fn() }
+const queryApi = { graph: jest.fn() }
 const req = (over: Record<string, unknown> = {}) =>
   ({
     query: {},
     auth_context: { actor_type: "user", actor_id: "user_1" },
-    scope: { resolve: (k: string) => (k === "user" ? users : undefined) },
+    scope: {
+      resolve: (k: string) =>
+        k === "user" ? users : k === "query" ? queryApi : undefined,
+    },
     ...over,
   }) as any
 
@@ -128,6 +132,22 @@ describe("GET /admin/ac/research/finder", () => {
     )
     expect(r.body.rows.map((x: any) => x.candidate_id)).toEqual(["b", "a", "c"])
     expect(r.body.rows[2].score).toBeNull()
+  })
+
+  it("adds product titles, and still answers when the lookup fails", async () => {
+    store.listCandidates.mockResolvedValue([cand("a")])
+    store.latestScores.mockResolvedValue(new Map([["a", score(3000)]]))
+    queryApi.graph.mockResolvedValueOnce({
+      data: [{ id: "p_a", title: "Mug" }],
+    })
+    let r = res()
+    await GET(req(), r)
+    expect(r.body.rows[0].title).toBe("Mug")
+    queryApi.graph.mockRejectedValueOnce(new Error("down"))
+    r = res()
+    await GET(req(), r)
+    expect(r.statusCode).toBe(200)
+    expect(r.body.rows[0].title).toBeNull()
   })
 
   it("never writes: only read methods are called", async () => {

@@ -1,5 +1,6 @@
 import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
 import { finderRow } from "../../../../../lib/research/finder"
+import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
 import { deps, intQuery, requireUser, sendError } from "../shared"
 
 /**
@@ -29,6 +30,21 @@ export async function GET(req: MedusaRequest, res: MedusaResponse) {
         )
       )
     )
+    // Product titles (display only); a failed lookup leaves the title null.
+    const titles = new Map<string, string>()
+    try {
+      const query = req.scope.resolve(ContainerRegistrationKeys.QUERY) as any
+      const { data } = await query.graph({
+        entity: "product",
+        fields: ["id", "title"],
+        filters: { id: rows.map((r) => r.product_id) },
+      })
+      for (const p of data ?? [])
+        if (typeof p.title === "string") titles.set(p.id, p.title.slice(0, 200))
+    } catch {
+      /* titles are optional */
+    }
+    for (const r of rows) r.title = titles.get(r.product_id) ?? null
     rows.sort((a, b) => (b.score?.total ?? -1) - (a.score?.total ?? -1))
     res.json({
       label: "research score, not a demand forecast",

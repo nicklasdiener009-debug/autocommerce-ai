@@ -25,12 +25,23 @@ export const SEED_QUALITY_SCORES = [92, 85, 78, 88, 71, 64, 33, 81]
 const RULES = "seed-demo-1"
 const RUN_COUNT = 4
 
-const qualityComponents = (score: number) =>
-  ["identity", "content", "images", "cost", "stock"].map((rule) => ({
-    rule,
-    weight: 20,
-    result: score >= 60 ? "pass" : score >= 40 ? "partial" : "fail",
-  }))
+/**
+ * Component results whose rule-weighted value matches the stored score (the
+ * scorer derives data quality from the component results, not the score):
+ * 10 half-points are spread over 5 rules (pass 2, partial 1, fail 0).
+ */
+export const qualityComponents = (score: number) => {
+  let left = Math.round(score / 10)
+  return ["identity", "content", "images", "cost", "stock"].map((rule) => {
+    const pts = Math.min(2, left)
+    left -= pts
+    return {
+      rule,
+      weight: 20,
+      result: pts === 2 ? "pass" : pts === 1 ? "partial" : "fail",
+    }
+  })
+}
 
 export async function seedSyntheticResearchHistory(
   container: MedusaContainer,

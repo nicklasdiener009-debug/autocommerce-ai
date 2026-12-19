@@ -11,6 +11,8 @@ export type FinderRow = {
   candidate_id: string
   link_id: string
   product_id: string
+  /** Product title for display; set by the route (null: unknown). */
+  title: string | null
   supplier_id: string
   status: CandidateRow["status"]
   lifecycle_state: number | null
@@ -75,6 +77,7 @@ export function finderRow(
     candidate_id: c.id,
     link_id: c.link_id,
     product_id: c.product_id,
+    title: null,
     supplier_id: c.supplier_id,
     status: c.status,
     lifecycle_state: lifecycleState,

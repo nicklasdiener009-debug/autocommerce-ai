@@ -84,6 +84,9 @@ medusaIntegrationTestRunner({
       const margins = new Set(rows.map((r) => r.margin_bp))
       expect(margins.has(6000)).toBe(true)
       expect([...margins].some((m) => m !== null && m <= 2000)).toBe(true)
+      // titles shown, and the seeded scores differ
+      expect(rows.every((r) => typeof r.title === "string")).toBe(true)
+      expect(new Set(scored.map((r) => r.score.total)).size).toBeGreaterThan(3)
       // best score first
       const totals = rows.map((r) => r.score?.total ?? -1)
       expect(totals).toEqual([...totals].sort((a, b) => b - a))

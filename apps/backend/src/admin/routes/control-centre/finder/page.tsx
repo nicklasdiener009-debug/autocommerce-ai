@@ -39,8 +39,15 @@ function FinderRowItem({
   return (
     <li className="flex flex-col gap-2 rounded-md border border-ui-border-base p-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="txt-compact-small-plus font-mono">
-          {row.product_id}
+        <span className="flex flex-col">
+          <span className="txt-compact-small-plus">
+            {row.title ?? row.product_id}
+          </span>
+          {row.title && (
+            <span className="txt-compact-xsmall font-mono text-ui-fg-subtle">
+              {row.product_id}
+            </span>
+          )}
         </span>
         <span className="flex items-center gap-2">
           {row.status === "disqualified" ? (

@@ -12,6 +12,7 @@ const row = (over: Partial<FinderRow> = {}): FinderRow => ({
   candidate_id: "c1",
   link_id: "l1",
   product_id: "p1",
+  title: "Mug",
   supplier_id: "s1",
   status: "evaluated",
   lifecycle_state: 4,
