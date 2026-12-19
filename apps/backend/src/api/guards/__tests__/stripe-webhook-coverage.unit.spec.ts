@@ -1,0 +1,312 @@
+/**
+ * B181-02: Stripe webhook event coverage on the synchronous guard (Stripe
+ * mocked, no network, no real signature). For each event family: the first
+ * delivery has its effect once, a replay is answered 200 duplicate with no
+ * second effect, a failed handler releases the claim, out-of-order delivery
+ * does not break the capture. Signature failure claims nothing.
+ */
+const mockVerify = jest.fn()
+jest.mock("../../../modules/stripe-checkout/signature", () => ({
+  verifyStripeEvent: (...a: unknown[]) => mockVerify(...a),
+}))
+jest.mock("../../../lib/checkout/cart-binding", () => ({
+  verifyBinding: jest.fn(async () => ({ ok: true })),
+  flagAttention: jest.fn(),
+}))
+const mockRecordDispute = jest.fn()
+jest.mock("../../../workflows/finance/disputes", () => ({
+  recordStripeDispute: (...a: unknown[]) => mockRecordDispute(...a),
+}))
+
+import { stripeWebhookGuard } from "../stripe-webhook"
+import { STRIPE_CHECKOUT_PROVIDER_ID } from "../../../lib/checkout/constants"
+
+const SESSION = {
+  id: "payses_1",
+  provider_id: STRIPE_CHECKOUT_PROVIDER_ID,
+  amount: 25.9,
+  currency_code: "eur",
+  data: { cart_id: "cart_1" },
+}
+
+const checkout = (id: string, type: string) => ({
+  id,
+  type,
+  livemode: false,
+  data: {
+    object: {
+      id: "cs_test_1",
+      object: "checkout.session",
+      mode: "payment",
+      status: "complete",
+      payment_status: "paid",
+      currency: "eur",
+      amount_total: 2590,
+      livemode: false,
+      metadata: {
+        session_id: "payses_1",
+        amount_cents: "2590",
+        order_ref: "r",
+      },
+    },
+  },
+})
+
+const refundEvent = (id: string, type: string) => ({
+  id,
+  type,
+  livemode: false,
+  data: {
+    object: {
+      id: "re_test_1",
+      object: "refund",
+      amount: 1000,
+      status: type === "refund.failed" ? "failed" : "succeeded",
+      payment_intent: "pi_test_1",
+    },
+  },
+})
+
+const intentEvent = (id: string, type: string) => ({
+  id,
+  type,
+  livemode: false,
+  data: {
+    object: { id: "pi_test_1", object: "payment_intent", amount: 2590 },
+  },
+})
+
+const disputeEvent = (id: string, type: string) => ({
+  id,
+  type,
+  livemode: false,
+  data: {
+    object: {
+      id: "dp_test_1",
+      object: "dispute",
+      amount: 2590,
+      currency: "eur",
+      charge: "ch_test_1",
+      payment_intent: "pi_test_1",
+      status: type === "charge.dispute.closed" ? "lost" : "needs_response",
+      reason: "fraudulent",
+      livemode: false,
+      created: 1765000000,
+    },
+  },
+})
+
+function world() {
+  const claimed = new Set<string>()
+  const orderAccess = {
+    claimStripeEvent: jest.fn(async (id: string) => {
+      if (claimed.has(id)) return false
+      claimed.add(id)
+      return true
+    }),
+    releaseStripeEvent: jest.fn(async (id: string) => void claimed.delete(id)),
+  }
+  const query = { graph: jest.fn(async () => ({ data: [SESSION] })) }
+  const logger = { info: jest.fn(), warn: jest.fn(), error: jest.fn() }
+  return { claimed, orderAccess, query, logger }
+}
+
+async function deliver(
+  w: ReturnType<typeof world>,
+  event: unknown,
+  opts: { badSignature?: boolean } = {}
+) {
+  if (opts.badSignature) {
+    mockVerify.mockImplementation(() => {
+      throw new Error("bad signature")
+    })
+  } else {
+    mockVerify.mockReturnValue(event)
+  }
+  const next = jest.fn()
+  const listeners: Record<string, () => void> = {}
+  const res: any = {
+    statusCode: 200,
+    on: (e: string, f: () => void) => (listeners[e] = f),
+    status(c: number) {
+      res.statusCode = c
+      return res
+    },
+    json(b: unknown) {
+      res.body = b
+      listeners.finish?.()
+      return res
+    },
+  }
+  const req: any = {
+    headers: { "stripe-signature": "t=1,v1=x" },
+    rawBody: Buffer.from("{}"),
+    scope: {
+      resolve: (k: string) => {
+        if (/order.?access/i.test(k)) return w.orderAccess
+        if (/query/i.test(k)) return w.query
+        if (/logger/i.test(k)) return w.logger
+        return undefined
+      },
+    },
+  }
+  await stripeWebhookGuard(req, res, next)
+  // Let the fire-and-forget release run.
+  await new Promise((r) => setImmediate(r))
+  return { res, next }
+}
+
+beforeEach(() => {
+  mockVerify.mockReset()
+  mockRecordDispute.mockReset().mockResolvedValue(undefined)
+  process.env.STRIPE_WEBHOOK_SECRET = "whsec_" + "test"
+})
+
+describe("events passed through to Medusa (replay: exactly one effect)", () => {
+  const PASS: [string, (id: string) => unknown][] = [
+    ["refund.failed", (id) => refundEvent(id, "refund.failed")],
+    ["charge.refund.updated", (id) => refundEvent(id, "charge.refund.updated")],
+    ["refund.updated", (id) => refundEvent(id, "refund.updated")],
+    [
+      "payment_intent.succeeded",
+      (id) => intentEvent(id, "payment_intent.succeeded"),
+    ],
+    [
+      "payment_intent.payment_failed",
+      (id) => intentEvent(id, "payment_intent.payment_failed"),
+    ],
+    [
+      "payment_intent.canceled",
+      (id) => intentEvent(id, "payment_intent.canceled"),
+    ],
+    [
+      "checkout.session.completed",
+      (id) => checkout(id, "checkout.session.completed"),
+    ],
+    [
+      "checkout.session.expired",
+      (id) => checkout(id, "checkout.session.expired"),
+    ],
+  ]
+  it.each(PASS)(
+    "%s: first delivery passes once, replay is 200 duplicate",
+    async (_t, make) => {
+      const w = world()
+      const first = await deliver(w, make("evt_a1"))
+      expect(first.next).toHaveBeenCalledTimes(1)
+      const queryCalls = w.query.graph.mock.calls.length
+      const again = await deliver(w, make("evt_a1"))
+      expect(again.next).not.toHaveBeenCalled()
+      expect(again.res.statusCode).toBe(200)
+      expect(again.res.body).toEqual({ received: true, duplicate: true })
+      expect(w.query.graph.mock.calls.length).toBe(queryCalls)
+    }
+  )
+
+  it.each([
+    "refund.failed",
+    "charge.refund.updated",
+    "payment_intent.payment_failed",
+  ])(
+    "%s is never treated as a capture (no session lookup, no binding check)",
+    async (type) => {
+      const w = world()
+      const r = await deliver(
+        w,
+        type.startsWith("payment_intent")
+          ? intentEvent("evt_b1", type)
+          : refundEvent("evt_b1", type)
+      )
+      expect(r.next).toHaveBeenCalledTimes(1)
+      expect(w.query.graph).not.toHaveBeenCalled()
+    }
+  )
+
+  it("out of order: refund.failed and charge.refund.updated before the capture do not block it", async () => {
+    const w = world()
+    await deliver(w, refundEvent("evt_d1", "refund.failed"))
+    await deliver(w, refundEvent("evt_d2", "charge.refund.updated"))
+    await deliver(w, intentEvent("evt_d3", "payment_intent.succeeded"))
+    const cap = await deliver(
+      w,
+      checkout("evt_d4", "checkout.session.completed")
+    )
+    expect(cap.next).toHaveBeenCalledTimes(1)
+    expect(w.query.graph).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe("dispute events are booked once per delivery id", () => {
+  it.each([
+    "charge.dispute.created",
+    "charge.dispute.closed",
+    "charge.dispute.funds_withdrawn",
+    "charge.dispute.funds_reinstated",
+  ])(
+    "%s: booked once, replay does not book again, never reaches Medusa",
+    async (type) => {
+      const w = world()
+      const first = await deliver(w, disputeEvent("evt_e1", type))
+      expect(first.res.statusCode).toBe(200)
+      expect(first.next).not.toHaveBeenCalled()
+      const again = await deliver(w, disputeEvent("evt_e1", type))
+      expect(again.res.body).toEqual({ received: true, duplicate: true })
+      expect(mockRecordDispute).toHaveBeenCalledTimes(1)
+    }
+  )
+
+  it("a ledger failure answers 500 and releases the claim so the retry books it", async () => {
+    const w = world()
+    mockRecordDispute.mockRejectedValueOnce(new Error("db down"))
+    const failed = await deliver(
+      w,
+      disputeEvent("evt_f1", "charge.dispute.created")
+    )
+    expect(failed.res.statusCode).toBe(500)
+    expect(w.orderAccess.releaseStripeEvent).toHaveBeenCalledWith("evt_f1")
+    const retry = await deliver(
+      w,
+      disputeEvent("evt_f1", "charge.dispute.created")
+    )
+    expect(retry.res.statusCode).toBe(200)
+    expect(mockRecordDispute).toHaveBeenCalledTimes(2)
+  })
+
+  it("an invalid or livemode dispute is accepted 200 and not booked", async () => {
+    const w = world()
+    const live = disputeEvent("evt_g1", "charge.dispute.created") as any
+    live.livemode = true
+    const r = await deliver(w, live)
+    expect(r.res.statusCode).toBe(200)
+    expect(mockRecordDispute).not.toHaveBeenCalled()
+  })
+})
+
+describe("signature and dedupe failures", () => {
+  it("a bad signature is 400, claims nothing, reaches nothing", async () => {
+    const w = world()
+    const r = await deliver(w, refundEvent("evt_h1", "refund.failed"), {
+      badSignature: true,
+    })
+    expect(r.res.statusCode).toBe(400)
+    expect(r.res.body).toMatchObject({ code: "invalid_signature" })
+    expect(w.orderAccess.claimStripeEvent).not.toHaveBeenCalled()
+    expect(r.next).not.toHaveBeenCalled()
+    expect(mockRecordDispute).not.toHaveBeenCalled()
+  })
+
+  it("an event id of the wrong shape is 400 before any claim", async () => {
+    const w = world()
+    const r = await deliver(w, refundEvent("not_an_event_id", "refund.failed"))
+    expect(r.res.statusCode).toBe(400)
+    expect(w.orderAccess.claimStripeEvent).not.toHaveBeenCalled()
+  })
+
+  it("when the idempotency store is down the answer is 500 and nothing proceeds", async () => {
+    const w = world()
+    w.orderAccess.claimStripeEvent.mockRejectedValueOnce(new Error("down"))
+    const r = await deliver(w, refundEvent("evt_i1", "refund.failed"))
+    expect(r.res.statusCode).toBe(500)
+    expect(r.next).not.toHaveBeenCalled()
+  })
+})
