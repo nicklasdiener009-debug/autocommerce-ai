@@ -91,7 +91,7 @@ cp "$REPO/docker-compose.staging.yml" "$REPO/Caddyfile.staging" "$SMOKE_DIR/"
   sed -e "s/REPLACE_POSTGRES_PASSWORD/$(cat secrets/postgres_password)/" \
       -e "s/REPLACE_REDIS_PASSWORD/$(cat secrets/redis_password)/" \
       "$REPO/docs/operations/staging/staging.env.example" > staging.env
-  for v in JWT_SECRET COOKIE_SECRET AUTH_MFA_ENCRYPTION_KEY PII_HASH_SECRET ORDER_LINK_SECRET; do
+  for v in JWT_SECRET COOKIE_SECRET AUTH_MFA_ENCRYPTION_KEY PII_HASH_SECRET ORDER_LINK_SECRET CHECKOUT_RETURN_SECRET LOG_HASH_SECRET SUPPORT_EMAIL_HASH_KEY MARKETING_CONSENT_HASH_KEY; do
     sed -i "s/^$v=.*/$v=$(openssl rand -hex 32)/" staging.env
   done
   # No Stripe at all in the smoke run (checkout is out of scope here).
