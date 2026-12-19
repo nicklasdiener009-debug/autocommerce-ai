@@ -621,6 +621,131 @@ medusaIntegrationTestRunner({
       })
     })
 
+    describe("cart and checkout validation sweep (B169-05)", () => {
+      const noStack = (data: unknown) =>
+        expect(JSON.stringify(data)).not.toMatch(/at .*\.(ts|js):\d+/)
+
+      it("start ignores price, currency, amount and idempotency input in the request", async () => {
+        const cartId = await readyCart()
+        const first = await post(
+          `/store/ac/checkout/${cartId}/start`,
+          { amount: 1, total: 1, unit_price: 1, currency_code: "usd" },
+          { "idempotency-key": "same-key" }
+        )
+        expect(first.status).toBe(200)
+        const sessionAmount = (await currentSession(cartId)).amount
+        const again = await post(
+          `/store/ac/checkout/${cartId}/start`,
+          { amount: 1 },
+          { "idempotency-key": "same-key" }
+        )
+        expect(again.status).toBe(200)
+        expect(again.data.order_ref).toBe(first.data.order_ref)
+        const session = await currentSession(cartId)
+        expect(session.amount).toBe(sessionAmount)
+        expect(Number(session.amount)).toBeGreaterThan(1)
+      })
+
+      it("two submits at once never answer 5xx and share one order_ref", async () => {
+        const cartId = await readyCart()
+        const [a, b] = await Promise.all([start(cartId), start(cartId)])
+        for (const r of [a, b]) {
+          expect([200, 409, 429]).toContain(r.status)
+          noStack(r.data)
+        }
+        const okRes = [a, b].filter((r) => r.status === 200)
+        expect(okRes.length).toBeGreaterThanOrEqual(1)
+        if (okRes.length === 2) {
+          expect(okRes[0].data.order_ref).toBe(okRes[1].data.order_ref)
+        }
+      })
+
+      it("a cart whose currency is not eur is refused as unsupported_country", async () => {
+        const cartId = await readyCart()
+        await container
+          .resolve(Modules.CART)
+          .updateCarts(cartId, { currency_code: "usd" })
+        const res = await start(cartId)
+        expect({ status: res.status, code: res.data.code }).toEqual({
+          status: 400,
+          code: "unsupported_country",
+        })
+      })
+
+      it("a tampered promotion code gets a clean 4xx, never a 5xx or a stack", async () => {
+        const cartId = await readyCart()
+        for (const code of [
+          "NOPE-CODE",
+          "'; DROP TABLE cart;--",
+          "x".repeat(500),
+          "",
+        ]) {
+          const r = await post(`/store/carts/${cartId}/promotions`, {
+            promo_codes: [code],
+          })
+          expect(r.status).toBeGreaterThanOrEqual(400)
+          expect(r.status).toBeLessThan(500)
+          noStack(r.data)
+        }
+        for (const body of [{}, { promo_codes: "A" }, { promo_codes: [1] }]) {
+          const r = await post(`/store/carts/${cartId}/promotions`, body)
+          expect(r.status).toBeGreaterThanOrEqual(400)
+          expect(r.status).toBeLessThan(500)
+        }
+        expect(
+          (await get(`/store/carts/${cartId}`)).data.cart.items.length
+        ).toBeGreaterThan(0)
+      })
+
+      it("a quantity above the stock is refused at add with a 4xx and an empty cart", async () => {
+        const inventory = container.resolve(Modules.INVENTORY)
+        const query = container.resolve(ContainerRegistrationKeys.QUERY)
+        const { data } = await query.graph({
+          entity: "product_variant",
+          fields: ["inventory_items.inventory_item_id"],
+          filters: { sku: "DEMO-MUG-STD" },
+        })
+        const itemId = (data[0] as any).inventory_items[0].inventory_item_id
+        const level = (stocked: number) =>
+          inventory.updateInventoryLevels([
+            {
+              inventory_item_id: itemId,
+              location_id: seed.stock_location_id,
+              stocked_quantity: stocked,
+            },
+          ])
+        await level(3)
+        try {
+          const cartId = await newCart()
+          const r = await post(`/store/carts/${cartId}/line-items`, {
+            variant_id: await variantId("DEMO-MUG-STD"),
+            quantity: 10,
+          })
+          expect(r.status).toBeGreaterThanOrEqual(400)
+          expect(r.status).toBeLessThan(500)
+          noStack(r.data)
+          expect(
+            (await get(`/store/carts/${cartId}`)).data.cart.items
+          ).toHaveLength(0)
+        } finally {
+          await level(50)
+        }
+      })
+
+      it("malformed cart ids answer 400 invalid_cart", async () => {
+        for (const id of [
+          "cart_",
+          "cart_%00",
+          "cart_01ZZ'--",
+          "a".repeat(300),
+        ]) {
+          const r = await start(id)
+          expect(r.status).toBe(400)
+          expect(r.data.code).toBe("invalid_cart")
+        }
+      })
+    })
+
     describe("checkout start reuse and cart changes", () => {
       it("reuses the open session on a repeat call and rotates the token", async () => {
         const cartId = await readyCart()
