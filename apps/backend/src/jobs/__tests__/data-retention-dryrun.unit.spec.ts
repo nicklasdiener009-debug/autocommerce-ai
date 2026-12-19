@@ -19,21 +19,24 @@ type Order = {
   created_at: Date
   updated_at: Date
 }
-const seedOrders = (): Order[] => [
-  ["o_nl_2015", "nl", "2015-06-01"],
-  ["o_de_2015_end", "de", "2015-12-31T23:59:59Z"],
-  ["o_nl_2016_start", "nl", "2016-01-01"], // exactly at cutoff: NOT due
-  ["o_de_2018", "de", "2018-05-05"],
-  ["o_nl_2026", "nl", "2026-12-01"],
-  ["o_de_2021_anon", "de", "2015-01-01"], // already anonymised
-].map(([id, market, d], i) => ({
-  id,
-  market: market as "nl" | "de",
-  email: id.endsWith("anon") ? ANONYMISED_ORDER_EMAIL : `buyer${i}@example.test`,
-  total: 1000 + i,
-  created_at: new Date(d),
-  updated_at: new Date(d),
-}))
+const seedOrders = (): Order[] =>
+  [
+    ["o_nl_2015", "nl", "2015-06-01"],
+    ["o_de_2015_end", "de", "2015-12-31T23:59:59Z"],
+    ["o_nl_2016_start", "nl", "2016-01-01"], // exactly at cutoff: NOT due
+    ["o_de_2018", "de", "2018-05-05"],
+    ["o_nl_2026", "nl", "2026-12-01"],
+    ["o_de_2021_anon", "de", "2015-01-01"], // already anonymised
+  ].map(([id, market, d], i) => ({
+    id,
+    market: market as "nl" | "de",
+    email: id.endsWith("anon")
+      ? ANONYMISED_ORDER_EMAIL
+      : `buyer${i}@example.test`,
+    total: 1000 + i,
+    created_at: new Date(d),
+    updated_at: new Date(d),
+  }))
 
 function build() {
   const orders = seedOrders()
@@ -48,11 +51,13 @@ function build() {
   ]
   const counts = (dry: boolean) => ({ dry })
   const privacy = {
-    purgeExpired: jest.fn(async (_n: Date, _p: unknown, o: { dry: boolean }) => {
-      const due = contacts.filter((c) => c.email && c.at < ago(365))
-      if (!o.dry) due.forEach((c) => (c.email = ""))
-      return { contacts_erased: due.length, privacy_details_cleared: 0 }
-    }),
+    purgeExpired: jest.fn(
+      async (_n: Date, _p: unknown, o: { dry: boolean }) => {
+        const due = contacts.filter((c) => c.email && c.at < ago(365))
+        if (!o.dry) due.forEach((c) => (c.email = ""))
+        return { contacts_erased: due.length, privacy_details_cleared: 0 }
+      }
+    ),
     openRequestCaseIds: jest.fn(async () => ["m_open"]),
     recordRetentionRun: jest.fn(async () => undefined),
   }
@@ -74,7 +79,10 @@ function build() {
   void counts
   const orderStore = {
     listAndCountOrders: jest.fn(
-      async (f: any, c: { take?: number }): Promise<[{ id: string }[], number]> => {
+      async (
+        f: any,
+        c: { take?: number }
+      ): Promise<[{ id: string }[], number]> => {
         const rows = orders.filter(
           (o) =>
             o.created_at < f.created_at.$lt &&
