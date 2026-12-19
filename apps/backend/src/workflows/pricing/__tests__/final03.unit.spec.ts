@@ -210,6 +210,29 @@ describe("FINAL-03 alert run: missing cost = breach, store-level alerts", () => 
     expect(t.pricing.alerts[0].status).toBe("resolved")
   })
 
+  it("resolves stale no_proposal alerts beyond the first page of 500 (IR-W2-273 L2)", async () => {
+    const t = container()
+    t.prices.storeList = [store]
+    t.prices.priced.set(S, [])
+    for (let i = 0; i < 501; i++)
+      t.pricing.alerts.push({
+        id: `palert_old_${i}`,
+        store_id: S,
+        variant_id: `v_old_${i}`,
+        region_id: null,
+        kind: "cost_data_missing",
+        status: "open",
+        severity: "high",
+        dedupe_key: `old-${i}`,
+        details: { reason: "no_proposal" },
+      })
+    const r = await runPricingAlerts(t.c, { now: NOW })
+    expect(r.resolved).toBe(501)
+    expect(t.pricing.alerts.every((a: any) => a.status === "resolved")).toBe(
+      true
+    )
+  })
+
   it("the alert resolves when the store price is removed; one store's run does not touch another's", async () => {
     const t = container()
     t.prices.storeList = [

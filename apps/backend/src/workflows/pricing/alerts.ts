@@ -105,6 +105,9 @@ export async function runPricingAlerts(
   return out
 }
 
+/** Page size of the open-alert read in runStoreChecks. */
+const ALERT_PAGE = 500
+
 type Key = { store_id: string; variant_id: string; region_id: string | null }
 const keyOf = (k: Key) => `${k.store_id}|${k.variant_id}|${k.region_id ?? ""}`
 
@@ -229,11 +232,19 @@ async function runStoreChecks(
       }
       // resolve no_proposal alerts whose price is gone (a variant with a
       // proposal is resolved by the proposal pass above)
-      const open = await pricing.listAlerts({
-        store_id: store.id,
-        status: "open",
-        limit: 500,
-      })
+      // Read every page first: resolving while paging would shift the
+      // offsets of the open list and skip rows (IR-W2-273 L2).
+      const open: Awaited<ReturnType<typeof pricing.listAlerts>> = []
+      for (let offset = 0; ; offset += ALERT_PAGE) {
+        const page = await pricing.listAlerts({
+          store_id: store.id,
+          status: "open",
+          limit: ALERT_PAGE,
+          offset,
+        })
+        open.push(...page)
+        if (page.length < ALERT_PAGE) break
+      }
       for (const a of open) {
         if (
           a.kind !== "cost_data_missing" ||

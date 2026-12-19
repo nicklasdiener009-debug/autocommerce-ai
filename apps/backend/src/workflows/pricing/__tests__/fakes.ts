@@ -334,10 +334,17 @@ export class FakePricing {
       }
     )
   }
-  async listAlerts(f: { store_id: string; status?: string }) {
-    return this.alerts.filter(
+  async listAlerts(f: {
+    store_id: string
+    status?: string
+    limit?: number
+    offset?: number
+  }) {
+    const rows = this.alerts.filter(
       (a) => a.store_id === f.store_id && (!f.status || a.status === f.status)
     )
+    const offset = f.offset ?? 0
+    return f.limit === undefined ? rows : rows.slice(offset, offset + f.limit)
   }
   async raiseAlert(input: any) {
     const open = this.alerts.find(
