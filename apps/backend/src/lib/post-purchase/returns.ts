@@ -316,15 +316,19 @@ export function withdrawalComplete(
 const NOT_DELIVERING = ["cancelled", "rejected"] as const
 
 /**
- * B165-06: units per order line the supplier cancelled and that no other
- * supplier order still covers. Input: every item of every supplier order of
- * the customer order, with its supplier order's status. A unit counts only
- * on a supplier order in status `cancelled` (a parked
- * `cancellation_requested` does not), minus units on a supplier order that
- * still delivers (re-sourced lines). `rejected` neither counts nor covers
+ * B165-06: units per order line the supplier cancelled and that no supplier
+ * order still delivers. Input: the order's line quantities and every item of
+ * every supplier order of the customer order, with its supplier order's
+ * status. Per line: max(0, min(units on `cancelled` supplier orders, ordered
+ * - units on supplier orders that still deliver)). The ordered bound matters
+ * when a line is re-sourced more than once (IR-W2-191 M1: two cancelled and
+ * one delivered supplier order of the same 3 units = 0 cancelled, not 3).
+ * A parked `cancellation_requested` still delivers as far as we know, so it
+ * covers units and does not count; `rejected` neither counts nor covers
  * (conservative: no shipping refund on it). Lines with 0 are left out.
  */
 export function supplierCancelledQuantities(
+  ordered: readonly QtyLine[],
   items: readonly { order_line_id: string; quantity: number; status: string }[]
 ): QtyLine[] {
   const cancelled = new Map<string, number>()
@@ -340,9 +344,12 @@ export function supplierCancelledQuantities(
     if (m) m.set(i.order_line_id, (m.get(i.order_line_id) ?? 0) + i.quantity)
   }
   const out: QtyLine[] = []
-  for (const [order_line_id, n] of cancelled) {
-    const q = n - (live.get(order_line_id) ?? 0)
-    if (q > 0) out.push({ order_line_id, quantity: q })
+  for (const o of ordered) {
+    const q = Math.min(
+      cancelled.get(o.order_line_id) ?? 0,
+      o.quantity - (live.get(o.order_line_id) ?? 0)
+    )
+    if (q > 0) out.push({ order_line_id: o.order_line_id, quantity: q })
   }
   return out
 }

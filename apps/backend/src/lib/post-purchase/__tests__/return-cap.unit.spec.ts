@@ -257,22 +257,59 @@ describe("supplier-cancelled lines count as returned for shipping (B165-06)", ()
     expect(cap([{ order_line_id: "a", quantity: 1 }], c).lines_minor).toBe(333)
   })
 
-  it("reads cancelled units from supplier orders: only `cancelled`, minus re-sourced units", () => {
+  it("reads cancelled units from supplier orders: only `cancelled`, bounded by ordered minus units still delivered", () => {
+    const ord = ["a", "b", "c", "d", "e", "f"].map((id) => ({
+      order_line_id: id,
+      quantity: id === "a" ? 3 : 1,
+    }))
     expect(
-      supplierCancelledQuantities([
+      supplierCancelledQuantities(ord, [
+        // a: 2 units cancelled, 1 still coming from another supplier order.
         { order_line_id: "a", quantity: 2, status: "cancelled" },
-        { order_line_id: "a", quantity: 1, status: "accepted" }, // re-sourced
+        { order_line_id: "a", quantity: 1, status: "accepted" },
         { order_line_id: "b", quantity: 1, status: "cancelled" },
         { order_line_id: "c", quantity: 1, status: "cancellation_requested" }, // parked
         { order_line_id: "d", quantity: 1, status: "rejected" },
         { order_line_id: "e", quantity: 1, status: "cancelled" },
-        { order_line_id: "e", quantity: 1, status: "delivered" },
+        { order_line_id: "e", quantity: 1, status: "delivered" }, // re-sourced
         { order_line_id: "f", quantity: -1, status: "cancelled" },
+        { order_line_id: "x", quantity: 1, status: "cancelled" }, // not on the order
       ])
     ).toEqual([
-      { order_line_id: "a", quantity: 1 },
+      { order_line_id: "a", quantity: 2 },
       { order_line_id: "b", quantity: 1 },
     ])
-    expect(supplierCancelledQuantities([])).toEqual([])
+    expect(supplierCancelledQuantities(ord, [])).toEqual([])
+  })
+
+  it("IR-W2-191 M1: a line re-sourced more than once and delivered is not cancelled; no shipping while it is kept", () => {
+    // a (3 units): two supplier orders cancelled, the third delivered all 3.
+    const c = supplierCancelledQuantities(ordered, [
+      { order_line_id: "a", quantity: 3, status: "cancelled" },
+      { order_line_id: "a", quantity: 3, status: "cancelled" },
+      { order_line_id: "a", quantity: 3, status: "delivered" },
+    ])
+    expect(c).toEqual([])
+    // The customer returns b (every other line) and keeps a: lines only.
+    expect(cap([{ order_line_id: "b", quantity: 1 }], c, 0)).toEqual({
+      lines_minor: 2420,
+      shipping_minor: 0,
+      max_minor: 2420,
+    })
+    // Same with a still being delivered by a third order (accepted).
+    expect(
+      supplierCancelledQuantities(ordered, [
+        { order_line_id: "a", quantity: 3, status: "cancelled" },
+        { order_line_id: "a", quantity: 3, status: "cancelled" },
+        { order_line_id: "a", quantity: 3, status: "accepted" },
+      ])
+    ).toEqual([])
+    // Cancelled twice and never re-sourced: the 3 ordered units, not 6.
+    expect(
+      supplierCancelledQuantities(ordered, [
+        { order_line_id: "a", quantity: 3, status: "cancelled" },
+        { order_line_id: "a", quantity: 3, status: "cancelled" },
+      ])
+    ).toEqual([{ order_line_id: "a", quantity: 3 }])
   })
 })

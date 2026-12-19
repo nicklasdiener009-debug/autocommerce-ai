@@ -200,7 +200,8 @@ function singlePayment(
  */
 async function supplierCancelledLines(
   container: Resolver,
-  input: { order_id: string; store_id: string }
+  input: { order_id: string; store_id: string },
+  ordered: readonly { order_line_id: string; quantity: number }[]
 ): Promise<{ order_line_id: string; quantity: number }[]> {
   let so: {
     listOrderLineStatuses(
@@ -214,6 +215,7 @@ async function supplierCancelledLines(
     return []
   }
   return supplierCancelledQuantities(
+    ordered,
     await so.listOrderLineStatuses(input.order_id, input.store_id)
   )
 }
@@ -258,7 +260,11 @@ export async function createRefund(
             })),
             shipping_total_minor: facts.shipping_total_minor ?? null,
             // B165-06: supplier-cancelled units count as returned for shipping.
-            cancelled: await supplierCancelledLines(container, input),
+            cancelled: await supplierCancelledLines(
+              container,
+              input,
+              facts.lines
+            ),
           },
         }
       : {}),
