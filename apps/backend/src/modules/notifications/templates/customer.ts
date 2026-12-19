@@ -24,6 +24,8 @@ export const RETURN_APPROVED = "return-approved"
 export const RETURN_REJECTED = "return-rejected"
 export const NEWSLETTER_CONFIRM = "newsletter-confirm"
 export const PRIVACY_COMPLETED = "privacy-completed"
+/** B162-04a: acknowledgement of an online withdrawal (§ 356a(4) BGB, Art. 11a(3) CRD). */
+export const WITHDRAWAL_RECEIVED = "withdrawal-received"
 
 export const CUSTOMER_TEMPLATES = [
   ORDER_SHIPPED,
@@ -34,6 +36,7 @@ export const CUSTOMER_TEMPLATES = [
   RETURN_REJECTED,
   NEWSLETTER_CONFIRM,
   PRIVACY_COMPLETED,
+  WITHDRAWAL_RECEIVED,
 ] as const
 
 export type CustomerEmailData = {
@@ -53,6 +56,15 @@ export type CustomerEmailData = {
   /** Newsletter confirmation link (https only). */
   confirm_url?: string
   reference?: string
+  /** Online withdrawal statement as submitted (B162-04a). */
+  withdrawal?: {
+    name: string
+    /** ISO time the statement was received. */
+    received_at: string
+    /** "2 x Product (Variant)" per withdrawn line. */
+    items: string[]
+    return_address: string
+  }
 }
 
 type Copy = {
@@ -202,6 +214,38 @@ function copyFor(
             ],
             action: "Anmeldung bestätigen",
           }
+    case WITHDRAWAL_RECEIVED: {
+      const w = d.withdrawal
+      const at = w ? receivedAt(w.received_at, l) : ""
+      const items = w?.items.length
+        ? w.items.join("; ")
+        : nl
+          ? "alle zaken"
+          : "alle Waren"
+      return nl
+        ? {
+            subject: `Ontvangstbevestiging van je herroeping (${ref})`,
+            heading: "We hebben je herroeping ontvangen",
+            lines: [
+              `Ontvangen op: ${at}.`,
+              `Inhoud van je herroeping: ${w?.name ?? ""} herroept de overeenkomst voor bestelling ${ref} betreffende: ${items}.`,
+              `Stuur de zaken uiterlijk 14 dagen na vandaag terug naar: ${w?.return_address ?? ""}. Je bent op tijd als je ze binnen die termijn verstuurt.`,
+              "We betalen je uiterlijk 14 dagen na ontvangst van je herroeping terug, met hetzelfde betaalmiddel. We mogen wachten tot we de zaken terug hebben of je bewijs van verzending hebt gestuurd.",
+              "Bewaar deze e-mail als bewijs van je herroeping.",
+            ],
+          }
+        : {
+            subject: `Eingangsbestätigung deines Widerrufs (${ref})`,
+            heading: "Wir haben deinen Widerruf erhalten",
+            lines: [
+              `Eingegangen am: ${at}.`,
+              `Inhalt deines Widerrufs: ${w?.name ?? ""} widerruft den Vertrag zur Bestellung ${ref} über: ${items}.`,
+              `Sende die Waren spätestens binnen 14 Tagen ab heute an: ${w?.return_address ?? ""}. Die Frist ist gewahrt, wenn du sie vor Ablauf absendest.`,
+              "Wir erstatten dir alle Zahlungen spätestens binnen 14 Tagen ab Eingang deines Widerrufs, mit demselben Zahlungsmittel. Wir können die Rückzahlung verweigern, bis wir die Waren zurückerhalten haben oder du die Rücksendung nachgewiesen hast.",
+              "Bewahre diese E-Mail als Nachweis deines Widerrufs auf.",
+            ],
+          }
+    }
     default:
       return nl
         ? {
@@ -221,6 +265,17 @@ function copyFor(
             ],
           }
   }
+}
+
+/** Receipt time in the shop's time zone, e.g. "19.12.2026, 04:01 MEZ". */
+function receivedAt(iso: string, l: EmailLocale): string {
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return ""
+  return new Intl.DateTimeFormat(l, {
+    dateStyle: "long",
+    timeStyle: "long",
+    timeZone: l === "de-DE" ? "Europe/Berlin" : "Europe/Amsterdam",
+  }).format(d)
 }
 
 function oneLine(s: string): string {

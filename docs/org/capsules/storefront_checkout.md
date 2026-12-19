@@ -27,6 +27,7 @@ Last verified: 33cb9017 (PR 120 head, branch claude/prompt-009-015-wave-2c). Pat
 
 ## Gotchas
 - Legal pages: LEGAL_PAYMENT_METHODS is required (terms); see docs/legal/self-review-B162-04.md for open legal items (withdrawal button, GPSR).
+- Withdrawal button (B162-04a): footer + order page link "Vertrag widerrufen" -> /[locale]/service/withdraw (kind withdraw) -> POST /store/ac/self-service/withdrawal-request; always 202 once the order is proven, ack e-mail withdrawal-received.
 - Playwright e2e uses fixed locators (B107-01); storefront has its own lint (B105-04).
 
 ## Update rule

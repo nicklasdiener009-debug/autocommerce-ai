@@ -223,6 +223,47 @@ for (const locale of LOCALES) {
       expect(again.status).toBe(202)
     })
 
+    test("withdrawal button (B162-04a): footer link, two steps, receipt, return opened", async ({
+      browser,
+    }) => {
+      const order = seedOrder(a.store, fakeEmail("withdraw"), false)
+      const { context, page } = await shopper(browser, locale)
+      try {
+        await page.goto(`/${locale}`)
+        // Step 1: "Vertrag widerrufen" / "Overeenkomst herroepen" on every page.
+        const link = page.getByTestId("footer-withdraw")
+        await expect(link).toHaveText(
+          locale === "de" ? "Vertrag widerrufen" : "Overeenkomst herroepen"
+        )
+        await link.click()
+        await page.locator("#svc-name").fill("E2E Person")
+        await fillOrderForm(page, order.display_id, order.email)
+        expect(await page.locator("#svc-reason").count()).toBe(0)
+        // Step 2: "Widerruf bestätigen" / "Herroeping bevestigen".
+        const submit = tid(page, T.serviceSubmit)
+        await expect(submit).toHaveText(
+          locale === "de" ? "Widerruf bestätigen" : "Herroeping bevestigen"
+        )
+        expect((await new AxeBuilder({ page }).analyze()).violations).toEqual(
+          []
+        )
+        await submit.click()
+        await expect(outcome(page)).toHaveAttribute("data-outcome", "received")
+      } finally {
+        await context.close()
+      }
+      const list = await adminCall(
+        a.first,
+        a.store,
+        "GET",
+        `/admin/ac/post-purchase/returns?store_id=${a.store}&order_id=${order.id}`
+      )
+      const [ret] = (list.body.returns as Row[]).filter(
+        (r) => r.order_id === order.id
+      )
+      expect(ret?.status).toBe("under_review")
+    })
+
     test("partial return in the browser: pick units per line, axe clean, units are used up", async ({
       browser,
     }) => {

@@ -21,8 +21,10 @@ import {
   RETURN_APPROVED,
   RETURN_RECEIVED,
   RETURN_REJECTED,
+  WITHDRAWAL_RECEIVED,
   type CustomerEmailData,
 } from "./templates/customer"
+import { orderLegalSeller } from "./templates/order-legal"
 
 /**
  * AG-013-12: send paths for the customer e-mails of AG-013-11. Every message
@@ -578,5 +580,92 @@ async function redactNotification(
     )
   } catch {
     fail("newsletter.redact_failed")
+  }
+}
+
+export type WithdrawalAckInput = {
+  store_id: string
+  order_id: string
+  display_id: number
+  address: string
+  locale: EmailLocale
+  name: string
+  received_at: string
+  items: string[]
+}
+
+/**
+ * B162-04a: acknowledgement of an online withdrawal on a durable medium,
+ * without undue delay, with its content and the time of receipt
+ * (§ 356a(4) BGB; Art. 11a(3) Directive 2011/83/EU as amended by
+ * Directive (EU) 2023/2673). One per order and receipt time. Never throws.
+ * The stored notification row is kept: it is the shop's record of the
+ * statement (not redacted, unlike the newsletter token).
+ */
+export async function sendWithdrawalAck(
+  container: MedusaContainer,
+  input: WithdrawalAckInput
+): Promise<"sent" | "paused" | "skipped" | "failed"> {
+  let logger: { warn(m: string): void } | undefined
+  try {
+    logger = container.resolve(ContainerRegistrationKeys.LOGGER) as {
+      warn(m: string): void
+    }
+  } catch {
+    logger = undefined
+  }
+  const fail = (event: string) => {
+    logger?.warn(
+      formatLog("notifications", event, { order_id: input.order_id })
+    )
+  }
+  if (
+    !ID.test(input.store_id) ||
+    !ID.test(input.order_id) ||
+    !EMAIL.test(input.address)
+  ) {
+    return "skipped"
+  }
+  const key = `${WITHDRAWAL_RECEIVED}:${input.order_id}:${createHash("sha256")
+    .update(input.received_at)
+    .digest("hex")
+    .slice(0, 16)}`
+  try {
+    const paused = await pauseCheck(container)({
+      action: ACTION,
+      store_id: input.store_id,
+    })
+    if (paused) {
+      // The statement itself stands; ops must send the ack by hand.
+      fail("withdrawal.ack_paused")
+      return "paused"
+    }
+    const data: CustomerEmailData = {
+      locale: input.locale,
+      store_name: storeName(),
+      display_id: input.display_id,
+      withdrawal: {
+        name: input.name,
+        received_at: input.received_at,
+        items: input.items,
+        return_address: orderLegalSeller().returnAddress,
+      },
+    }
+    const notifications = container.resolve(Modules.NOTIFICATION) as any
+    const created = await notifications.createNotifications({
+      to: input.address,
+      channel: "email",
+      template: WITHDRAWAL_RECEIVED,
+      data,
+      idempotency_key: key,
+    })
+    if (created?.status !== "success") {
+      fail("withdrawal.ack_not_confirmed")
+      return "failed"
+    }
+    return "sent"
+  } catch {
+    fail("withdrawal.ack_failed")
+    return "failed"
   }
 }

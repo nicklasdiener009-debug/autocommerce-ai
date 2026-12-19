@@ -143,7 +143,7 @@ export function nlDoc(slug: LegalPage, s: Seller): LegalDoc {
             paragraphs: [
               "Je hebt het recht om binnen 14 dagen zonder opgave van redenen deze overeenkomst te herroepen.",
               "De herroepingstermijn verstrijkt 14 dagen na de dag waarop jij, of een door jou aangewezen derde (niet de vervoerder), de zaken fysiek in bezit krijgt. Bij meerdere zaken in één bestelling die apart worden geleverd: de dag van de laatste zaak.",
-              `Om je herroepingsrecht uit te oefenen moet je ons, ${contact}, met een duidelijke verklaring (bijvoorbeeld een e-mail) op de hoogte stellen van je beslissing. Je mag het modelformulier op de pagina Modelformulier voor herroeping gebruiken, maar dat is niet verplicht.`,
+              `Om je herroepingsrecht uit te oefenen moet je ons, ${contact}, met een duidelijke verklaring (bijvoorbeeld een e-mail) op de hoogte stellen van je beslissing. Je mag het modelformulier op de pagina Modelformulier voor herroeping gebruiken, maar dat is niet verplicht. Je kunt ook online herroepen via „Overeenkomst herroepen” onderaan elke pagina; we bevestigen de ontvangst dan direct per e-mail.`,
               "Om de herroepingstermijn na te leven, volstaat het dat je je mededeling over de uitoefening van het herroepingsrecht verzendt voordat de herroepingstermijn is verstreken.",
             ],
           },

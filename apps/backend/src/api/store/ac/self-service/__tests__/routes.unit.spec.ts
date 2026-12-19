@@ -233,8 +233,8 @@ afterAll(() => {
 })
 
 describe("shared steps", () => {
-  it("lists the six paths", () => {
-    expect(SELF_SERVICE_PATHS).toHaveLength(6)
+  it("lists the seven paths (B162-04a adds withdrawal-request)", () => {
+    expect(SELF_SERVICE_PATHS).toHaveLength(7)
   })
 
   it("refuses over the per-IP limit before anything else", async () => {
