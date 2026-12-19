@@ -70,3 +70,14 @@ export function criticalKindOf(action: string): CriticalKind | null {
 
 export const isCriticalAction = (action: string) =>
   action.startsWith(CRITICAL_PREFIX)
+
+/**
+ * B183-08 fix round (lead DEC): a lifecycle approval (launch, publication)
+ * that the owner requested is a governance change. An agent's request is
+ * approved by the owner in one step; the owner's own request is confirmed
+ * only by the requester, after CRITICAL_DELAY_MS, with this typed phrase and
+ * the password typed again.
+ */
+export function ownApprovalPhrase(subject_type: string): string {
+  return `APPROVE ${subject_type.toUpperCase()}`
+}
