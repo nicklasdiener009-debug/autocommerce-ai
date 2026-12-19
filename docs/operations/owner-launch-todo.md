@@ -6,7 +6,7 @@ Owner: CEO
 Everything the owner must do or decide before the first real customer, drawn from the decision ledger and the audit reports. Detail lives in [go-live-checklist.md](go-live-checklist.md) and [activation-checklist.md](activation-checklist.md); this page only lists items and links. Nothing here is active today (simulation and Stripe TEST mode, budget EUR 0).
 
 ## 1. Stripe and secrets (before any real order)
-- [ ] **Stripe webhook events.** Subscribe the endpoint to: `refund.failed`, `charge.refund.updated`, `charge.dispute.created`, `charge.dispute.closed`, `charge.dispute.funds_withdrawn`, `charge.dispute.funds_reinstated` (plus the checkout events already listed in the go-live checklist).
+- [ ] **Stripe webhook events.** Subscribe the endpoint to the ten events in [stripe-webhook-events.md](stripe-webhook-events.md) (four checkout, four dispute and two refund events).
 - [ ] **`ORDER_LINK_SECRET`** set to a long random value (signs order-status links). Never reuse another secret.
 - [ ] **`LEGAL_SELLER_*`** (name, address, country, KvK, VAT ID, support contact) set to real values. One seller and one mail sender serve all stores at launch (coordinator decision 13 Dec). Placeholder imprint data without a banner needs the lawyer's OK.
 - [ ] **`REDIS_URL`** is required in production (rate limits, locks); preflight blocks without it.
