@@ -9,7 +9,10 @@ jest.mock("../../../modules/stripe-checkout/signature", () => ({
 }))
 
 const mapped = jest.fn()
+// Only mapStripeEvent is faked; the dispute and refund (B167-02) type
+// checks stay real, so a checkout event still reaches the session lookup.
 jest.mock("../../../modules/stripe-checkout/webhook", () => ({
+  ...jest.requireActual("../../../modules/stripe-checkout/webhook"),
   mapStripeEvent: (...a: unknown[]) => mapped(...a),
 }))
 

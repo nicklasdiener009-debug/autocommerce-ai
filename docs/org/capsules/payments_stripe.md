@@ -15,9 +15,11 @@ Last verified: 33cb9017 (PR 120 head, branch claude/prompt-009-015-wave-2c). Pat
 - Live keys: backend refuses to start unless the secret is sk_test_ (guard.ts, D-020). Names the variable, never its value.
 - Refund: only with an allow Authorization; per-attempt idempotency key; unknown outcome is reconciled by lookup, never re-sent.
 - Webhook: verify signature before any parsing of effects; unknown event types ignored.
+- Refund events (B167-02): `refund.failed|updated`, `charge.refund.updated` with a failed/canceled refund carrying our metadata fail the refund request (flows.ts handleProviderRefundFailed, under the order money lock); a succeeded one moves succeeded -> failed and its ledger booking is corrected to zero; `refund_failed` exception (critical after success). Ledger booking key is per attempt (attempt 1 keeps the v1 key). No refund is sent while the order has a withdrawn, unreversed chargeback (`order_disputed`).
 - Never log customer data or card data. Fake keys in tests only by string concatenation.
 
 ## Test commands
+- HTTP: integration-tests/http/stripe-refund-failed.spec.ts (fixture `failRefund`, refund mode `pending`).
 - Targeted: `cd apps/backend && TEST_TYPE=unit NODE_OPTIONS=--experimental-vm-modules npx jest --runInBand src/modules/stripe-checkout` (path under apps/backend)
 - Scope: src/modules/stripe-checkout src/api/guards/__tests__/stripe-webhook
 - Typecheck/lint: `cd apps/backend && pnpm typecheck && pnpm lint`; wrap noisy runs with `scripts/org/quiet.sh`.

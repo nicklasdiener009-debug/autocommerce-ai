@@ -127,6 +127,29 @@ export const refundLedgerKey = (store_id: string, refund_request_id: string) =>
   `${store_id}:customer_refund_ref:${refund_request_id}:v1`
 
 /**
+ * Ledger idempotency key of the booking of one attempt's succeeded refund
+ * (B167-02). Attempt 1 keeps the original per-request key; a later attempt
+ * gets its own, so a retry after Stripe failed a booked refund books again
+ * instead of replaying the reversed entry.
+ */
+export const refundAttemptLedgerKey = (
+  store_id: string,
+  refund_request_id: string,
+  attempt: number
+) =>
+  attempt <= 1
+    ? refundLedgerKey(store_id, refund_request_id)
+    : `${store_id}:customer_refund_ref:${refund_request_id}:a${attempt}:v1`
+
+/** Key of the correction that brings a reversed attempt's booking to zero (B167-02). */
+export const refundReversalLedgerKey = (
+  store_id: string,
+  refund_request_id: string,
+  attempt: number
+) =>
+  `${store_id}:customer_refund_ref:${refund_request_id}:a${attempt}:reversal:v1`
+
+/**
  * Ledger labelling of a refund made through the Stripe TEST method. Every
  * refund this package sends is Stripe TEST (the executor refuses other keys)
  * and governed as `simulation`. Its ledger entry carries the Stripe TEST

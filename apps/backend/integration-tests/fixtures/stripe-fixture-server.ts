@@ -41,6 +41,8 @@ export type FixtureRefund = {
   payment_intent: string
   metadata: Record<string, string>
   created: number
+  /** Set when the refund failed (B167-02), as Stripe's Refund object. */
+  failure_reason?: string | null
 }
 
 /** How the next refund creates answer (AG-015-35). */
@@ -50,6 +52,8 @@ export type RefundMode =
   | { kind: "drop_after_create" }
   /** A definite refusal (HTTP 400, invalid_request_error with this code). */
   | { kind: "refuse"; code: string }
+  /** Stripe accepts the refund but it stays `pending` (B167-02). */
+  | { kind: "pending" }
 
 type FixturePaymentIntent = {
   id: string
@@ -353,6 +357,19 @@ export class StripeFixtureServer {
     }
   }
 
+  /**
+   * The bank or card issuer returned a refund (B167-02): Stripe moves it to
+   * `failed` (also from `succeeded`) and the amount counts as refundable
+   * again. Returns a copy of the Refund object for a signed event.
+   */
+  failRefund(id: string, failure_reason = "expired_or_canceled_card") {
+    const r = this.refunds.get(id)
+    if (!r) throw new Error(`fixture: no refund ${id}`)
+    r.status = "failed"
+    r.failure_reason = failure_reason
+    return { ...r, metadata: { ...r.metadata } }
+  }
+
   private refunded(pi: string) {
     let sum = 0
     for (const r of this.refunds.values()) {
@@ -424,7 +441,7 @@ export class StripeFixtureServer {
       object: "refund",
       amount,
       currency: pi.currency,
-      status: "succeeded",
+      status: mode.kind === "pending" ? "pending" : "succeeded",
       payment_intent: pi.id,
       metadata: p.metadata ?? {},
       created: Math.floor(Date.now() / 1000),

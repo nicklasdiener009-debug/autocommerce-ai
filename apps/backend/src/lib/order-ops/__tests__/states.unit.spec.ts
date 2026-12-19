@@ -182,6 +182,8 @@ describe("listed transitions", () => {
       ...fan("requested", "cancelled"),
       ...fan("awaiting_approval", "cancelled"),
       ...fan("failed", "approved", "cancelled", "succeeded"),
+      // B167-02: Stripe failed the refund after it had succeeded.
+      ...fan("succeeded", "failed"),
     ],
   }
 
@@ -227,7 +229,7 @@ describe("forbidden transitions", () => {
     [RETURN_REQUEST, "received", "cancelled"],
     [REFUND_REQUEST, "submitted", "submitted"],
     [REFUND_REQUEST, "requested", "approved"],
-    [REFUND_REQUEST, "succeeded", "failed"],
+    [REFUND_REQUEST, "succeeded", "approved"],
     [REFUND_REQUEST, "failed", "submitted"],
   ]
   it.each(forbidden)("%#: rejects %s", (m, f, t) => {

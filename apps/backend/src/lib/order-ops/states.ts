@@ -399,6 +399,10 @@ export type RefundStatus = (typeof REFUND_STATUSES)[number]
  * (a caller rule, not expressible in the table). failed -> succeeded
  * (AG-009-03c, IR-W2-31 M2): a lookup found the Stripe refund of one of the
  * attempts succeeded after the request was recorded failed.
+ * succeeded -> failed (B167-02): Stripe's refund object of the current
+ * attempt itself ended `failed` after it had succeeded (the bank or card
+ * issuer returned the money); only from that provider state, never by an
+ * admin. `succeeded` is therefore no longer terminal.
  */
 export const REFUND_REQUEST: Machine<RefundStatus> = define<RefundStatus>({
   name: "refund_request",
@@ -408,10 +412,10 @@ export const REFUND_REQUEST: Machine<RefundStatus> = define<RefundStatus>({
     awaiting_approval: ["approved", "cancelled"],
     approved: ["submitted"],
     submitted: ["succeeded", "failed"],
-    succeeded: [],
+    succeeded: ["failed"],
     failed: ["approved", "cancelled", "succeeded"],
     cancelled: [],
   },
-  terminal: ["succeeded", "cancelled"],
+  terminal: ["cancelled"],
   admin: (from, to) => from === "failed" && to === "approved",
 })
