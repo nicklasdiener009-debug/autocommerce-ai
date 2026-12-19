@@ -16,7 +16,6 @@ import type { SafeLogger } from "../contract"
 import { createCostSync, type CostSyncService } from "./cost"
 import { createStockSync, targetLevel } from "./stock"
 import {
-  loweredLevel,
   SyncError,
   ownedBySupplier,
   type AlertRow,
@@ -401,44 +400,17 @@ export function medusaInventory(
       }
     },
     async lowerLevels(lowers) {
-      if (!lowers.length) return
-      const ids = [...new Set(lowers.map((l) => l.inventory_item_id))]
-      const inventory = container.resolve(Modules.INVENTORY)
-      const locking = container.resolve(Modules.LOCKING) as any
-      // Same keys (the bare inventory item ids) that Medusa's reserve, adjust
-      // and fulfilment steps lock: level and reserved cannot move while we
-      // read them again and write (IR-W2-217 L2).
-      await locking.execute(ids, async () => {
-        const levels = await inventory.listInventoryLevels(
-          { inventory_item_id: ids, location_id: locationId },
-          { take: null }
-        )
-        const byItem = new Map(levels.map((l) => [l.inventory_item_id, l]))
-        const updates: {
-          location_id: string
-          inventory_item_id: string
-          stocked_quantity: number
-        }[] = []
-        for (const l of lowers) {
-          const lvl = byItem.get(l.inventory_item_id)
-          if (!lvl) continue // no level: nothing to lower
-          const q = loweredLevel(
-            Number(lvl.stocked_quantity),
-            Number(lvl.reserved_quantity ?? 0),
-            l.target
-          )
-          if (q === null) continue
-          updates.push({
-            location_id: locationId,
-            inventory_item_id: l.inventory_item_id,
-            stocked_quantity: q,
-          })
-        }
-        if (updates.length)
-          await updateInventoryLevelsWorkflow(container).run({
-            input: { updates },
-          })
-      })
+      // Medusa's per inventory item lock, current level and reserved re-read
+      // inside it, max(target, reserved), never raised (IR-W2-217 L2).
+      await writeLevelsUnderLock(
+        container,
+        locationId,
+        lowers.map((l) => ({
+          inventory_item_id: l.inventory_item_id,
+          quantity: l.target,
+        })),
+        { mode: "lower" }
+      )
     },
   }
 }
