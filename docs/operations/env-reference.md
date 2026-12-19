@@ -86,6 +86,10 @@ Every environment variable read by the backend and storefront source. A test (`s
 | `STORE_READ_CACHE_TTL_MS` | `apps/backend/src/api/guards/store-read-cache.ts` | catalogue read cache TTL in ms (default 10000, max 30000, 0 = off) |
 | `CUSTOMER_ACCOUNTS_ENABLED` | `apps/backend/src/api/guards/customer-accounts.ts` | exactly `true` opens customer auth and `/store/customers`; default off (guest checkout only, D-016) |
 | `STRIPE_FIXTURE_API_URL` | `apps/backend/src/modules/stripe-checkout/client.ts` | see source and go-live checklist |
+| `STRIPE_LIVE_SECRET_KEY` | `apps/backend/src/modules/stripe-checkout/service.ts` | live Stripe key; only used when the live gate allows it (B132-08); leave unset, secret, never commit |
+| `STRIPE_LIVE_WEBHOOK_SECRET` | `apps/backend/src/modules/stripe-checkout/guard.ts` | live webhook signing secret, distinct from the test one; secret, never commit |
+| `AC_ALLOW_LIVE_PAYMENTS` | `apps/backend/src/modules/stripe-checkout/guard.ts` | exactly `true` allows live keys; default unset = test mode (B115-02) |
+| `AC_LIVE_PAYMENT_STORES` | `apps/backend/src/modules/stripe-checkout/guard.ts` | comma-separated store profile ids that may take live payments; unset = none |
 | `STRIPE_TEST_SECRET_KEY` | `apps/backend/src/modules/stripe-checkout/client.ts` | Stripe TEST key only (sk_test_); a live key stops the backend (D-020) |
 | `STRIPE_WEBHOOK_SECRET` | `apps/backend/src/api/guards/stripe-webhook.ts` | secret; never commit |
 | `SUPPLIER_COST_TOLERANCE_MINOR` | `apps/backend/src/lib/supplier-orders/money-guards.ts` | minor units a supplier cost may exceed the authorised cost (default 0) |
