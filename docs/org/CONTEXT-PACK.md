@@ -122,8 +122,7 @@ Paths are relative to `apps/backend` unless they start with `apps/`; run command
 - **Governance.** Deny by default. Every governed call sends `data_observed_at` and a lower-case `market`; keys are per attempt. `AC_ENVIRONMENT` unknown means `misconfigured` (deny all).
 - **Store scope.** `store_id` = `store_profile.id`; body or query for admin routes, header `x-ac-store-id` for support. Unknown store answers 404 `store_not_found`.
 - **Money.** Integer minor units and `src/lib/ops/money.ts` (Stripe code uses `src/modules/stripe-checkout/money.ts`); never floats.
-- **Module keys.** Never `pricing` (Medusa's own); renaming a key also renames the migrations `.snapshot-<key>.json`.
-- **Events.** `AcEvent` envelope, checked by `assertEventSafe` (no personal data).
+- **Module keys and events.** Never `pricing` (Medusa's own); renaming a key also renames the migrations `.snapshot-<key>.json`. Events use the `AcEvent` envelope, checked by `assertEventSafe` (no personal data).
 - **Stripe.** TEST keys only (`sk_test_`); browser Stripe journeys need the CI secret and cannot run in cloud threads.
 
 ## Environment and gates
@@ -139,8 +138,7 @@ Paths are relative to `apps/backend` unless they start with `apps/`; run command
 - Push only `task/<ID>-<slug>` (workers) or `claude/*` (lead). Merge `origin/main` in, never rebase or force-push.
 - The CI `secrets` job (gitleaks) scans every fetched branch, so a false positive on any worker branch fails every PR. Avoid key-shaped test strings; if one is unavoidable, tell the lead (fix is a `.gitleaksignore` fingerprint).
 - Knex raw SQL expands arrays with `in (?)`, not `any(?)`.
-- `query.graph` from `sales_channel` to products returns empty; query `product_sales_channel`.
-- Spreading a Medusa service (`{...svc}`) loses its methods; use `Object.create(svc)`.
+- `query.graph` from `sales_channel` to products returns empty; query `product_sales_channel`. Spreading a Medusa service (`{...svc}`) loses its methods; use `Object.create(svc)`.
 
 ## Reporting
 Agent-to-agent messages and worker reports use the one-line A2A format (DONE, REV, FAIL, Q, ASSIGN, DEC): see the A2A section and rules 1-7 in [07-token-efficiency-policy.md](07-token-efficiency-policy.md). Human-facing posts stay plain language.

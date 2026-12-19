@@ -10,7 +10,9 @@ Every environment variable read by the backend and storefront source. A test (`s
 | `AC_E2E_FIXTURES` | `apps/backend/src/workflows/marketing-ops/sources.ts` | see source and go-live checklist |
 | `AC_ENVIRONMENT` | `apps/backend/src/lib/ops/governance-port.ts` | environment label shown to the owner |
 | `AC_EVENTS_QUEUE` | `apps/backend/medusa-config.ts` | test-only: per-process event-bus queue name for integration runs; leave unset in production |
+| `AC_SELF_CONFIRM_COOLING_MINUTES` | `apps/backend/src/lib/governance/self-confirm.ts` | cooling-off minutes before an owner self-confirms an own request, default 10, 1 to 1440, cannot be switched off |
 | `ADMIN_CORS` | `apps/backend/medusa-config.ts` | see source and go-live checklist |
+| `ADMIN_MONEY_API_KEY_IDS` | `apps/backend/src/api/guards/admin-auth.ts` | comma list of secret API key ids allowed on money and stock admin writes, default empty (none); identity writes always refuse keys |
 | `ADMIN_SESSION_TTL_HOURS` | `apps/backend/src/lib/auth/ttl.ts` | admin session lifetime in hours, default 8 |
 | `AI_BUDGET_EUR` | `apps/backend/src/lib/ai/index.ts` | see source and go-live checklist |
 | `AI_PROVIDER` | `apps/backend/src/lib/ai/index.ts` | see source and go-live checklist |
