@@ -41,6 +41,9 @@ export type SelfConfirmKind =
   | "support_draft"
   | "marketing_plan"
   | "marketing_creative"
+  | "lifecycle_approval"
+  | "api_key_create"
+  | "invite_create"
 
 export type StepUpSubject = {
   user_id: string

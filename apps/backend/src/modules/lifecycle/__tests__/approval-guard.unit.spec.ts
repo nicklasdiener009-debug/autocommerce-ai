@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync, statSync } from "node:fs"
 import { join, relative, sep } from "node:path"
 import { POST as decide } from "../../../api/admin/ac/approvals/[id]/decision/route"
+import { POST as confirmOwn } from "../../../api/admin/ac/approvals/[id]/confirm/route"
 
 /**
  * Section 4 / brief must 2: no code path except `decideApproval` sets
@@ -32,6 +33,16 @@ describe("approval control (product-lifecycle.md section 4)", () => {
     ])
   })
 
+  it("only the lifecycle service and the confirm route call confirmOwnApproval (B183-08)", () => {
+    const users = SOURCES.filter((f) =>
+      /\bconfirmOwnApproval\s*\(/.test(f.text)
+    ).map((f) => f.path)
+    expect(users.sort()).toEqual([
+      "api/admin/ac/approvals/[id]/confirm/route.ts",
+      "modules/lifecycle/service.ts",
+    ])
+  })
+
   it("no job, subscriber, workflow, script or lib imports the decision path", () => {
     const background = SOURCES.filter((f) =>
       /^(jobs|subscribers|workflows|scripts|lib)\//.test(f.path)
@@ -42,6 +53,10 @@ describe("approval control (product-lifecycle.md section 4)", () => {
         false,
       ])
       expect([f.path, /approvals\/\[id\]\/decision/.test(f.text)]).toEqual([
+        f.path,
+        false,
+      ])
+      expect([f.path, f.text.includes("confirmOwnApproval")]).toEqual([
         f.path,
         false,
       ])
@@ -78,6 +93,13 @@ describe("approval control (product-lifecycle.md section 4)", () => {
         },
       }
       await decide(req, res)
+      expect([status, body.code]).toEqual([403, "approval_forbidden"])
+      status = 0
+      body = undefined
+      await confirmOwn(
+        { ...req, body: { phrase: "APPROVE LAUNCH", password: "x" } },
+        res
+      )
       expect([status, body.code]).toEqual([403, "approval_forbidden"])
     }
   })

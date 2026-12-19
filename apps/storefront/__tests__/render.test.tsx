@@ -229,6 +229,23 @@ describe("checkout form", () => {
     expect(html).toContain('value="Deutschland"')
     expect(html).toContain('pattern="[0-9]{5}"')
     expect(html).not.toContain('role="alert"')
+    expect(html).not.toContain("aria-busy")
+  })
+
+  it("marks the form busy while the order is being submitted (B124-04)", () => {
+    const html = renderToStaticMarkup(
+      <CheckoutFormView
+        locale="nl"
+        text={nl.checkout}
+        legal={nl.legal}
+        shownTotalCents={2501}
+        state={emptyCheckoutState}
+        pending
+        action={noop}
+      />
+    )
+    expect(html).toContain('aria-busy="true"')
+    expect(html).toContain("disabled")
   })
 
   it("shows field errors and backend error codes", () => {

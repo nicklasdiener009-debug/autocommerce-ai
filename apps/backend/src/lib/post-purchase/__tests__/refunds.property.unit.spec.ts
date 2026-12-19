@@ -383,7 +383,7 @@ describe("Stripe TEST executor replay (no network)", () => {
             refund_request_id: "pprfd_1",
             attempt,
           }
-          const answers = []
+          const answers: ProviderOutcome[] = []
           for (let i = 0; i < replays; i++)
             answers.push(await ex.create(req, ALLOW))
           expect(fake.created()).toBe(1)

@@ -182,3 +182,24 @@ describe("toImageSrc", () => {
     }
   })
 })
+
+describe("toImageSrc, mirrored supplier images (B169-11)", () => {
+  const h = "a".repeat(64)
+  it("shows only our mirror files, as local paths", () => {
+    expect(toImageSrc(`/static/mirror/${h}-480.webp`, [])).toBe(
+      `/static/mirror/${h}-480.webp`
+    )
+    expect(
+      toImageSrc(`https://shop.test/static/mirror/${h}-1200.webp`, [])
+    ).toBe(`/static/mirror/${h}-1200.webp`)
+  })
+  it.each([
+    "/static/mirror/../secret.webp",
+    `/static/mirror/${"a".repeat(63)}-480.webp`,
+    `/static/mirror/${"a".repeat(64)}-999.webp`,
+    `/static/mirror/${"a".repeat(64)}-480.jpg`,
+    "/static/mirror/x.webp",
+  ])("drops %s", (u) => {
+    expect(toImageSrc(u, [])).toBeNull()
+  })
+})

@@ -58,7 +58,11 @@ ENV NODE_ENV=production \
 ARG CATALOGUE_IMAGE_HOSTS=
 ENV CATALOGUE_IMAGE_HOSTS=${CATALOGUE_IMAGE_HOSTS}
 WORKDIR /app
-COPY --from=build --chown=node:node /prod/storefront /app
+# B131-04: the code stays root-owned (read-only for the runtime user). Only
+# .next/cache (image optimizer, fetch cache) is writable; compose mounts a
+# tmpfs there and runs the container read_only.
+COPY --from=build /prod/storefront /app
+RUN mkdir -p /app/.next/cache && chown node:node /app/.next/cache
 USER node
 EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \

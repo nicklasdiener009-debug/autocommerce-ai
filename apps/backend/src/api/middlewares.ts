@@ -1,4 +1,8 @@
 import {
+  EMAIL_EVENTS_PATH,
+  emailEventsRateLimit,
+} from "./hooks/email-events/route"
+import {
   authenticate,
   defineMiddlewares,
   type MedusaNextFunction,
@@ -22,6 +26,10 @@ import {
   validateLineQuantity,
 } from "./guards/store-hardening"
 import {
+  cartCreateRateLimit,
+  capCatalogueLimit,
+} from "./guards/store-read-limits"
+import {
   isAdminOrderCancelPath,
   refusePaidOrderCancel,
 } from "./guards/paid-order-cancel"
@@ -36,6 +44,11 @@ import {
   validateCartCreateItems,
 } from "./guards/public-abuse"
 import { refuseCartEditWhilePaying } from "./guards/cart-payment-pending"
+import {
+  refuseCoreAdminPasswordReset,
+  refuseCoreInviteIssue,
+  refuseCoreSecretApiKeyCreate,
+} from "./guards/api-key-step-up"
 import {
   PAYMENT_WEBHOOK_MATCHER,
   STRIPE_WEBHOOK_BODY_LIMIT,
@@ -81,6 +94,7 @@ import { preReleaseCancelStock } from "./guards/stock-release-cancel"
 import { orderMoneyLock } from "./guards/order-money-lock"
 import { refuseHeldPaymentRefund } from "./guards/refund-hold"
 import { guestCustomerLock } from "./guards/guest-customer-lock"
+import { storeResponseFilter } from "./guards/store-response-filter"
 import { READY_PATH, readyRateLimit } from "./ready/shared"
 import {
   MEASUREMENT_PATH,
@@ -197,6 +211,13 @@ export default defineMiddlewares({
     {
       matcher: "/*",
       middlewares: [requestIdMiddleware as never],
+    },
+    // No supplier ids or internal ac_* metadata in any store response
+    // (B125-02). Registered before every other store middleware, so error
+    // bodies they write are filtered too.
+    {
+      matcher: "/store/*",
+      middlewares: [storeResponseFilter],
     },
     // Every admin route, core ones included (B119-03, IR-W2-105): a deleted
     // user's token or session gets 403, and every write is audit-logged.
@@ -443,6 +464,15 @@ export default defineMiddlewares({
       matcher: `${MEASUREMENT_PATH}/*`,
       middlewares: [measurementAdminRateLimit],
     },
+    // Mail provider bounce and complaint events (B115-01): the route checks
+    // the signature over the raw body.
+    {
+      method: ["POST"],
+      matcher: EMAIL_EVENTS_PATH,
+      bodyParser: { preserveRawBody: true },
+      // B132-08 (IR-W2-102 L3): per-IP limit before the HMAC work.
+      middlewares: [emailEventsRateLimit],
+    },
     // Stripe webhook body parser (B115-05): raw bytes for the signature and
     // an explicit 1 MB limit. A STATIC entry, so it wins Medusa's body-parser
     // lookup over core's own "/hooks/payment/:provider" entry (IR-W2-113 M2).
@@ -469,7 +499,7 @@ export default defineMiddlewares({
     ...STORE_PRICED_ROUTES.map((matcher) => ({
       method: ["GET" as const],
       matcher,
-      middlewares: [addStoreToPricingContext],
+      middlewares: [capCatalogueLimit, addStoreToPricingContext],
     })),
     // IR-W2-210 M1b: price and stock writes outside the order money lock
     // (registered before the product and price guards so a key gets 403 first)
@@ -517,6 +547,27 @@ export default defineMiddlewares({
         refuseApiKeyIdentityWrite,
       ],
     })),
+    // IR-W2-268 M1: minting a secret key (an agent identity) needs the
+    // password again, so a session alone cannot launder its own approvals.
+    {
+      method: ["POST"],
+      matcher: "/admin/api-keys",
+      middlewares: [refuseCoreSecretApiKeyCreate],
+    },
+    // IR-W2-270 M1: an invite (token returned) mints a second admin, so
+    // issuing one needs the password again via /admin/ac/invites.
+    ...["/admin/invites", "/admin/invites/:id/resend"].map((matcher) => ({
+      method: ["POST" as const],
+      matcher,
+      middlewares: [refuseCoreInviteIssue],
+    })),
+    // IR-W2-271 H1: a reset token in the response would let a session set a
+    // new password and pass every step-up; refused for everyone.
+    {
+      method: ["POST"],
+      matcher: "/admin/users/:id/reset-password",
+      middlewares: [refuseCoreAdminPasswordReset],
+    },
     // Store prices are written only through the store_launch service.
     ...["/admin/price-lists", "/admin/price-lists/*"].map((matcher) => ({
       method: ["POST" as const, "DELETE" as const],
@@ -715,7 +766,7 @@ export default defineMiddlewares({
     {
       method: ["POST"],
       matcher: "/store/carts",
-      middlewares: [requireKeyChannelOnCartCreate],
+      middlewares: [cartCreateRateLimit, requireKeyChannelOnCartCreate],
     },
     {
       method: ["POST"],

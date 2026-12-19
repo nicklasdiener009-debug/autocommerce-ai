@@ -200,7 +200,8 @@ medusaIntegrationTestRunner({
           subject_type,
           store_id: storeOfPackage.get(package_id),
           ...extra,
-        }
+        },
+        apiKey
       )
       expect(r.status).toBe(201)
       const d = await post(
