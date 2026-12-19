@@ -3,7 +3,7 @@ name: notifications
 description: Customer and owner e-mail dispatch with retries and templates.
 ---
 # Capsule: notifications
-Last verified: 33cb9017 (PR 120 head, branch claude/prompt-009-015-wave-2c). Paths are under apps/backend/ unless they start with apps/.
+Last verified: task/B179-03-mail-audit (B179-08 on b185e57).
 
 ## Entry points and key files
 - src/modules/notifications/{dispatch,service,container,customer-container,detection}.ts
@@ -17,6 +17,7 @@ Last verified: 33cb9017 (PR 120 head, branch claude/prompt-009-015-wave-2c). Pat
 - Content and recipient read from verified Medusa state at send time, not from the event.
 - A send failure retries with backoff in the job and never throws into the caller.
 - Logs: identifiers and reason codes only, no addresses.
+- Every customer mail ends with the seller footer (LEGAL_SELLER_*, templates/legal-footer.ts); the order confirmation also carries withdrawal info + model form (B179-08). Production refuses to render without a complete seller and medusa-config stops server start (fail closed).
 
 ## Test commands
 - Targeted: `cd apps/backend && TEST_TYPE=unit NODE_OPTIONS=--experimental-vm-modules npx jest --runInBand src/modules/notifications` (path under apps/backend)
@@ -28,6 +29,7 @@ Last verified: 33cb9017 (PR 120 head, branch claude/prompt-009-015-wave-2c). Pat
 
 ## Gotchas
 - Mail snapshot tests fail on any template wording change; update snapshots deliberately.
+- Withdrawal copy mirrors apps/storefront/lib/legal-content/content-{nl,de}.ts: change both together. Register tests forbid "u"/"Sie" in copy.
 
 ## Update rule
 - Whoever changes this module updates this file and bumps Last verified to their head sha.

@@ -5,6 +5,11 @@ import {
   type Rendered,
   type RenderOptions,
 } from "./index"
+import {
+  resolveMailSeller,
+  sellerFooterHtml,
+  sellerFooterText,
+} from "./legal-footer"
 
 /**
  * AG-013-11: customer e-mails beyond order confirmation (shipped, cancelled,
@@ -264,6 +269,7 @@ export function renderCustomerEmail(
     l === "nl-NL" ? "Bekijk je bestelling" : "Bestellung ansehen"
   const support = l === "nl-NL" ? "Vragen?" : "Fragen?"
   const lines = c.lines.map(oneLine)
+  const seller = resolveMailSeller(opts.seller)
 
   const text = [
     c.heading,
@@ -274,6 +280,8 @@ export function renderCustomerEmail(
     "",
     `${support} ${opts.supportContact}`,
     store,
+    "",
+    ...sellerFooterText(l, seller),
   ].join("\n")
 
   const e = escapeHtml
@@ -284,6 +292,7 @@ ${c.action && url ? `<p><a href="${e(url)}">${e(c.action)}</a></p>` : ""}
 ${statusUrl ? `<p><a href="${e(statusUrl)}">${e(statusLabel)}</a></p>` : ""}
 <p>${e(support)} ${e(opts.supportContact)}</p>
 <p>${e(store)}</p>
+${sellerFooterHtml(l, seller)}
 </body></html>`
   return { subject: oneLine(`[${env}] ${c.subject}`), text, html }
 }

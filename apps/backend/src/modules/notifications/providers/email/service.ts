@@ -135,6 +135,7 @@ class AcEmailNotificationProviderService extends AbstractNotificationProviderSer
     const content = render(notification.template, notification.data ?? {}, {
       envLabel: this.options_.envLabel,
       supportContact: this.options_.supportContact,
+      seller: this.options_.seller,
     })
     const headers = listUnsubscribeHeaders(
       notification.template,

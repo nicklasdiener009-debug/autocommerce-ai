@@ -1,4 +1,9 @@
 import type { RenderOptions, Rendered } from "../index"
+import {
+  resolveMailSeller,
+  sellerFooterHtml,
+  sellerFooterText,
+} from "../legal-footer"
 
 /**
  * Fulfilment notices (commerce-operations.md 4.8, AG-009-04): shipped,
@@ -187,6 +192,7 @@ export function renderFulfilment(
   const parcels = Array.isArray(d.parcels) ? d.parcels.slice(0, 20) : []
   const blocks = parcels.map((p) => parcelLines(p, c)).filter((b) => b.length)
   const subject = oneLine(`[${env}] ${c.subject[kind](ref)}`)
+  const seller = resolveMailSeller(opts.seller)
   const text = [
     `[${env}] ${c.testNotice}`,
     "",
@@ -196,6 +202,8 @@ export function renderFulfilment(
     ...blocks.flatMap((b) => ["", ...b]),
     "",
     `${c.support} ${opts.supportContact}`,
+    "",
+    ...sellerFooterText(locale, seller),
   ].join("\n")
   const htmlBlocks = parcels
     .filter((p) => parcelLines(p, c).length)
@@ -223,6 +231,7 @@ export function renderFulfilment(
 <p>${esc(c.orderNumber)}: <strong>${esc(ref)}</strong></p>
 ${htmlBlocks}
 <p>${esc(c.support)} ${esc(opts.supportContact)}</p>
+${sellerFooterHtml(locale, seller)}
 </body></html>`
   return { subject, text, html }
 }
