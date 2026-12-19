@@ -5,6 +5,7 @@ import {
   foreignImageHosts,
   mirrorImage,
   mirrorImages,
+  sharpEncoder,
   sniffType,
   type MirrorDeps,
 } from "../index"
@@ -178,9 +179,8 @@ describe("sharpEncoder (real decode)", () => {
     })
       .png()
       .toBuffer()
-    const { sharpEncoder } = await import("../index")
     const out = await sharpEncoder(png)
-    expect(out.map((o) => o.width)).toEqual([480, 1200])
+    expect(out.map((o: { width: number }) => o.width)).toEqual([480, 1200])
     expect((await sharp(out[0].data).metadata()).format).toBe("webp")
     await expect(sharpEncoder(Buffer.from("not an image"))).rejects.toThrow()
   })

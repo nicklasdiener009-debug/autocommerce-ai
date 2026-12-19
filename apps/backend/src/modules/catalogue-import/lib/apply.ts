@@ -57,6 +57,8 @@ export type ApplyContext = {
   mirror?: (urls: string[]) => Promise<string[]>
 }
 
+import { resolveUpdateImages } from "./update-images"
+
 async function productImages(ctx: ApplyContext, urls: string[]) {
   return ctx.mirror ? ctx.mirror(urls) : urls
 }
@@ -250,9 +252,7 @@ export async function applyUpdate(
     })
   }
 
-  const images = await productImages(ctx, p.images)
-  // a mirror that failed for every image keeps the images we already have
-  const keepImages = ctx.supplier ? !images.length : false
+  const upd = await resolveUpdateImages(ctx, p.images)
   if (
     ["title", "subtitle", "description", "images", "category", "status"].some(
       (f) => fields.has(f)
@@ -275,11 +275,11 @@ export async function applyUpdate(
               rec.target_status === "published" && !publishAtEnd
                 ? ProductStatus.PUBLISHED
                 : ProductStatus.DRAFT,
-            ...(keepImages
+            ...(!upd.set
               ? {}
               : {
-                  thumbnail: images[0],
-                  images: imagesWithAlt(images, base.title),
+                  thumbnail: upd.images[0],
+                  images: imagesWithAlt(upd.images, base.title),
                 }),
             ...(ctx.supplier && !p.category
               ? {}
