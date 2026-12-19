@@ -29,7 +29,7 @@ Phase A of the owner's [permanent operating instruction](../../prompts/OPERATING
 | Persistent artifact storage (`db`) | Available and verified | `db` capability declared; rows written with `db_write` and read back |
 | Button that reaches the CEO session | Available and verified | (for this session) `comments.sendToClaude` from the page; publishing armed a wake for this session (`wake: armed`). End-to-end test result in [the restoration report](RESTORATION-REPORT.md) |
 | Previous account's artifacts and their databases | Unavailable | `get_artifact G7eAEtKYfh8Eo61uz9NxM5` (old master checklist) → not found. All old checklist statuses are lost; page sources survive in `docs/org/checklist/` |
-| Scheduled tasks | Available and verified | (deliberately unused (class: owner rule)) Not used for UPDATE STATUS (owner rule 23.1) |
+| Scheduled tasks | Available but not yet verified | Deliberately unused: not used for UPDATE STATUS (owner rule 23.1) |
 | Project memory | Available and verified | Read 4 notes at session start |
 | Claude Docs connector | Available but not yet verified | Tools listed; not needed for this work |
 | Built-in browser on the owner's Mac | Available but not yet verified | Tools listed; would drive the owner's own signed-in profile |
