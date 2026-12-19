@@ -76,14 +76,17 @@ export function presentShipments(rows: ShipmentRow[]): CustomerShipment[] {
 /** `opsStatus` null = no order_ops record yet (a cancel request creates it). */
 export function customerActions(
   opsStatus: string | null,
-  shipments: Pick<CustomerShipment, "status">[]
+  shipments: Pick<CustomerShipment, "status">[],
+  /** Units not yet in a return (null = unknown: do not hide the button). */
+  returnableUnits: number | null = null
 ): CustomerActions {
   const delivered = shipments.some((s) => s.status === "delivered")
   return {
     can_cancel:
       !delivered && (opsStatus === null || CANCELLABLE.has(opsStatus)),
     can_return:
-      delivered || opsStatus === "fulfilled" || opsStatus === "completed",
+      (delivered || opsStatus === "fulfilled" || opsStatus === "completed") &&
+      (returnableUnits === null || returnableUnits > 0),
     cancellation_requested: opsStatus === "cancellation_requested",
   }
 }
@@ -122,23 +125,44 @@ export type ReturnViewRow = {
   created_at?: Date | string | null
   received_at?: Date | string | null
   closed_at?: Date | string | null
+  refund_request_id?: string | null
 }
+
+/** What the customer reads about the money: never an amount or a date. */
+export type CustomerRefundState = "none" | "processing" | "refunded"
+
+/** Refund statuses by id; `cancelled` counts as no refund. */
+export type RefundStates = Map<string, string>
 
 export type CustomerReturn = {
   step: CustomerReturnStep
   requested_at: string | null
   received_at: string | null
   closed_at: string | null
+  refund: CustomerRefundState
 }
 
 /** Oldest first; an unknown status reads as "in review" (never as an outcome). */
-export function presentReturns(rows: ReturnViewRow[]): CustomerReturn[] {
+export function presentReturns(
+  rows: ReturnViewRow[],
+  refunds: RefundStates = new Map()
+): CustomerReturn[] {
   return rows
     .map((r) => ({
       step: STEP_OF[String(r.status)] ?? "in_review",
       requested_at: iso(r.created_at),
       received_at: iso(r.received_at),
       closed_at: iso(r.closed_at),
+      refund: refundState(r.refund_request_id, refunds),
     }))
     .sort((a, b) => (a.requested_at ?? "").localeCompare(b.requested_at ?? ""))
+}
+
+function refundState(
+  id: string | null | undefined,
+  refunds: RefundStates
+): CustomerRefundState {
+  const st = id ? refunds.get(id) : undefined
+  if (!st || st === "cancelled") return "none"
+  return st === "succeeded" ? "refunded" : "processing"
 }

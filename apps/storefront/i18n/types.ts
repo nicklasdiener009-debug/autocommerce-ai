@@ -297,6 +297,7 @@ export interface Dictionary {
     returnSteps: Record<string, string>
     returnProgress: string
     returnCurrentStep: string
+    returnRefund: { processing: string; refunded: string }
     requestsTitle: string
     cancelCta: string
     returnCta: string

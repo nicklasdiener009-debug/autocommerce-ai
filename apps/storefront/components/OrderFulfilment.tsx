@@ -147,6 +147,11 @@ export function OrderFulfilment({
                 >
                   <h3>{fill(t.returnNumber, { n: String(index + 1) })}</h3>
                   <p data-testid="return-step">{t.returnSteps[r.step]}</p>
+                  {r.refund === "processing" || r.refund === "refunded" ? (
+                    <p data-testid="return-refund">
+                      {t.returnRefund[r.refund]}
+                    </p>
+                  ) : null}
                   <dl>
                     {requested ? (
                       <div>

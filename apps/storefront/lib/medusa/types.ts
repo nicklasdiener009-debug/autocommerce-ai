@@ -176,6 +176,8 @@ export interface OrderReturn {
   requested_at: string | null
   received_at: string | null
   closed_at: string | null
+  /** Money state only: never an amount or a date. Optional for older backends. */
+  refund?: "none" | "processing" | "refunded"
 }
 
 /** Which requests the order page may offer; the backend still decides each. */

@@ -351,6 +351,10 @@ export const nl: Dictionary = {
     returnClosedOn: "Afgerond op",
     returnProgress: "Voortgang van je retour",
     returnCurrentStep: "huidige stap",
+    returnRefund: {
+      processing: "Je terugbetaling wordt verwerkt",
+      refunded: "Je terugbetaling is uitgevoerd",
+    },
     returnSteps: {
       in_review: "Wordt beoordeeld",
       approved:

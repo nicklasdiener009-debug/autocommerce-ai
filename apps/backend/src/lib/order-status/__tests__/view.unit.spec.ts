@@ -128,9 +128,41 @@ describe("presentReturns (B168-03)", () => {
     expect(Object.keys(out[1]).sort()).toEqual([
       "closed_at",
       "received_at",
+      "refund",
       "requested_at",
       "step",
     ])
     expect(JSON.stringify(out)).not.toMatch(/ret_1|apr_1/)
+  })
+
+  it("reads the refund as none, processing or refunded, never an amount", () => {
+    const refunds = new Map([
+      ["r_ok", "succeeded"],
+      ["r_wait", "submitted"],
+      ["r_gone", "cancelled"],
+    ])
+    const rows = [
+      { status: "received", refund_request_id: "r_ok" },
+      { status: "received", refund_request_id: "r_wait" },
+      { status: "received", refund_request_id: "r_gone" },
+      { status: "received", refund_request_id: "r_unknown" },
+      { status: "received" },
+    ]
+    expect(presentReturns(rows, refunds).map((r) => r.refund)).toEqual([
+      "refunded",
+      "processing",
+      "none",
+      "none",
+      "none",
+    ])
+  })
+})
+
+describe("customerActions with returnable units (B169-08)", () => {
+  it("hides the return button when every unit is in an open return", () => {
+    expect(customerActions("fulfilled", [], 0).can_return).toBe(false)
+    expect(customerActions("fulfilled", [], 1).can_return).toBe(true)
+    expect(customerActions("fulfilled", [], null).can_return).toBe(true)
+    expect(customerActions("in_fulfilment", [], 3).can_return).toBe(false)
   })
 })

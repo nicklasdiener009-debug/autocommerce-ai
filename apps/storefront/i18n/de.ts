@@ -355,6 +355,10 @@ export const de: Dictionary = {
     returnClosedOn: "Abgeschlossen am",
     returnProgress: "Fortschritt deiner Rücksendung",
     returnCurrentStep: "aktueller Schritt",
+    returnRefund: {
+      processing: "Deine Erstattung wird bearbeitet",
+      refunded: "Deine Erstattung wurde ausgeführt",
+    },
     returnSteps: {
       in_review: "Wird geprüft",
       approved:

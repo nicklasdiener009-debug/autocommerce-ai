@@ -19,6 +19,8 @@ import {
 import { SUPPLIER_ORDER_MODULE } from "../../../../../../modules/supplier-order"
 import { ORDER_OPS_MODULE } from "../../../../../../modules/order-ops"
 import { POST_PURCHASE_MODULE } from "../../../../../../modules/post-purchase"
+import { readReturnState } from "../../../self-service/shared"
+import { returnableLines } from "../../../../../../lib/self-service"
 import { statusFailIpLimiter, statusFailRefLimiter } from "../../../rate-limits"
 import {
   checkLimit,
@@ -195,12 +197,24 @@ async function fulfilmentView(req: MedusaRequest, order: any, logger: any) {
     }
   }
   let returnRows: any[] = []
+  let returnableUnits: number | null = null
+  const refundStates = new Map<string, string>()
   try {
     const store = (order.sales_channel_id as string | undefined) ?? ""
     if (store) {
-      returnRows = await (
-        req.scope.resolve(POST_PURCHASE_MODULE) as any
-      ).listReturns({ store_id: store, order_id: order.id, limit: 20 })
+      const state = await readReturnState(req.scope, store, order.id)
+      returnRows = state.returns
+      if (state.items.length > 0)
+        returnableUnits = returnableLines(state.items, state.returns).reduce(
+          (n, l) => n + l.returnable_quantity,
+          0
+        )
+      if (returnRows.some((r) => r.refund_request_id)) {
+        const refunds = await (
+          req.scope.resolve(POST_PURCHASE_MODULE) as any
+        ).listRefunds({ store_id: store, order_id: order.id, limit: 50 })
+        for (const f of refunds) refundStates.set(f.id, f.status)
+      }
     }
   } catch (e) {
     logger.warn(
@@ -212,9 +226,9 @@ async function fulfilmentView(req: MedusaRequest, order: any, logger: any) {
   const shipments = presentShipments(rows)
   return {
     shipments,
-    returns: presentReturns(returnRows),
+    returns: presentReturns(returnRows, refundStates),
     actions: known
-      ? customerActions(opsStatus, shipments)
+      ? customerActions(opsStatus, shipments, returnableUnits)
       : { can_cancel: false, can_return: false, cancellation_requested: false },
   }
 }

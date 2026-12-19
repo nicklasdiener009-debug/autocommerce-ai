@@ -310,6 +310,31 @@ describe.each([
     }
   })
 
+  it("shows the refund as text only, with no amount (B169-08)", () => {
+    const row = (refund: "none" | "processing" | "refunded") =>
+      render(
+        paid({
+          returns: [
+            {
+              step: "received",
+              requested_at: "2026-12-10T10:00:00.000Z",
+              received_at: null,
+              closed_at: null,
+              refund,
+            },
+          ],
+        })
+      )
+    expect(row("none")).not.toContain("return-refund")
+    expect(row("processing")).toContain(
+      dict.orderStatus.returnRefund.processing
+    )
+    const done = row("refunded")
+    expect(done).toContain(dict.orderStatus.returnRefund.refunded)
+    const panel = done.match(/data-testid="return-refund"[^<]*<\/?[^>]*>?[^<]*/)
+    expect(panel?.[0] ?? "").not.toMatch(/€|EUR|\d/)
+  })
+
   it("shows no returns panel without returns", () => {
     expect(render(paid())).not.toContain("order-returns")
     expect(render(paid({ returns: [] }))).not.toContain("order-returns")
