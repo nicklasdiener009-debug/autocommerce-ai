@@ -14,7 +14,7 @@ import {
 import { applyTestEnv, NL_ADDRESS, TEST_EMAIL, TEST_ENV } from "../helpers"
 import { SupplierTestServer, acmeCatalogue } from "../fixtures/supplier-server"
 import { translateOptionTitles } from "../fixtures/option-titles"
-import { withGpsr } from "../fixtures/gpsr"
+import { GPSR_SAFETY } from "../fixtures/gpsr"
 import { seedDemo, type SeedResult } from "../../src/scripts/seed-demo"
 import lifecycleBackfill from "../../src/scripts/lifecycle-backfill"
 import researchGenerate from "../../src/scripts/research-generate"
@@ -343,9 +343,7 @@ medusaIntegrationTestRunner({
 
       await server.start()
       server.requireHeader = { name: "X-Api-Key", value: "fixture-only-secret" }
-      server.products = withGpsr({
-        products: acmeCatalogue(1),
-      }).products.map((p, i) => ({
+      server.products = acmeCatalogue(1).map((p, i) => ({
         ...p,
         updated_at: new Date(Date.now() - 60_000).toISOString(),
         description_de: `Synthetisches Testprodukt Nummer ${i + 1}, ein stabiler Becher aus Keramik für den Alltag.`,
@@ -461,11 +459,21 @@ medusaIntegrationTestRunner({
           .retrieveApiKey(store.publishable_key_id)
         keys[store.id] = k.token
       }
+      const { data: meta } = await query.graph({
+        entity: "product",
+        fields: ["id", "metadata"],
+        filters: { id: good.product_id },
+      })
       await updateProductsWorkflow(container).run({
         input: {
           selector: { id: good.product_id },
           update: {
             thumbnail: "/demo/mug.svg",
+            // GPSR gate stays on: the imported product carries safety data.
+            metadata: {
+              ...((meta[0] as any).metadata ?? {}),
+              ac_safety: GPSR_SAFETY,
+            },
             images: [
               {
                 url: "/demo/mug.svg",
