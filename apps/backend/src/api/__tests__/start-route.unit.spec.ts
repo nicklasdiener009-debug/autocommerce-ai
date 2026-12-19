@@ -5,6 +5,7 @@ import {
   Modules,
 } from "@medusajs/framework/utils"
 import { POST } from "../store/ac/checkout/[cart_id]/start/route"
+import { EU_SHIPPING, SHIPPING_REFUSAL } from "../../lib/markets/eu-shipping"
 import { bindingHash } from "../../lib/checkout/cart-binding"
 import { ORDER_ACCESS_MODULE } from "../../modules/order-access"
 import { PAYMENT_PENDING_MESSAGE } from "../../modules/stripe-checkout/errors"
@@ -679,6 +680,21 @@ describe("start: validation codes", () => {
     expect(query.graph).not.toHaveBeenCalledWith(
       expect.objectContaining({ filters: { id: "cart_../../x" } })
     )
+  })
+
+  it("a country the shipping table has not enabled is refused with the shipping notice", async () => {
+    const row = EU_SHIPPING.nl as { enabled: boolean }
+    const was = row.enabled
+    row.enabled = false
+    try {
+      setup([validCart()])
+      const r = await start()
+      expect(r.code).toBe(400)
+      expect(r.body.code).toBe("unsupported_country")
+      expect(r.body.message).toBe(SHIPPING_REFUSAL.en)
+    } finally {
+      row.enabled = was
+    }
   })
 
   it("a zero total is refused: nothing to pay", async () => {

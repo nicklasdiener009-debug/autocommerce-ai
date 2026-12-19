@@ -520,12 +520,12 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
           const fields = {
             cart_id: cartId,
             reason: shippingQuote.code,
-            ...("expected_minor" in shippingQuote
-              ? {
-                  expected_minor: shippingQuote.expected_minor,
-                  actual_minor: shippingQuote.actual_minor,
-                }
-              : {}),
+            // unsupported_country was refused in validateCart, so a quote
+            // that is not ok here always carries both amounts.
+            expected_minor: (shippingQuote as { expected_minor: number })
+              .expected_minor,
+            actual_minor: (shippingQuote as { actual_minor: number })
+              .actual_minor,
           }
           await requoteShipping(req.scope, cart)
           // Medusa's own repricing must now agree with the quote. If it does
