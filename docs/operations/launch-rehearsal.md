@@ -1,6 +1,6 @@
 # Launch-day rehearsal on the staging stack (AG-015-39)
 
-Status: proposed
+Status: proposed (tooling notes added B185-02)
 Owner: DevOps (AG-015-39)
 
 A walk through the owner's launch day on the private staging stack, in TEST mode only: no Stripe keys, no real mail, no real money. Everything below was run on 2026-12-12 in a cloud container (Docker 29.9.3, amd64) on main `3a9d362` merged with `task/AG-015-22-two-store-seed` and `task/AG-015-22-preflight`. This is agent-reported evidence from one run; screenshots are in [`launch-rehearsal/`](launch-rehearsal/).
@@ -62,3 +62,10 @@ Severity: **B** blocks a real launch, **M** needs work before launch, **S** smal
 
 ## Repeating the rehearsal
 Re-run steps 1 to 5 of "How it was run". The fixture server and Playwright scripts used here were scratch tooling and are not committed; if the owner wants this repeatable, a follow-up should add a `--fixture-stripe` mode to `staging_smoke.sh` (F-04) and a browser walk to the CI e2e job.
+
+## Rehearsal tooling (B185-02, from B181-07 gaps)
+- **Stripe fixture mode (F-04).** `DOCKER_EXTRA_CA=... scripts/ops/staging_smoke.sh --fixture-stripe` boots the stack, runs the checks, then calls `scripts/ops/rehearsal_fixture.sh start <SMOKE_DIR>`: fake `sk_test`/`whsec` values (built by concatenation) and `NODE_ENV=test` go into the throwaway `staging.env`, backend and worker are recreated, and the committed Stripe fixture runs inside the backend's network namespace. A unix socket bridges it to the worker's namespace (`rehearsal_forward.mjs`); without that bridge the worker cannot authorize the paid session, Medusa's event retries end within about 2 s and the order is never created. Then `rehearsal_fixture.sh pay <SMOKE_DIR>` plays the customer's payment and `stop` ends it. Needs Linux, root (nsenter), node and `pnpm install`. Test only: the backend accepts the fixture URL only with `NODE_ENV=test`.
+- **Images after the smoke run.** Later `docker compose` calls on the kept stack need `BACKEND_IMAGE=autocommerce-backend:smoke STOREFRONT_IMAGE=autocommerce-storefront:smoke` (the `:staging` tags do not exist locally) and `--pull never`; `rehearsal_fixture.sh` sets both.
+- **Worker check.** The worker has no HTTP server; the smoke now accepts a healthy worker container or processed-event log lines instead of the old "Server is ready" string (it failed on a healthy worker).
+- **No "delivered" mail on the manual path is by design.** The delivered mail (`fulfilment-delivered`) is sent from the supplier-order shipment status `delivered` (carrier or supplier event). Marking a fulfilment delivered by hand in Medusa admin does not send it; the shipped mail is sent. Rehearse the delivered mail only through the supplier path (G6).
+- **Not done: synthetic supplier offer in `seed:demo` (G6).** A routable offer needs a supplier row, an offer with fresh stock and cost, a variant link, an approved cost from product validation, a store-supplier allowance for the market and `ships_to` (`routing.ts` fixed checks 0 to 8). That is a validation-flow change, not a seed flag; it needs its own opus-reviewed brief. Until then orders stay `ready_for_routing` with `routing_blocked:no_offer` and are shipped by hand.

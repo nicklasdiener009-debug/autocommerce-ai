@@ -6,8 +6,10 @@
 # fake secrets, Stripe is NOT configured (no key, no webhook, no network
 # calls to Stripe), and nothing is deployed. Docs: docs/operations/staging-bootstrap.md
 #
-# Usage: scripts/ops/staging_smoke.sh [--keep] [--skip-build]
+# Usage: scripts/ops/staging_smoke.sh [--keep] [--skip-build] [--fixture-stripe]
 #   --keep        leave the stack running afterwards (default: remove it, volumes too)
+#   --fixture-stripe  implies --keep; after the checks start the Stripe FIXTURE (test only, see
+#                 scripts/ops/rehearsal_fixture.sh) so a launch rehearsal can pay without Stripe
 #   --skip-build  reuse the backend image autocommerce-backend:smoke (the storefront is
 #                 always rebuilt: it bakes in the publishable key, which is new on every run)
 # Env: DOCKER_EXTRA_CA=/path/ca.pem   CA bundle for builds behind a TLS-intercepting proxy
@@ -15,11 +17,12 @@
 #      SMOKE_DIR=/path                work dir, must not exist yet (default: mktemp); removed unless --keep
 set -euo pipefail
 
-KEEP=0; SKIP_BUILD=0
+KEEP=0; SKIP_BUILD=0; FIXTURE=0
 for a in "$@"; do
   case "$a" in
     --keep) KEEP=1 ;;
     --skip-build) SKIP_BUILD=1 ;;
+    --fixture-stripe) FIXTURE=1; KEEP=1 ;;
     *) echo "unknown argument: $a" >&2; exit 2 ;;
   esac
 done
@@ -180,7 +183,11 @@ P1=$(store_products "$PK"); P2=$(store_products "$PK2")
 [ "$(code http://127.0.0.1:8000/nl)" = 200 ] && ok "storefront /nl 200" || bad "storefront /nl"
 [ "$(code http://127.0.0.1:8000/de)" = 200 ] && ok "storefront /de 200" || bad "storefront /de"
 [ "$(code http://127.0.0.1:8025/)" = 200 ] && ok "mail catcher UI 200" || bad "mail catcher UI"
-dc logs worker 2>&1 | grep -q "Server is ready" && ok "worker started (Server is ready, worker mode)" || bad "worker did not log ready"
+# Worker mode has no HTTP server and may not print "Server is ready" (B181-07 G1): it is
+# up when its container is healthy, or when it logs readiness or has started processing events.
+WSTATE="$(docker inspect -f '{{.State.Health.Status}}' "${PROJECT}-worker-1" 2>/dev/null || true)"
+{ [ "$WSTATE" = healthy ] || dc logs worker 2>&1 | grep -qiE "Server is ready|Processing .* subscribers"; } \
+  && ok "worker started (healthy or processing events, worker mode)" || bad "worker did not start (health: ${WSTATE:-unknown})"
 [ "$(dc --profile mail ps --format '{{.Service}} {{.State}}' | grep -c ' running')" = 7 ] && ok "all 7 containers running (incl. mailpit)" || bad "a container is not running"
 RESTARTS=$(for c in $(dc --profile mail ps -q); do docker inspect -f '{{.RestartCount}}' "$c"; done | awk '{s+=$1} END{print s+0}')
 [ "$RESTARTS" = 0 ] && ok "restart count 0 (incl. mailpit)" || bad "containers restarted $RESTARTS times"
@@ -215,4 +222,8 @@ done
 
 echo
 echo "RESULT: $PASS passed, $FAIL failed"
-[ "$FAIL" = 0 ] && echo "STAGING SMOKE OK" || { echo "STAGING SMOKE FAILED" >&2; exit 1; }
+[ "$FAIL" = 0 ] || { echo "STAGING SMOKE FAILED" >&2; exit 1; }
+echo "STAGING SMOKE OK"
+if [ "$FIXTURE" = 1 ]; then
+  "$REPO/scripts/ops/rehearsal_fixture.sh" start "$SMOKE_DIR"
+fi

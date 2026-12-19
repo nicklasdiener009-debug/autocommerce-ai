@@ -9,12 +9,15 @@ Every environment variable read by the backend and storefront source. A test (`s
 |---|---|---|
 | `AC_E2E_FIXTURES` | `apps/backend/src/workflows/marketing-ops/sources.ts` | see source and go-live checklist |
 | `AC_ENVIRONMENT` | `apps/backend/src/lib/ops/governance-port.ts` | environment label shown to the owner |
+| `AC_EVENTS_QUEUE` | `apps/backend/medusa-config.ts` | test-only: per-process event-bus queue name for integration runs; leave unset in production |
 | `ADMIN_CORS` | `apps/backend/medusa-config.ts` | see source and go-live checklist |
+| `ADMIN_SESSION_TTL_HOURS` | `apps/backend/src/lib/auth/ttl.ts` | admin session lifetime in hours, default 8 |
 | `AI_BUDGET_EUR` | `apps/backend/src/lib/ai/index.ts` | see source and go-live checklist |
 | `AI_PROVIDER` | `apps/backend/src/lib/ai/index.ts` | see source and go-live checklist |
 | `ALERT_WEBHOOK_ENABLED` | `apps/backend/src/lib/alerts/medusa.ts` | see source and go-live checklist |
 | `ALERT_WEBHOOK_URL` | `apps/backend/src/lib/alerts/medusa.ts` | see source and go-live checklist |
 | `AUTH_CORS` | `apps/backend/medusa-config.ts` | see source and go-live checklist |
+| `AUTH_JWT_TTL_HOURS` | `apps/backend/src/lib/auth/ttl.ts` | auth token lifetime in hours, default 8 |
 | `CATALOGUE_IMAGE_HOSTS` | `apps/backend/src/lib/supplier/connectors/normalising-hooks.ts` | see source and go-live checklist |
 | `CATALOGUE_IMPORT_SALES_CHANNEL` | `apps/backend/src/lib/validation/run/medusa.ts` | see source and go-live checklist |
 | `CATALOGUE_IMPORT_SHIPPING_PROFILE` | `apps/backend/src/modules/catalogue-import/lib/state.ts` | see source and go-live checklist |
