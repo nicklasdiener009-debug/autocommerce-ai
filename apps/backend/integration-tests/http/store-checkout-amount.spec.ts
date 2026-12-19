@@ -13,6 +13,7 @@ import {
   linkProductsToSalesChannelWorkflow,
   linkSalesChannelsToApiKeyWorkflow,
   linkSalesChannelsToStockLocationWorkflow,
+  updatePriceListPricesWorkflow,
   updateShippingOptionsWorkflow,
 } from "@medusajs/medusa/core-flows"
 import {
@@ -50,6 +51,7 @@ const SKU = "DEMO-MUG-STD"
 const SHIPPING = 4.95
 
 type Store = {
+  priceListId?: string
   name: string
   channel: string
   key: string
@@ -139,6 +141,7 @@ medusaIntegrationTestRunner({
         input: { price_lists_data: [list] },
       })
       expect(result[0].type).toBe(PriceListType.OVERRIDE)
+      store.priceListId = result[0].id
       await container
         .resolve<StoreLaunchModuleService>(STORE_LAUNCH_MODULE)
         .insertStoreProfile({
@@ -322,6 +325,96 @@ medusaIntegrationTestRunner({
       // Same variant, same shipping: the two amounts differ by the prices.
       expect(amounts[1] - amounts[0]).toBe(cents(30 - 25))
       expect(stripe.sessions.size).toBe(2)
+    })
+
+    // B175-06 (F2b of B171-01): a cart refused with 409 price_changed is
+    // repriced in its store's own price context, so the next start answers 200
+    // at the new store price. Before the fix, nothing proved this for a store
+    // price list (only for base prices), and the race test never restarted.
+    it("case 6: a changed store price answers 409 once, then the repriced cart starts at the new store price", async () => {
+      const store = await createStore(
+        "Store C (reprice test)",
+        22,
+        "https://c.example.test"
+      )
+      const query = container.resolve(ContainerRegistrationKeys.QUERY)
+      const { data } = await query.graph({
+        entity: "product_variant",
+        fields: ["product_id"],
+        filters: { id: variantId },
+      })
+      await linkProductsToSalesChannelWorkflow(container).run({
+        input: { id: store.channel, add: [data[0].product_id as string] },
+      })
+      await setUpStore(store)
+      const start = (id: string) =>
+        post(store.key, `/store/ac/checkout/${id}/start`)
+      const unitPrices = async (id: string) =>
+        (await get(store.key, `/store/carts/${id}`)).data.cart.items.map(
+          (i: any) => i.unit_price
+        )
+      const setStorePrice = async (amount: number) => {
+        const [price] = await container
+          .resolve(Modules.PRICING)
+          .listPrices({ price_list_id: [store.priceListId!] } as never)
+        await updatePriceListPricesWorkflow(container).run({
+          input: {
+            data: [
+              {
+                id: store.priceListId!,
+                prices: [
+                  {
+                    id: price.id,
+                    variant_id: variantId,
+                    currency_code: "eur",
+                    amount,
+                  },
+                ],
+              },
+            ],
+          },
+        })
+      }
+
+      // 1. Store price changes under an open cart: one 409, then 200.
+      const cart = await readyCart(store.key)
+      expect(await unitPrices(cart.id)).toEqual([22])
+      await setStorePrice(24)
+      const refused = await start(cart.id)
+      expect(refused.status).toBe(409)
+      expect(refused.data.code).toBe("price_changed")
+      expect(await unitPrices(cart.id)).toEqual([24])
+      const started = await start(cart.id)
+      expect(started.status).toBe(200)
+      const session = [...stripe.sessions.values()].find(
+        (s) => s.url === started.data.checkout_url
+      )
+      expect(session!.amount_total).toBe(cents(24 + SHIPPING))
+
+      // 2. A base price edit does not touch the store price: no 409, and the
+      // cart is never moved to the base price by a reprice.
+      const other = await readyCart(store.key)
+      const { updateProductVariantsWorkflow } =
+        await import("@medusajs/medusa/core-flows")
+      await updateProductVariantsWorkflow(container).run({
+        input: {
+          product_variants: [
+            { id: variantId, prices: [{ currency_code: "eur", amount: 11.5 }] },
+          ],
+        },
+      })
+      const plain = await start(other.id)
+      expect(plain.status).toBe(200)
+      expect(await unitPrices(other.id)).toEqual([24])
+
+      // 3. Several store price changes in a row: at most one 409 per change
+      // the cart actually saw, never a loop once prices are settled.
+      const third = await readyCart(store.key)
+      for (const amount of [26, 23, 25]) await setStorePrice(amount)
+      const first = await start(third.id)
+      expect(first.data.code).toBe("price_changed")
+      expect(await unitPrices(third.id)).toEqual([25])
+      expect((await start(third.id)).status).toBe(200)
     })
   },
 })

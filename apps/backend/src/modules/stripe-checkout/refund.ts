@@ -7,6 +7,7 @@ import type {
   ProviderRefund,
 } from "../../lib/post-purchase/refunds"
 import { createStripeClient, stripeOptionsFromEnv } from "./client"
+import { STRIPE_LIVE_KEY_ENV } from "./guard"
 
 /**
  * The one governed Stripe write of the post-purchase package
@@ -137,9 +138,19 @@ export function createStripeRefundExecutor(
     // Stricter than the start-up guard: only a full TEST secret key refunds.
     if (!key.startsWith("sk_test_"))
       throw new StripeRefundRefused("stripe_key_not_test")
+    // IR-W2-133 M1: the provider charges with STRIPE_LIVE_SECRET_KEY when it
+    // is set (activeStripeKey), so a refund checked against the test variable
+    // could otherwise run on the live key. Refunds stay TEST-only: refuse.
+    if ((env[STRIPE_LIVE_KEY_ENV] ?? "").trim())
+      throw new StripeRefundRefused("stripe_key_not_test")
     if (deps.refunds) return deps.refunds
-    // The key is a non-empty TEST key here, so the client exists.
-    return (createStripeClient(stripeOptionsFromEnv(env)) as Stripe).refunds
+    // Built with the key checked above, never the active provider key.
+    return (
+      createStripeClient({
+        ...stripeOptionsFromEnv(env),
+        apiKey: key,
+      }) as Stripe
+    ).refunds
   }
 
   return {
