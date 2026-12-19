@@ -16,7 +16,7 @@ import { sellerFromEnv, type Seller } from "../../../lib/invoicing/seller"
  * Mirrors apps/storefront/lib/legal-content/content-{nl,de}.ts "withdrawal" and
  * "withdrawal-form"; change both together.
  *
- * Fail closed: in production (NODE_ENV or AC_ENVIRONMENT = production) a mail
+ * Fail closed: in production (AC_ENVIRONMENT = production) a mail
  * is never rendered without a complete LEGAL_SELLER_* identity, and
  * assertMailSeller() stops server start. Outside production the footer shows
  * the visible "[not configured]" placeholder from sellerFromEnv.
@@ -31,8 +31,13 @@ export type MailSeller = Pick<
 
 type Env = Record<string, string | undefined>
 
+/**
+ * Real production only (IR-W2-245): keyed on AC_ENVIRONMENT, not NODE_ENV,
+ * because staging and e2e run with NODE_ENV=production and must still boot
+ * and send mails with the visible placeholder.
+ */
 export const isProductionEnv = (env: Env = process.env): boolean =>
-  env.NODE_ENV === "production" || env.AC_ENVIRONMENT === "production"
+  env.AC_ENVIRONMENT === "production"
 
 export class MailSellerNotConfiguredError extends Error {
   constructor() {

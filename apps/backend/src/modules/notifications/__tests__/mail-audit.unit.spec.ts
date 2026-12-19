@@ -229,7 +229,7 @@ describe("lifecycle mail audit", () => {
     })
     it("production renders with a complete seller from the environment", () => {
       Object.assign(process.env, {
-        NODE_ENV: "production",
+        AC_ENVIRONMENT: "production",
         LEGAL_SELLER_NAME: "Env Shop",
         LEGAL_SELLER_STREET: "Weg 2",
         LEGAL_SELLER_POSTAL_CODE: "10115",
@@ -242,15 +242,35 @@ describe("lifecycle mail audit", () => {
       expect(o.text).toContain("Verkäufer: Env Shop, Weg 2, 10115 Berlin")
       expect(o.text).toContain("USt-IdNr.: DE000000000")
     })
+    it("staging and e2e (NODE_ENV=production, AC_ENVIRONMENT not production) boot and render with the placeholder", () => {
+      for (const env of [
+        { NODE_ENV: "production", AC_ENVIRONMENT: "staging" },
+        { NODE_ENV: "production", AC_ENVIRONMENT: "e2e" },
+        { NODE_ENV: "production" },
+      ]) {
+        expect(() => assertMailSeller(env)).not.toThrow()
+        process.env = { ...saved }
+        for (const k of LEGAL) delete process.env[`LEGAL_SELLER_${k}`]
+        delete process.env.AC_ENVIRONMENT
+        Object.assign(process.env, env)
+        const o = renderCustomerEmail("refund-issued", { locale: "de-DE", display_id: 7 }, noSeller)
+        expect(o.text).toContain("Verkäufer: [not configured]")
+        const c = renderOrderConfirmation(
+          { locale: "nl-NL", display_id: 7, currency_code: "eur", items: [], subtotal: 0, shipping_total: 0, tax_total: 0, total: 0 },
+          noSeller
+        )
+        expect(c.text).toContain("Verkoper: [not configured]")
+      }
+    })
     it("startup check: production without a complete seller stops, otherwise passes", () => {
-      expect(() => assertMailSeller({ NODE_ENV: "production" })).toThrow(MailSellerNotConfiguredError)
+      expect(() => assertMailSeller({ AC_ENVIRONMENT: "production" })).toThrow(MailSellerNotConfiguredError)
       expect(() => assertMailSeller({ AC_ENVIRONMENT: "production", LEGAL_SELLER_NAME: "A" })).toThrow(
         MailSellerNotConfiguredError
       )
       expect(() => assertMailSeller({ NODE_ENV: "test" })).not.toThrow()
       expect(() =>
         assertMailSeller({
-          NODE_ENV: "production",
+          AC_ENVIRONMENT: "production",
           LEGAL_SELLER_NAME: "A",
           LEGAL_SELLER_STREET: "B 1",
           LEGAL_SELLER_POSTAL_CODE: "1",

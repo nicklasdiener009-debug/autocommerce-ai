@@ -17,7 +17,7 @@ Last verified: task/B179-03-mail-audit (B179-08 on b185e57).
 - Content and recipient read from verified Medusa state at send time, not from the event.
 - A send failure retries with backoff in the job and never throws into the caller.
 - Logs: identifiers and reason codes only, no addresses.
-- Every customer mail ends with the seller footer (LEGAL_SELLER_*, templates/legal-footer.ts); the order confirmation also carries withdrawal info + model form (B179-08). Production refuses to render without a complete seller and medusa-config stops server start (fail closed).
+- Every customer mail ends with the seller footer (LEGAL_SELLER_*, templates/legal-footer.ts); the order confirmation also carries withdrawal info + model form (B179-08). AC_ENVIRONMENT=production refuses to render without a complete seller and medusa-config stops server start (fail closed).
 
 ## Test commands
 - Targeted: `cd apps/backend && TEST_TYPE=unit NODE_OPTIONS=--experimental-vm-modules npx jest --runInBand src/modules/notifications` (path under apps/backend)
