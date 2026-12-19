@@ -223,7 +223,7 @@ services:
         case "$$STRIPE_API_KEY" in sk_test_*|rk_test_*) ;;
         *) echo "stripe-cli: refusing a non-TEST Stripe key" >&2; exit 1;; esac &&
         exec stripe listen --skip-update
-        --events checkout.session.completed,checkout.session.async_payment_succeeded,checkout.session.async_payment_failed,checkout.session.expired
+        --events checkout.session.completed,checkout.session.async_payment_succeeded,checkout.session.async_payment_failed,checkout.session.expired,charge.dispute.created,charge.dispute.closed,charge.dispute.funds_withdrawn,charge.dispute.funds_reinstated,refund.failed,charge.refund.updated
         --forward-to http://backend:9000/hooks/payment/stripe-checkout_stripe-checkout
     restart: unless-stopped
     depends_on:

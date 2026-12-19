@@ -1,3 +1,4 @@
+import { checkRefundAmount, refundCapacity } from "../refunds"
 import {
   assertReturnable,
   returnRefundCap,
@@ -262,5 +263,136 @@ describe("supplier-cancelled units count as returned (B125-07)", () => {
       { order_line_id: "c", quantity: 2 },
     ])
     expect(supplierCancelledUnits([])).toEqual([])
+  })
+})
+
+/**
+ * FINAL-04 (D-065): shipping refunds of an order never exceed the shipping
+ * paid, whatever mix of goodwill and return refunds an admin makes. The
+ * service checks a return-linked refund against returnRefundCap (with every
+ * other committed refund of the order) and every refund against the
+ * captured capacity; this replays both checks over seeded random sequences.
+ * Plain goodwill has no shipping label: it is bounded by the captured money
+ * only, and counts against the shipping room of a later completing return
+ * (lines-first attribution).
+ */
+describe("D-065: goodwill and return refunds never refund more shipping than paid (FINAL-04)", () => {
+  const SHIP = 495
+  const LINES = ordered.reduce((s, l) => s + l.total_minor, 0)
+  const CAPTURED = LINES + SHIP
+
+  function lcg(seed: number) {
+    let x = seed >>> 0
+    return (n: number) => {
+      x = (Math.imul(x, 1664525) + 1013904223) >>> 0
+      return x % n
+    }
+  }
+
+  it("over 2000 random sequences: total <= captured, return refunds <= returned lines + remaining shipping", () => {
+    for (let seed = 1; seed <= 2000; seed++) {
+      const rnd = lcg(seed)
+      const returned = new Map<string, number>()
+      const earlier: { order_line_id: string; quantity: number }[][] = []
+      let committed = 0
+      let linkedShipping = 0
+      for (let step = 0; step < 6; step++) {
+        const capacity = refundCapacity({
+          captured_minor: CAPTURED,
+          provider_refunded_minor: 0,
+          committed_minor: committed,
+        })
+        if (rnd(2) === 0) {
+          // goodwill, any amount, sometimes above the shipping paid
+          const amount = 1 + rnd(1500)
+          try {
+            checkRefundAmount(amount, capacity)
+            committed += amount
+          } catch (e) {
+            expect(amount).toBeGreaterThan(capacity)
+          }
+          continue
+        }
+        const lines = ordered
+          .map((o) => ({
+            order_line_id: o.order_line_id,
+            quantity: Math.min(
+              rnd(o.quantity + 1),
+              o.quantity - (returned.get(o.order_line_id) ?? 0)
+            ),
+          }))
+          .filter((l) => l.quantity > 0)
+        if (!lines.length) continue
+        const cap = returnRefundCap({
+          ordered,
+          shipping_total_minor: SHIP,
+          earlier,
+          lines,
+          other_refunds_minor: committed,
+        })
+        expect(cap.shipping_minor).toBeLessThanOrEqual(SHIP)
+        // admins ask for the cap, a bit more, or less
+        const amount = Math.max(1, cap.max_minor + rnd(300) - 150)
+        if (amount > cap.max_minor) continue // refund_exceeds_return
+        try {
+          checkRefundAmount(amount, capacity)
+        } catch {
+          continue // refund_exceeds_captured
+        }
+        committed += amount
+        linkedShipping += Math.max(0, amount - cap.lines_minor)
+        earlier.push(lines)
+        for (const l of lines)
+          returned.set(
+            l.order_line_id,
+            (returned.get(l.order_line_id) ?? 0) + l.quantity
+          )
+      }
+      expect(committed).toBeLessThanOrEqual(CAPTURED)
+      expect(linkedShipping).toBeLessThanOrEqual(SHIP)
+      // lines-first: what the order's refunds took beyond its lines is shipping
+      expect(Math.max(0, committed - LINES)).toBeLessThanOrEqual(SHIP)
+    }
+  })
+
+  it("plain goodwill is capped by the captured money, not by the shipping paid", () => {
+    expect(() =>
+      checkRefundAmount(
+        SHIP + 1,
+        refundCapacity({
+          captured_minor: CAPTURED,
+          provider_refunded_minor: 0,
+          committed_minor: 0,
+        })
+      )
+    ).not.toThrow()
+    expect(() =>
+      checkRefundAmount(
+        CAPTURED + 1,
+        refundCapacity({
+          captured_minor: CAPTURED,
+          provider_refunded_minor: 0,
+          committed_minor: 0,
+        })
+      )
+    ).toThrow("captured")
+  })
+
+  it("goodwill of the full shipping before a completing return leaves no shipping in the return cap", () => {
+    const c = returnRefundCap({
+      ordered,
+      shipping_total_minor: SHIP,
+      earlier: [],
+      lines: ordered.map(({ order_line_id, quantity }) => ({
+        order_line_id,
+        quantity,
+      })),
+      other_refunds_minor: SHIP,
+    })
+    expect(c).toEqual({
+      lines_minor: LINES,
+      shipping_minor: 0,
+      max_minor: LINES,
+    })
   })
 })

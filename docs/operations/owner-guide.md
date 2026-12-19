@@ -88,7 +88,7 @@ Profit lines say what they leave out. A figure with something left out is capped
 
 ## Refunds and returns
 - A refund goes through an approval and the governed refund path; the money lock allows one money action per order at a time (a second shows "order busy": wait a minute).
-- A return: confirm the parcel, then refund items. Goodwill and return shipping refunds are capped at the shipping paid. Supplier-cancelled lines count as returned.
+- A return: confirm the parcel, then refund items. Shipping refunds are capped at the shipping paid (D-065): a refund linked to a return gets the shipping only when it completes the order's return, minus what earlier refunds already took beyond the item totals. A plain goodwill refund has no shipping label, so it is capped only by the captured money that is not yet refunded, and it lowers the shipping a later completing return can refund. Supplier-cancelled lines count as returned.
 - A paid order is never cancelled before it is refunded.
 
 ## Support escalations
