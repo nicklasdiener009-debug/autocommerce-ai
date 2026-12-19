@@ -80,6 +80,9 @@ Every environment variable read by the backend and storefront source. A test (`s
 | `STRIPE_WEBHOOK_SECRET` | `apps/backend/src/api/guards/stripe-webhook.ts` | secret; never commit |
 | `SUPPLIER_COST_TOLERANCE_MINOR` | `apps/backend/src/lib/supplier-orders/money-guards.ts` | minor units a supplier cost may exceed the authorised cost (default 0) |
 | `SUPPLIER_FEED_DIR` | `apps/backend/src/lib/supplier/connectors/feed-source.ts` | see source and go-live checklist |
+| `BIGBUY_ENABLED` | `apps/backend/src/lib/supplier-orders/bigbuy.ts` | `1` enables the BigBuy order adapter; default off (B174-08) |
+| `BIGBUY_API_BASE_URL` | `apps/backend/src/lib/supplier-orders/bigbuy.ts` | BigBuy API base URL; host must also be in `SUPPLIER_API_HOSTS` |
+| `BIGBUY_API_TOKEN` | `apps/backend/src/lib/supplier-orders/bigbuy.ts` | BigBuy API token; secret, name only |
 | `SUPPLIER_ORDER_ALLOW_SPLIT` | `apps/backend/src/workflows/supplier-orders/sources.ts` | see source and go-live checklist |
 | `SUPPLIER_OUTAGE_ALERT_MINUTES` | `apps/backend/src/lib/supplier/outage.ts` | minutes in outage before one ops alert opens (default 30; [supplier-outage.md](supplier-outage.md)) |
 | `SUPPLIER_OUTAGE_MARGIN_PCT` | `apps/backend/src/lib/supplier/outage.ts` | percent of last-known stock withheld during an outage (default 50) |
