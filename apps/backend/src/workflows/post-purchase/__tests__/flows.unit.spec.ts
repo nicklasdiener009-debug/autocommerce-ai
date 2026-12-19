@@ -3,6 +3,7 @@ import { GOVERNANCE_PORT_KEY } from "../../../lib/ops/governance-port"
 import { FINANCE_LEDGER_MODULE } from "../../../modules/finance-ledger"
 import { ORDER_OPS_MODULE } from "../../../modules/order-ops"
 import { POST_PURCHASE_MODULE } from "../../../modules/post-purchase"
+import { SUPPLIER_ORDER_MODULE } from "../../../modules/supplier-order"
 import { StripeRefundRefused } from "../../../modules/stripe-checkout/refund"
 import {
   advanceReturn,
@@ -110,6 +111,8 @@ function setup(
       )) as any
       return { ...cur, governance_confirmed_at: new Date() }
     }),
+    // B134-09: no provider reversal so far (first booking keeps its key).
+    countProviderReversals: jest.fn(async () => 0),
     markRefundBooked: jest.fn(async () =>
       refundRow({ ledger_entry_id: "le_1" })
     ),
@@ -259,6 +262,8 @@ describe("createRefund", () => {
 })
 
 describe("createRefund: supplier-cancelled units (B125-07)", () => {
+  // B170-09: ported to the one reader (listOrderLineStatuses +
+  // supplierCancelledQuantities, B165-06); same scenarios as B125-07.
   const input = {
     store_id: STORE,
     order_id: "order_1",
@@ -270,10 +275,17 @@ describe("createRefund: supplier-cancelled units (B125-07)", () => {
     actor: ADMIN,
   }
   const withSupplier = (supplier: unknown) => {
-    const s = setup()
+    const s = setup({
+      facts: orderFacts({
+        lines: [
+          { order_line_id: "ol_1", quantity: 2 },
+          { order_line_id: "ol_2", quantity: 1 },
+        ],
+      }),
+    })
     const base = s.container.resolve
     s.container.resolve = (k: string) =>
-      k === "supplier_order" ? supplier : base(k)
+      k === SUPPLIER_ORDER_MODULE ? supplier : base(k)
     return s
   }
   const sent = (s: ReturnType<typeof setup>) =>
@@ -281,45 +293,171 @@ describe("createRefund: supplier-cancelled units (B125-07)", () => {
       .cancelled
 
   it("passes the lines whose every supplier order is cancelled", async () => {
-    const orders: Record<string, unknown> = {
-      so_1: {
-        status: "cancelled",
-        items: [{ order_line_id: "ol_2", quantity: 1 }],
-      },
-      so_2: {
-        status: "accepted",
-        items: [{ order_line_id: "ol_1", quantity: 2 }],
-      },
-    }
     const s = withSupplier({
-      listScoped: jest.fn(async () => ({
-        supplier_orders: [
-          { id: "so_1", status: "cancelled" },
-          { id: "so_2", status: "accepted" },
-        ],
-      })),
-      getSupplierOrder: jest.fn(async (id: string) => orders[id]),
+      listOrderLineStatuses: jest.fn(async () => [
+        { order_line_id: "ol_2", quantity: 1, status: "cancelled" },
+        { order_line_id: "ol_1", quantity: 2, status: "accepted" },
+      ]),
     })
     await createRefund(s.container, input)
     expect(sent(s)).toEqual([{ order_line_id: "ol_2", quantity: 1 }])
   })
 
-  it("passes none when no supplier order is cancelled or the read fails", async () => {
+  it("passes none when no supplier order is cancelled; a failed read refuses the refund", async () => {
     const quiet = withSupplier({
-      listScoped: jest.fn(async () => ({
-        supplier_orders: [{ id: "so_1", status: "accepted" }],
-      })),
-      getSupplierOrder: jest.fn(),
+      listOrderLineStatuses: jest.fn(async () => [
+        { order_line_id: "ol_1", quantity: 2, status: "accepted" },
+      ]),
     })
     await createRefund(quiet.container, input)
     expect(sent(quiet)).toEqual([])
+    // B170-09 rule pick (B165-06 over B125-07's "read fails -> none"): a
+    // failed read never silently drops the shipping refund; it is refused
+    // and can be retried.
     const down = withSupplier({
-      listScoped: jest.fn(async () => {
+      listOrderLineStatuses: jest.fn(async () => {
         throw new Error("db down")
       }),
     })
-    await createRefund(down.container, input)
-    expect(sent(down)).toEqual([])
+    await expect(createRefund(down.container, input)).rejects.toMatchObject({
+      code: "supplier_orders_unreadable",
+      status: 503,
+    })
+    expect(down.service.createRefundRequest).not.toHaveBeenCalled()
+    expect(down.exceptions.open).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe("B165-06 createRefund: supplier-cancelled lines go to the return cap", () => {
+  const input = {
+    store_id: STORE,
+    order_id: "order_1",
+    amount_minor: 1_000,
+    currency: "eur",
+    reason_code: "customer_return" as const,
+    return_request_id: "pprtn_1",
+    idempotency_key: "k",
+    actor: ADMIN,
+  }
+  const withSupplier = (supplier: unknown) => {
+    const s = setup()
+    const container = {
+      resolve: (k: string) =>
+        k === SUPPLIER_ORDER_MODULE
+          ? supplier
+          : (s.container.resolve as (k: string) => unknown)(k),
+    }
+    return { ...s, container }
+  }
+  const passed = (s: { service: any }) =>
+    s.service.createRefundRequest.mock.calls[0][0].return_value.cancelled
+
+  it("passes cancelled units (not re-sourced, not parked) scoped to the order's store", async () => {
+    const listOrderLineStatuses = jest.fn(async () => [
+      { order_line_id: "line_1", quantity: 1, status: "cancelled" },
+      {
+        order_line_id: "line_2",
+        quantity: 1,
+        status: "cancellation_requested",
+      },
+    ])
+    const s = withSupplier({ listOrderLineStatuses })
+    await createRefund(s.container as never, input)
+    expect(listOrderLineStatuses).toHaveBeenCalledWith("order_1", STORE)
+    expect(passed(s)).toEqual([{ order_line_id: "line_1", quantity: 1 }])
+  })
+
+  it("no supplier-order module: no cancelled units (shipping waits for every return)", async () => {
+    const s = setup()
+    await createRefund(s.container, input)
+    expect(passed(s)).toEqual([])
+  })
+
+  it("a supplier-order read error refuses the refund (never guessed)", async () => {
+    const s = withSupplier({
+      listOrderLineStatuses: async () => {
+        throw new Error("db down")
+      },
+    })
+    await expect(
+      createRefund(s.container as never, input)
+    ).rejects.toMatchObject({
+      name: "PostPurchaseError",
+      code: "supplier_orders_unreadable",
+      status: 503,
+    })
+    expect(s.service.createRefundRequest).not.toHaveBeenCalled()
+  })
+
+  it("IR-W2-219 M1: a read error opens one retry-eligible refund_failed exception, deduped per order and return", async () => {
+    const s = withSupplier({
+      listOrderLineStatuses: async () => {
+        throw Object.assign(new Error("db down"), { code: "db_error" })
+      },
+    })
+    const expected = {
+      kind: "refund_failed",
+      severity: "high",
+      store_id: STORE,
+      order_id: "order_1",
+      subject_type: "return_request",
+      subject_id: "pprtn_1",
+      dedupe_key: "refund_supplier_read:order_1:pprtn_1",
+      reason_code: "supplier_orders_unreadable",
+      evidence: { code: "db_error" },
+      recommended_action: "retry_refund_when_supplier_orders_readable",
+      retry_eligible: true,
+      approval_required: false,
+    }
+    await expect(
+      createRefund(s.container as never, input)
+    ).rejects.toMatchObject({ code: "supplier_orders_unreadable" })
+    expect(s.exceptions.open).toHaveBeenCalledTimes(1)
+    expect(s.exceptions.open).toHaveBeenLastCalledWith(
+      expect.objectContaining(expected)
+    )
+    // A second failing attempt reuses the same dedupe key (the port keeps
+    // one open exception) and still persists nothing.
+    await expect(
+      createRefund(s.container as never, input)
+    ).rejects.toMatchObject({ code: "supplier_orders_unreadable" })
+    const keys = (s.exceptions.open as jest.Mock).mock.calls.map(
+      (c) => c[0].dedupe_key
+    )
+    expect(keys).toEqual([expected.dedupe_key, expected.dedupe_key])
+    expect(s.service.createRefundRequest).not.toHaveBeenCalled()
+  })
+
+  it("IR-W2-219 M1: once the read recovers the retry creates the refund once, with the caller's idempotency key", async () => {
+    let up = false
+    const listOrderLineStatuses = jest.fn(async () => {
+      if (!up) throw new Error("db down")
+      return [{ order_line_id: "line_1", quantity: 1, status: "cancelled" }]
+    })
+    const s = withSupplier({ listOrderLineStatuses })
+    await expect(
+      createRefund(s.container as never, input)
+    ).rejects.toMatchObject({ code: "supplier_orders_unreadable" })
+    expect(s.service.createRefundRequest).not.toHaveBeenCalled()
+    up = true
+    await createRefund(s.container as never, input)
+    expect(s.service.createRefundRequest).toHaveBeenCalledTimes(1)
+    const call = (s.service.createRefundRequest as jest.Mock).mock.calls[0][0]
+    expect(call.idempotency_key).toBe("k")
+    expect(call.return_value.cancelled).toEqual([
+      { order_line_id: "line_1", quantity: 1 },
+    ])
+  })
+
+  it("a refund without a return reads no supplier orders", async () => {
+    const listOrderLineStatuses = jest.fn(async () => [])
+    const s = withSupplier({ listOrderLineStatuses })
+    await createRefund(s.container as never, {
+      ...input,
+      return_request_id: undefined,
+      reason_code: "damaged",
+    })
+    expect(listOrderLineStatuses).not.toHaveBeenCalled()
   })
 })
 

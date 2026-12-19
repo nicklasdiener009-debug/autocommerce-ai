@@ -19,6 +19,9 @@ import {
 } from "./document"
 import { formatLog } from "../log"
 import { sellerFromEnv } from "./seller"
+import { capturedAtOf, supplyDateOf, type ShipmentFacts } from "./supply-date"
+import { SUPPLIER_ORDER_MODULE } from "../../modules/supplier-order"
+import type SupplierOrderModuleService from "../../modules/supplier-order/service"
 
 type Query = {
   graph: (config: Record<string, unknown>) => Promise<{ data: any[] }>
@@ -155,6 +158,39 @@ async function loadOrder(container: MedusaContainer, order_id: string) {
 }
 
 /**
+ * Supplier orders and their transitions (B165-03), or null when the order has
+ * none in this store (then the invoice uses the payment date).
+ */
+async function shipmentFactsOf(
+  container: MedusaContainer,
+  order_id: string,
+  store_id: string
+): Promise<ShipmentFacts | null> {
+  const svc = container.resolve<SupplierOrderModuleService>(
+    SUPPLIER_ORDER_MODULE
+  )
+  try {
+    const t = (await svc.getTrace(order_id, store_id)) as any
+    return {
+      supplier_orders: (t.supplier_orders ?? []).map((o: any) => ({
+        id: String(o.id),
+        status: String(o.status),
+      })),
+      transitions: (t.supplier_orders ?? []).flatMap((o: any) =>
+        (o.transitions ?? []).map((x: any) => ({
+          supplier_order_id: String(o.id),
+          to_status: String(x.to),
+          at: x.at,
+        }))
+      ),
+    }
+  } catch (e) {
+    if ((e as { status?: number })?.status === 404) return null
+    throw e
+  }
+}
+
+/**
  * Issues (once) the invoice of a paid order. The order must have been paid
  * through the verified Stripe path, like the confirmation e-mail.
  */
@@ -182,7 +218,12 @@ export async function ensureInvoice(
       "LEGAL_SELLER_* is incomplete, no invoice is issued"
     )
   }
-  const document = buildInvoiceDocument(orderFactsOf(order), seller)
+  const facts = orderFactsOf(order)
+  facts.supply = supplyDateOf(
+    await shipmentFactsOf(container, order_id, order.sales_channel_id),
+    capturedAtOf(order) ?? facts.created_at
+  )
+  const document = buildInvoiceDocument(facts, seller)
   return svc.issueInvoice({
     store_id: order.sales_channel_id,
     order_id,
