@@ -280,14 +280,23 @@ medusaIntegrationTestRunner({
         expect(Number(order.discount_total)).toBeGreaterThan(0)
       }
       // Completion ran through for both (a refused usage would roll the cart
-      // back and log payment.refund_required for a paid customer).
-      const { data: carts } = await container
-        .resolve(ContainerRegistrationKeys.QUERY)
-        .graph({
-          entity: "cart",
-          fields: ["id", "completed_at", "payment_collection.status"],
-          filters: { id: [c, d] },
-        })
+      // back and log payment.refund_required for a paid customer). The order
+      // row exists before completeCartWorkflow's later step stamps
+      // completed_at, so wait for the stamp (CI race, B171-13) instead of
+      // reading it right after the order appeared; the assertion is unchanged.
+      const readCarts = async () =>
+        (
+          await container.resolve(ContainerRegistrationKeys.QUERY).graph({
+            entity: "cart",
+            fields: ["id", "completed_at", "payment_collection.status"],
+            filters: { id: [c, d] },
+          })
+        ).data
+      await waitFor(
+        async () => (await readCarts()).every((x: any) => !!x.completed_at),
+        { timeoutMs: 30000 }
+      ).catch(() => undefined)
+      const carts = await readCarts()
       expect(carts.map((x: any) => !!x.completed_at)).toEqual([true, true])
       for (const x of carts) {
         expect(["authorized", "completed"]).toContain(

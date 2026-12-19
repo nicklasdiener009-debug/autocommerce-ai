@@ -95,6 +95,8 @@ SPECS = [
     ("SUPPORT_INTAKE_SWEEP", "enum", False, ("off", "dry", "on"), "branch: support intake sweep"),
     ("FINANCE_LEDGER_BACKFILL", "enum", False, ("off", "dry", "on"), "branch: ledger backfill job"),
     ("COMMERCE_CEO_SCHEDULE", "enum", False, ("off", "on"), "gates the two commerce-ceo jobs"),
+    ("AUTH_JWT_TTL_HOURS", "number", False, None, "optional: admin bearer token lifetime, 1-24 h (default 8; B119-03)"),
+    ("ADMIN_SESSION_TTL_HOURS", "number", False, None, "optional: admin session cookie lifetime, 1-24 h (default 8; B119-03)"),
 ]
 
 # Names read on main that need no go-live check (tuning, fixtures, tests, import helpers).
