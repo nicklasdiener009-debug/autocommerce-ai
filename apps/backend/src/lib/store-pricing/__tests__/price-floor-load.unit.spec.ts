@@ -18,7 +18,8 @@ function scope(opts: {
   const graph = jest.fn(async () => ({ data: opts.variants ?? [] }))
   const s: any = {
     resolve: (key: string) => {
-      if (key === STORE_LAUNCH_MODULE) return { listStores: async () => opts.stores }
+      if (key === STORE_LAUNCH_MODULE)
+        return { listStores: async () => opts.stores }
       if (key === "pricing") return { listPrices }
       return { graph }
     },
@@ -43,7 +44,9 @@ const cart = (over: Record<string, unknown> = {}) => ({
 
 describe("loadPriceFloorInput", () => {
   it("converts cart amounts to cents and flags the store cart", async () => {
-    const { s } = scope({ stores: [{ sales_channel_id: "sc_a", price_list_id: "pl_a" }] })
+    const { s } = scope({
+      stores: [{ sales_channel_id: "sc_a", price_list_id: "pl_a" }],
+    })
     const r = await loadPriceFloorInput(s, cart())
     expect(r.store_cart).toBe(true)
     expect(r.lines).toEqual([
@@ -66,18 +69,46 @@ describe("loadPriceFloorInput", () => {
         { sales_channel_id: "sc_a", price_list_id: "pl_a" },
         { sales_channel_id: "sc_b", price_list_id: "pl_b" },
       ],
-      variants: [{ id: "v1", price_set: { id: "ps1" } }, { id: "v9", price_set: null }],
+      variants: [
+        { id: "v1", price_set: { id: "ps1" } },
+        { id: "v9", price_set: null },
+      ],
       prices: [
-        { currency_code: "eur", price_list_id: "pl_a", price_set_id: "ps1", amount: 15 },
-        { currency_code: "EUR", price_list_id: "pl_a", price_set_id: "ps1", amount: 14 },
+        {
+          currency_code: "eur",
+          price_list_id: "pl_a",
+          price_set_id: "ps1",
+          amount: 15,
+        },
+        {
+          currency_code: "EUR",
+          price_list_id: "pl_a",
+          price_set_id: "ps1",
+          amount: 14,
+        },
         // other region: ignored
-        { currency_code: "eur", price_list_id: "pl_a", price_set_id: "ps1", amount: 1,
-          price_rules: [{ attribute: "region_id", value: "reg_de" }] },
+        {
+          currency_code: "eur",
+          price_list_id: "pl_a",
+          price_set_id: "ps1",
+          amount: 1,
+          price_rules: [{ attribute: "region_id", value: "reg_de" }],
+        },
         // matching region rule: counts
-        { currency_code: "eur", price_list_id: "pl_a", price_set_id: "ps1", amount: 13.5,
-          price_rules: [{ attribute: "region_id", value: "reg_nl" }] },
+        {
+          currency_code: "eur",
+          price_list_id: "pl_a",
+          price_set_id: "ps1",
+          amount: 13.5,
+          price_rules: [{ attribute: "region_id", value: "reg_nl" }],
+        },
         // not EUR: ignored
-        { currency_code: "usd", price_list_id: "pl_a", price_set_id: "ps1", amount: 2 },
+        {
+          currency_code: "usd",
+          price_list_id: "pl_a",
+          price_set_id: "ps1",
+          amount: 2,
+        },
       ],
     })
     const r = await loadPriceFloorInput(s, cart())
@@ -92,18 +123,39 @@ describe("loadPriceFloorInput", () => {
       ],
       variants: [{ id: "v1", price_set: { id: "ps1" } }],
       prices: [
-        { currency_code: "eur", price_list_id: "pl_a", price_set_id: "ps1", amount: 15 },
-        { currency_code: "eur", price_list_id: "pl_b", price_set_id: "ps1", amount: 18 },
+        {
+          currency_code: "eur",
+          price_list_id: "pl_a",
+          price_set_id: "ps1",
+          amount: 15,
+        },
+        {
+          currency_code: "eur",
+          price_list_id: "pl_b",
+          price_set_id: "ps1",
+          amount: 18,
+        },
       ],
     })
-    const r = await loadPriceFloorInput(s, cart({ sales_channel_id: "sc_demo" }))
+    const r = await loadPriceFloorInput(
+      s,
+      cart({ sales_channel_id: "sc_demo" })
+    )
     expect(r.store_cart).toBe(false)
-    expect((listPrices.mock.calls as any)[0][0].price_list_id).toEqual(["pl_a", "pl_b"])
+    expect((listPrices.mock.calls as any)[0][0].price_list_id).toEqual([
+      "pl_a",
+      "pl_b",
+    ])
     expect(r.floors.get("v1")).toBe(1800)
   })
   it("a cart without a channel is not a store cart", async () => {
-    const { s } = scope({ stores: [{ sales_channel_id: "sc_a", price_list_id: "pl_a" }] })
-    const r = await loadPriceFloorInput(s, cart({ sales_channel_id: undefined }))
+    const { s } = scope({
+      stores: [{ sales_channel_id: "sc_a", price_list_id: "pl_a" }],
+    })
+    const r = await loadPriceFloorInput(
+      s,
+      cart({ sales_channel_id: undefined })
+    )
     expect(r.store_cart).toBe(false)
   })
   it("no priced variants: skips the price read", async () => {

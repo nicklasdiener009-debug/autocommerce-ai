@@ -22,7 +22,11 @@ function memDb(): AlertDb & { kv: Map<string, unknown> } {
   } as any
 }
 
-const alert = (rule: string, key: string, kind: string): any => ({ rule, key, kind })
+const alert = (rule: string, key: string, kind: string): any => ({
+  rule,
+  key,
+  kind,
+})
 
 describe("DbAlertStateStore", () => {
   it("loads an empty state when none is stored and saves under the state key", async () => {
@@ -41,9 +45,14 @@ describe("DbBannerSink", () => {
     const sink = new DbBannerSink(db)
     await sink.deliver(alert("r1", "k1", "firing"))
     await sink.deliver(alert("r2", "k2", "firing"))
-    expect((db.kv.get(ACTIVE_KEY) as any[]).map((a) => a.rule)).toEqual(["r2", "r1"])
+    expect((db.kv.get(ACTIVE_KEY) as any[]).map((a) => a.rule)).toEqual([
+      "r2",
+      "r1",
+    ])
     await sink.deliver(alert("r1", "k1", "reminder"))
-    expect((db.kv.get(ACTIVE_KEY) as any[]).map((a) => `${a.rule}:${a.kind}`)).toEqual(["r1:reminder", "r2:firing"])
+    expect(
+      (db.kv.get(ACTIVE_KEY) as any[]).map((a) => `${a.rule}:${a.kind}`)
+    ).toEqual(["r1:reminder", "r2:firing"])
     await sink.deliver(alert("r1", "k1", "recovered"))
     expect((db.kv.get(ACTIVE_KEY) as any[]).map((a) => a.rule)).toEqual(["r2"])
   })
@@ -67,7 +76,9 @@ describe("pgAlertDb", () => {
   }
   it("get returns null when absent and the stored value when present", async () => {
     expect(await pgAlertDb(knex([]) as any).get("k")).toBeNull()
-    expect(await pgAlertDb(knex([{ value: { a: 1 } }]) as any).get("k")).toEqual({ a: 1 })
+    expect(
+      await pgAlertDb(knex([{ value: { a: 1 } }]) as any).get("k")
+    ).toEqual({ a: 1 })
   })
   it("set upserts JSON and un-deletes", async () => {
     const k = knex()
@@ -93,8 +104,13 @@ describe("pgAlertDb", () => {
     expect(String(k.calls[1].bindings?.[0])).toMatch(/^opsjf_/)
   })
   it("jobFailureCounts prunes older rows and returns numeric counts per job", async () => {
-    const k = knex([{ job: "a", n: "3" }, { job: "b", n: 1 }])
-    const out = await pgAlertDb(k as any).jobFailureCounts(Date.parse("2026-12-10T10:00:00Z"))
+    const k = knex([
+      { job: "a", n: "3" },
+      { job: "b", n: 1 },
+    ])
+    const out = await pgAlertDb(k as any).jobFailureCounts(
+      Date.parse("2026-12-10T10:00:00Z")
+    )
     expect(k.calls[0].sql).toMatch(/^delete from ops_job_failure where at </)
     expect(out).toEqual({ a: 3, b: 1 })
   })
@@ -103,11 +119,20 @@ describe("pgAlertDb", () => {
 describe("container helpers", () => {
   const container = (knex: any) => ({ resolve: () => knex }) as any
   it("activeAlerts is [] when nothing is stored", async () => {
-    expect(await activeAlerts(container({ raw: async () => ({ rows: [] }) }))).toEqual([])
+    expect(
+      await activeAlerts(container({ raw: async () => ({ rows: [] }) }))
+    ).toEqual([])
   })
   it("recordJobFailure never throws, even when the database does", async () => {
     await expect(
-      recordJobFailure(container({ raw: async () => { throw new Error("db down") } }), "job")
+      recordJobFailure(
+        container({
+          raw: async () => {
+            throw new Error("db down")
+          },
+        }),
+        "job"
+      )
     ).resolves.toBeUndefined()
   })
 })

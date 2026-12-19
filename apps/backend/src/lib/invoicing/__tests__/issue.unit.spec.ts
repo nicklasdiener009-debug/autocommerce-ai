@@ -85,7 +85,10 @@ function container(opts: {
     listForOrder: jest.fn(async () => opts.existing ?? []),
     issueInvoice:
       opts.issueInvoice ??
-      jest.fn(async (a: any) => ({ invoice: { id: "inv_new", ...a }, created: true })),
+      jest.fn(async (a: any) => ({
+        invoice: { id: "inv_new", ...a },
+        created: true,
+      })),
     issueCreditNote:
       opts.issueCreditNote ??
       jest.fn(async () => ({ invoice: { id: "cn_1" }, created: true })),
@@ -139,7 +142,10 @@ describe("orderFactsOf", () => {
     const o = paidOrder({
       shipping_methods: [{ name: "Free", total: 0, tax_lines: [] }],
     })
-    expect(orderFactsOf(o).shipping[0]).toMatchObject({ gross_minor: 0, rate_bp: 0 })
+    expect(orderFactsOf(o).shipping[0]).toMatchObject({
+      gross_minor: 0,
+      rate_bp: 0,
+    })
   })
   it("falls back to the shipping address as buyer and clamps quantity to 1", () => {
     const o = paidOrder({ billing_address: null })
@@ -153,29 +159,48 @@ describe("orderFactsOf", () => {
 describe("ensureInvoice", () => {
   it("404 for an unknown order", async () => {
     const { c } = container({})
-    await expect(ensureInvoice(c, "x")).rejects.toMatchObject({ code: "not_found", status: 404 })
+    await expect(ensureInvoice(c, "x")).rejects.toMatchObject({
+      code: "not_found",
+      status: 404,
+    })
   })
   it("refuses an unpaid order and an order paid outside the Stripe path", async () => {
-    const unpaid = paidOrder({ payment_collections: [{ status: "not_paid", payments: [] }] })
-    await expect(ensureInvoice(container({ order: unpaid }).c, "o")).rejects.toMatchObject({ code: "not_paid" })
+    const unpaid = paidOrder({
+      payment_collections: [{ status: "not_paid", payments: [] }],
+    })
+    await expect(
+      ensureInvoice(container({ order: unpaid }).c, "o")
+    ).rejects.toMatchObject({ code: "not_paid" })
     const other = paidOrder()
     other.payment_collections[0].payments[0].provider_id = "pp_system_default"
-    await expect(ensureInvoice(container({ order: other }).c, "o")).rejects.toMatchObject({ code: "not_paid" })
+    await expect(
+      ensureInvoice(container({ order: other }).c, "o")
+    ).rejects.toMatchObject({ code: "not_paid" })
   })
   it("refuses an order without a store", async () => {
     const o = paidOrder({ sales_channel_id: null })
-    await expect(ensureInvoice(container({ order: o }).c, "o")).rejects.toMatchObject({ code: "no_store" })
+    await expect(
+      ensureInvoice(container({ order: o }).c, "o")
+    ).rejects.toMatchObject({ code: "no_store" })
   })
   it("returns the existing invoice without issuing", async () => {
-    const { c, svc } = container({ order: paidOrder(), existing: [{ id: "inv_old", series: "invoice" }] })
+    const { c, svc } = container({
+      order: paidOrder(),
+      existing: [{ id: "inv_old", series: "invoice" }],
+    })
     const r = await ensureInvoice(c, "order_1")
-    expect(r).toEqual({ invoice: { id: "inv_old", series: "invoice" }, created: false })
+    expect(r).toEqual({
+      invoice: { id: "inv_old", series: "invoice" },
+      created: false,
+    })
     expect(svc.issueInvoice).not.toHaveBeenCalled()
   })
   it("never burns a number while the seller is incomplete", async () => {
     clearSeller()
     const { c, svc } = container({ order: paidOrder() })
-    await expect(ensureInvoice(c, "order_1")).rejects.toMatchObject({ code: "seller_not_configured" })
+    await expect(ensureInvoice(c, "order_1")).rejects.toMatchObject({
+      code: "seller_not_configured",
+    })
     expect(svc.issueInvoice).not.toHaveBeenCalled()
   })
   it("issues once with store, order and seller key", async () => {
@@ -202,10 +227,17 @@ describe("ensureCreditNote", () => {
     return_request_id: null,
     ...over,
   })
-  const original = { id: "inv_old", series: "invoice", currency: "EUR", seller_key: "default" }
+  const original = {
+    id: "inv_old",
+    series: "invoice",
+    currency: "EUR",
+    seller_key: "default",
+  }
   it("refuses a refund that has not succeeded", async () => {
     const { c, svc } = container({ refund: refund({ status: "pending" }) })
-    await expect(ensureCreditNote(c, "sc_1", "rr_1")).rejects.toMatchObject({ code: "refund_not_succeeded" })
+    await expect(ensureCreditNote(c, "sc_1", "rr_1")).rejects.toMatchObject({
+      code: "refund_not_succeeded",
+    })
     expect(svc.issueCreditNote).not.toHaveBeenCalled()
   })
   it("refuses a currency mismatch with the invoice", async () => {
@@ -214,7 +246,9 @@ describe("ensureCreditNote", () => {
       existing: [original],
       refund: refund({ currency: "USD" }),
     })
-    await expect(ensureCreditNote(c, "sc_1", "rr_1")).rejects.toMatchObject({ code: "currency_mismatch" })
+    await expect(ensureCreditNote(c, "sc_1", "rr_1")).rejects.toMatchObject({
+      code: "currency_mismatch",
+    })
     expect(svc.issueCreditNote).not.toHaveBeenCalled()
   })
   it("issues against the original invoice (a missing return is not fatal)", async () => {
@@ -242,20 +276,36 @@ describe("ensureCreditNotesForOrder", () => {
     const issueCreditNote = jest.fn()
     const { c, post, logger } = container({
       order: paidOrder(),
-      existing: [{ id: "inv_old", series: "invoice", currency: "EUR", seller_key: "default" }],
+      existing: [
+        {
+          id: "inv_old",
+          series: "invoice",
+          currency: "EUR",
+          seller_key: "default",
+        },
+      ],
       refunds: [{ id: "rr_new" }, { id: "rr_bad" }, { id: "rr_old" }],
       issueCreditNote,
     })
     post.getRefund.mockImplementation(async (id: string) => {
       order.push(id)
       if (id === "rr_bad") return { id, status: "pending", order_id: "order_1" }
-      return { id, status: "succeeded", order_id: "order_1", currency: "EUR", amount_minor: 100, return_request_id: null }
+      return {
+        id,
+        status: "succeeded",
+        order_id: "order_1",
+        currency: "EUR",
+        amount_minor: 100,
+        return_request_id: null,
+      }
     })
     issueCreditNote.mockResolvedValue({ invoice: { id: "cn" }, created: true })
     const r = await ensureCreditNotesForOrder(c, "sc_1", "order_1")
     expect(order).toEqual(["rr_old", "rr_bad", "rr_new"])
     expect(r.issued).toHaveLength(2)
-    expect(r.failed).toEqual([{ refund_request_id: "rr_bad", code: "refund_not_succeeded" }])
+    expect(r.failed).toEqual([
+      { refund_request_id: "rr_bad", code: "refund_not_succeeded" },
+    ])
     expect(logger.error).toHaveBeenCalledTimes(1)
   })
 })

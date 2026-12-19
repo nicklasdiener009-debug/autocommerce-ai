@@ -3,7 +3,16 @@
 import { createServer } from "node:http"
 
 const port = Number(process.argv[2] ?? 9100)
-const names = ["mug", "notebook", "poster", "socks", "t-shirt", "tote-bag", "water-bottle", "cap"]
+const names = [
+  "mug",
+  "notebook",
+  "poster",
+  "socks",
+  "t-shirt",
+  "tote-bag",
+  "water-bottle",
+  "cap",
+]
 const products = names.map((n, i) => ({
   id: `prod_${n}`,
   handle: `demo-${n}`,
@@ -12,7 +21,9 @@ const products = names.map((n, i) => ({
   description: `Synthetic ${n} for performance measurement.`,
   thumbnail: `/demo/${n}.svg`,
   images: [{ id: `img_${n}`, url: `http://localhost:8000/demo/${n}.svg` }],
-  options: [{ id: "o", title: "Standaard", values: [{ id: "v", value: "Standaard" }] }],
+  options: [
+    { id: "o", title: "Standaard", values: [{ id: "v", value: "Standaard" }] },
+  ],
   variants: [
     {
       id: `variant_${n}`,
@@ -22,13 +33,27 @@ const products = names.map((n, i) => ({
       allow_backorder: false,
       inventory_quantity: 50,
       options: [{ id: "ov", value: "Standaard", option_id: "o" }],
-      calculated_price: { calculated_amount: 10 + i, calculated_amount_with_tax: 10 + i, currency_code: "eur" },
+      calculated_price: {
+        calculated_amount: 10 + i,
+        calculated_amount_with_tax: 10 + i,
+        currency_code: "eur",
+      },
     },
   ],
 }))
 const regions = [
-  { id: "reg_nl", name: "NL", currency_code: "eur", countries: [{ iso_2: "nl" }] },
-  { id: "reg_de", name: "DE", currency_code: "eur", countries: [{ iso_2: "de" }] },
+  {
+    id: "reg_nl",
+    name: "NL",
+    currency_code: "eur",
+    countries: [{ iso_2: "nl" }],
+  },
+  {
+    id: "reg_de",
+    name: "DE",
+    currency_code: "eur",
+    countries: [{ iso_2: "de" }],
+  },
 ]
 const cart = {
   id: "cart_cwv",
@@ -49,7 +74,11 @@ const cart = {
     total: (10 + i) * (1 + i),
   })),
   shipping_methods: [],
-  item_subtotal: 32, subtotal: 32, shipping_total: 0, tax_total: 5.5, total: 32,
+  item_subtotal: 32,
+  subtotal: 32,
+  shipping_total: 0,
+  tax_total: 5.5,
+  total: 32,
 }
 const send = (res, body, status = 200) => {
   res.writeHead(status, { "content-type": "application/json" })
@@ -61,7 +90,10 @@ createServer((req, res) => {
   if (url.pathname === "/store/regions") return send(res, { regions })
   if (url.pathname === "/store/products") {
     const h = url.searchParams.get("handle")
-    return send(res, { products: h ? products.filter((p) => p.handle === h) : products, count: products.length })
+    return send(res, {
+      products: h ? products.filter((p) => p.handle === h) : products,
+      count: products.length,
+    })
   }
   if (url.pathname.startsWith("/store/carts")) return send(res, { cart })
   if (url.pathname === "/health") return send(res, { ok: true })

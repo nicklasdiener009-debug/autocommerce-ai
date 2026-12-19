@@ -14,7 +14,14 @@ describe("quarantineCode", () => {
     expect(quarantineCode(from)).toBe(to)
   })
   it("unknown and prototype keys fall back to schema_invalid, never throw", () => {
-    for (const c of ["nope", "", "constructor", "__proto__", "toString", "hasOwnProperty"])
+    for (const c of [
+      "nope",
+      "",
+      "constructor",
+      "__proto__",
+      "toString",
+      "hasOwnProperty",
+    ])
       expect(quarantineCode(c)).toBe("schema_invalid")
   })
   it("chunks stay below the catalogue file limits", () => {
