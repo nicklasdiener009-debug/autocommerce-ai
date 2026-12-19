@@ -1,4 +1,5 @@
 import type { Context } from "@medusajs/framework/types"
+import { coolingUntil } from "../../lib/governance/self-confirm"
 import {
   InjectManager,
   InjectTransactionManager,
@@ -376,6 +377,21 @@ const TRUSTED_STATUS = `(case when "status" = 'confirmed' and "recorded_by" not 
  * the app container, which pass the results in. Generated CRUD writers are
  * disabled; reads stay available.
  */
+/** B168-04b: the author's own approval needs self-confirm after the cooling-off. */
+function assertSelfConfirm(
+  opts: { self_confirmed?: boolean },
+  created_at: Date
+): void {
+  if (!opts.self_confirmed) throw selfApproval()
+  const until = coolingUntil(new Date(created_at))
+  if (new Date() < until)
+    throw new MarketingOpsError(
+      "cooling_off_active",
+      409,
+      `self-confirm is possible from ${until.toISOString()}`
+    )
+}
+
 class MarketingOpsModuleService extends MedusaService({
   MarketingPlan,
   Campaign,
@@ -517,14 +533,17 @@ class MarketingOpsModuleService extends MedusaService({
     plan_id: string,
     decision: "approved" | "retired",
     user_id: string,
+    opts: { self_confirmed?: boolean } = {},
     @MedusaContext() sharedContext: Context = {}
   ): Promise<PlanRow> {
     const sql = sharedContext.transactionManager as unknown as Sql
     if (decision === "approved") {
-      // Four-eyes (SEC-W2-07): the author never approves their own plan.
+      // Four-eyes (SEC-W2-07): the author never approves their own plan in
+      // one step; B168-04b self-confirm after the cooling-off is the way for
+      // a single owner (the route has checked the password again).
       const current = await this.getPlan(store_id, plan_id, sharedContext)
       if (current.created_by === `admin:${requireId(user_id, "user_id")}`)
-        throw selfApproval()
+        assertSelfConfirm(opts, current.created_at)
     }
     const from = decision === "approved" ? ["draft"] : ["draft", "approved"]
     const rows = await sql.execute(
@@ -634,6 +653,7 @@ class MarketingOpsModuleService extends MedusaService({
     creative_id: string,
     decision: "approved" | "rejected",
     user_id: string,
+    opts: { self_confirmed?: boolean } = {},
     @MedusaContext() sharedContext: Context = {}
   ): Promise<CreativeRow> {
     const from = decision === "approved" ? ["checked"] : ["draft", "checked"]
@@ -649,7 +669,7 @@ class MarketingOpsModuleService extends MedusaService({
         current.drafted_by_type === "admin" &&
         current.drafted_by_id === requireId(user_id, "user_id")
       ) {
-        throw selfApproval()
+        assertSelfConfirm(opts, current.created_at)
       }
     }
     const rows = await sql.execute(

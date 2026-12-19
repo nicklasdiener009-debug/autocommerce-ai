@@ -11,6 +11,7 @@ import {
   adminWriteAudit,
   liveAdminUser,
   passwordPolicy,
+  refuseApiKeyIdentityWrite,
   refuseApiKeyMoneyWrite,
 } from "./guards/admin-auth"
 import {
@@ -469,6 +470,52 @@ export default defineMiddlewares({
       method: ["GET" as const],
       matcher,
       middlewares: [addStoreToPricingContext],
+    })),
+    // IR-W2-210 M1b: price and stock writes outside the order money lock
+    // (registered before the product and price guards so a key gets 403 first)
+    // refuse unscoped API keys too (same allow-list as above). A separate
+    // entry list: none of these paths takes the order money lock.
+    ...[
+      "/admin/draft-orders",
+      "/admin/draft-orders/*",
+      "/admin/price-lists",
+      "/admin/price-lists/*",
+      "/admin/products",
+      "/admin/products/*",
+      "/admin/promotions",
+      "/admin/promotions/*",
+      "/admin/inventory-items",
+      "/admin/inventory-items/*",
+      "/admin/reservations",
+      "/admin/reservations/*",
+      "/admin/stock-locations",
+      "/admin/stock-locations/*",
+    ].map((matcher) => ({
+      method: ["POST" as const, "DELETE" as const],
+      matcher,
+      middlewares: [
+        authenticate("user", ["session", "bearer", "api-key"]),
+        refuseApiKeyMoneyWrite,
+      ],
+    })),
+    // IR-W2-210 M1a: identity writes never accept an API key.
+    ...[
+      "/admin/invites",
+      "/admin/invites/*",
+      "/admin/users",
+      "/admin/users/*",
+      "/admin/api-keys",
+      "/admin/api-keys/*",
+    ].map((matcher) => ({
+      method: ["POST" as const, "DELETE" as const],
+      matcher,
+      middlewares: [
+        // allowUnregistered: the invite accept call carries a not-yet-user token.
+        authenticate("user", ["session", "bearer", "api-key"], {
+          allowUnregistered: true,
+        }),
+        refuseApiKeyIdentityWrite,
+      ],
     })),
     // Store prices are written only through the store_launch service.
     ...["/admin/price-lists", "/admin/price-lists/*"].map((matcher) => ({

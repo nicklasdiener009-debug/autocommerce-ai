@@ -1,3 +1,4 @@
+import { SELF_CONFIRMED } from "../../lib/governance/self-confirm"
 import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
 import { formatLog } from "../../lib/log"
 import {
@@ -1162,6 +1163,7 @@ type ApprovalReader = {
     actor_id: string
     decided_by: string | null
     decision: string
+    decision_reason_code?: string | null
   }>
 }
 
@@ -1172,8 +1174,13 @@ type ApprovalReader = {
  * must expose `getApproval`; when it does not, or the approval cannot be
  * read, the step is refused (fail closed). An undecided approval passes
  * here and governance itself refuses it.
+ *
+ * B168-04b (lead DEC): the one exception is an approval the requesting
+ * admin self-confirmed (cooling-off plus step-up, reason `self_confirmed`,
+ * which governance sets only on that path and only for the approval's own
+ * requester).
  */
-async function assertNotSelfApproved(
+export async function assertNotSelfApproved(
   container: Resolver,
   input: { approval_id: string; store_id: string; requested_by_id: string }
 ): Promise<void> {
@@ -1193,6 +1200,11 @@ async function assertNotSelfApproved(
     )
   }
   if (!approval.decided_by) return
+  if (
+    approval.decision_reason_code === SELF_CONFIRMED &&
+    approval.decided_by === approval.actor_id
+  )
+    return
   if (
     approval.decided_by === input.requested_by_id ||
     approval.decided_by === approval.actor_id

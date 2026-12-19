@@ -78,9 +78,93 @@ medusaIntegrationTestRunner({
       return { user, headers: { authorization: `Bearer ${jwt}` } }
     }
 
+    /** B168-04b: the owner has a real emailpass identity for step-up checks. */
+    const PASSWORD = "k7#Qm2vL9pXz-owner-step-up"
+    async function ownerWithPassword(email: string) {
+      const reg = await api.post(
+        "/auth/user/emailpass/register",
+        { email, password: PASSWORD },
+        ok
+      )
+      expect(reg.status).toBe(200)
+      const user = await container.resolve(Modules.USER).createUsers({ email })
+      const auth = container.resolve(Modules.AUTH)
+      const [pi] = await auth.listProviderIdentities({
+        entity_id: email,
+        provider: "emailpass",
+      })
+      await auth.updateAuthIdentities({
+        id: pi.auth_identity_id!,
+        app_metadata: { user_id: user.id },
+      })
+      const jwt = generateJwtToken(
+        {
+          actor_id: user.id,
+          actor_type: "user",
+          auth_identity_id: pi.auth_identity_id,
+          app_metadata: { user_id: user.id },
+        },
+        { secret: TEST_ENV.JWT_SECRET, expiresIn: "1d" }
+      )
+      return { user, headers: { authorization: `Bearer ${jwt}` } }
+    }
+    const backdate = (id: string, minutes: number) =>
+      container
+        .resolve(ContainerRegistrationKeys.PG_CONNECTION)
+        .raw(
+          `update "action_approval" set "created_at" = now() - make_interval(mins => ?) where "id" = ?`,
+          [minutes, id]
+        )
+    const selfConfirmAudit = async (id: string) =>
+      (
+        await container
+          .resolve(ContainerRegistrationKeys.PG_CONNECTION)("admin_audit")
+          .where({ method: "SELF_CONFIRM", path_ids: id })
+          .select("route", "actor_id")
+      )
+        .map(
+          (r: { route: string; actor_id: string }) => `${r.actor_id}:${r.route}`
+        )
+        .sort()
+    /**
+     * Governance changes and budget raises (B168-04b): the request answers
+     * 202 with a pending change; it applies only after 15 minutes, with the
+     * typed phrase and the password, never in the same click.
+     */
+    async function critical(
+      path: string,
+      body: Record<string, unknown>,
+      phrase: string
+    ) {
+      const asked = await post(path, body)
+      expect(asked.status).toBe(202)
+      expect(asked.data.pending_change).toMatchObject({ phrase })
+      const id = asked.data.pending_change.id as string
+      const store_id = (body.store_id as string | undefined) ?? "global"
+      const url = `/approvals/${id}/confirm-change`
+      const noPw = await post(url, { phrase, store_id })
+      expect([noPw.status, noPw.data.code]).toEqual([401, "step_up_required"])
+      const sameClick = await post(url, {
+        phrase,
+        store_id,
+        password: PASSWORD,
+      })
+      expect([sameClick.status, sameClick.data.code]).toEqual([
+        409,
+        "cooling_off_active",
+      ])
+      await backdate(id, 16)
+      const done = await post(url, { phrase, store_id, password: PASSWORD })
+      expect(await selfConfirmAudit(id)).toEqual([
+        `${userId}:self_confirmed.critical_change.confirmed`,
+        `${userId}:self_confirmed.critical_change.step_up`,
+      ])
+      return done
+    }
+
     beforeAll(async () => {
       container = getContainer()
-      const a = await token("governance-routes@example.test")
+      const a = await ownerWithPassword("governance-routes@example.test")
       userId = a.user.id
       admin = { headers: a.headers }
       const key = await container.resolve(Modules.API_KEY).createApiKeys({
@@ -466,16 +550,78 @@ medusaIntegrationTestRunner({
         ).toBe("cancelled")
       })
 
-      it("sets budget limits as versions; the ai limit needs an owner decision", async () => {
-        const created = await post("/budgets", {
-          category: "refund",
-          period: "month",
-          period_start: "2026-01-01T00:00:00.000Z",
-          currency: "eur",
-          limit_minor: 5000,
-          decision_ref: "D-051",
+      it("self-confirms the owner's own approval with step-up after the cooling-off (B168-04b)", async () => {
+        const a = await svc().requestApproval(
+          {
+            action: "return.authorise",
+            effect_mode: "live",
+            store_id: "store_a",
+            resource: { type: "return_request", id: "ret_self_confirm" },
+            params: {},
+            reason_code: "approval_required",
+          },
+          { type: "admin", id: userId }
+        )
+        const url = `/approvals/${a.id}/self-confirm`
+        const oneClick = await post(`/approvals/${a.id}/decide`, {
+          decision: "approved",
+          reason_code: "within_policy",
           store_id: "store_a",
         })
+        expect([oneClick.status, oneClick.data.code]).toEqual([
+          403,
+          "self_approval_forbidden",
+        ])
+        expect((await post(url, { password: PASSWORD }, basic)).status).toBe(
+          403
+        )
+        const noPw = await post(url, { store_id: "store_a" })
+        expect([noPw.status, noPw.data.code]).toEqual([401, "step_up_required"])
+        const wrong = await post(url, {
+          store_id: "store_a",
+          password: "not-the-owner-password",
+        })
+        expect([wrong.status, wrong.data.code]).toEqual([401, "step_up_failed"])
+        const early = await post(url, {
+          store_id: "store_a",
+          password: PASSWORD,
+        })
+        expect([early.status, early.data.code]).toEqual([
+          409,
+          "cooling_off_active",
+        ])
+        expect(await selfConfirmAudit(a.id)).toEqual([])
+        await backdate(a.id, 11)
+        const done = await post(url, {
+          store_id: "store_a",
+          password: PASSWORD,
+        })
+        expect(done.status).toBe(200)
+        expect(done.data.approval).toMatchObject({
+          decision: "approved",
+          decided_by: userId,
+          decision_reason_code: "self_confirmed",
+        })
+        expect(await selfConfirmAudit(a.id)).toEqual([
+          `${userId}:self_confirmed.approval.confirmed`,
+          `${userId}:self_confirmed.approval.step_up`,
+        ])
+      })
+
+      it("sets budget limits as versions; the ai limit needs an owner decision", async () => {
+        const created = await critical(
+          "/budgets",
+          {
+            category: "refund",
+            period: "month",
+            period_start: "2026-01-01T00:00:00.000Z",
+            currency: "eur",
+            limit_minor: 5000,
+            decision_ref: "D-051",
+            store_id: "store_a",
+          },
+          "RAISE BUDGET"
+        )
         expect(created.status).toBe(201)
         expect(created.data.budget).toMatchObject({
           limit_minor: 5000,
@@ -514,11 +660,11 @@ medusaIntegrationTestRunner({
           level: 3,
         })
         expect(noRef.status).toBe(400)
-        const set = await post("/autonomy", {
-          action: "price.propose",
-          store_id: "store_a",
-          level: 2,
-        })
+        const set = await critical(
+          "/autonomy",
+          { action: "price.propose", store_id: "store_a", level: 2 },
+          "CHANGE GOVERNANCE"
+        )
         expect(set.status).toBe(201)
         expect(set.data.setting).toMatchObject({ level: 2, set_by: userId })
         expect(await svc().authorize(request())).toMatchObject({
@@ -527,11 +673,25 @@ medusaIntegrationTestRunner({
         expect(
           (await get("/autonomy?action=price.propose")).data.settings
         ).toHaveLength(1)
-        await post("/autonomy", {
-          action: "price.propose",
-          store_id: "store_a",
-          level: 4,
-        })
+        expect(
+          (
+            await critical(
+              "/autonomy",
+              { action: "price.propose", store_id: "store_a", level: 4 },
+              "CHANGE GOVERNANCE"
+            )
+          ).status
+        ).toBe(201)
+        // switching autonomy off (level 0) is a safety step and applies at once
+        expect(
+          (
+            await post("/autonomy", {
+              action: "supplier_order.cancel",
+              store_id: "store_b",
+              level: 0,
+            })
+          ).status
+        ).toBe(201)
         expect(
           (await get("/autonomy?action=price.propose&history=true")).data
             .settings

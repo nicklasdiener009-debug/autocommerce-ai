@@ -24,6 +24,12 @@ import {
  * an owner exception is opened (dedupe key admin_audit_write_failed).
  */
 export const AUDITED_METHODS = ["POST", "PUT", "PATCH", "DELETE"] as const
+/**
+ * IR-W2-210 M2: the audit row is written before Medusa validates the path,
+ * into an insert-only table, so route and path ids are capped.
+ */
+export const AUDIT_FIELD_MAX = 200
+const cap = (v: string) => v.slice(0, AUDIT_FIELD_MAX)
 
 const ID_SEGMENT = /^[a-z]{1,12}_[A-Za-z0-9]{6,}$|^[0-9a-f-]{16,}$/i
 const STORE_ID = /^[A-Za-z0-9_-]{1,128}$/
@@ -34,19 +40,23 @@ const STORE_ID = /^[A-Za-z0-9_-]{1,128}$/
  */
 export function routePattern(url: string): string {
   const path = url.split("?")[0]
-  return path
-    .split("/")
-    .filter(Boolean)
-    .map((s) => (ID_SEGMENT.test(s) ? ":id" : s))
-    .join(".")
+  return cap(
+    path
+      .split("/")
+      .filter(Boolean)
+      .map((s) => (ID_SEGMENT.test(s) ? ":id" : s))
+      .join(".")
+  )
 }
 
 function pathIds(url: string): string {
-  return url
-    .split("?")[0]
-    .split("/")
-    .filter((s) => ID_SEGMENT.test(s))
-    .join(":")
+  return cap(
+    url
+      .split("?")[0]
+      .split("/")
+      .filter((s) => ID_SEGMENT.test(s))
+      .join(":")
+  )
 }
 
 function storeOf(req: MedusaRequest): string | null {
@@ -122,8 +132,8 @@ export async function persistAudit(
       actor_type: r.actor_type,
       actor_id: r.actor_id,
       method: r.method,
-      route: r.route,
-      path_ids: r.ids,
+      route: cap(r.route),
+      path_ids: cap(r.ids),
       store_id: r.store_id,
       status: r.status,
       occurred_at: new Date(),

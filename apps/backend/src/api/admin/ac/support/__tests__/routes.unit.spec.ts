@@ -433,8 +433,15 @@ describe("drafts and knowledge decisions", () => {
       "store_1",
       "case_1",
       "msg_1",
-      "user_1"
+      "user_1",
+      { self_confirmed: false }
     )
+    // B168-04b: a password that fails the step-up answers 401, decides nothing
+    svc.approveDraft.mockClear()
+    r = res()
+    await approveDraft(req({ body: { password: "wrong" } }), r)
+    expect([r.statusCode, r.body.code]).toEqual([401, "step_up_failed"])
+    expect(svc.approveDraft).not.toHaveBeenCalled()
     r = res()
     await approveDraft(req({ params: { id: "case_1", message_id: "a b" } }), r)
     expect(r.statusCode).toBe(404)

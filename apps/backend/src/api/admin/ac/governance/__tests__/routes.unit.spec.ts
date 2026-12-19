@@ -27,6 +27,9 @@ const svc = {
   decideActionApproval: jest.fn(),
   listAutonomy: jest.fn(),
   setAutonomy: jest.fn(),
+  requestCriticalChange: jest.fn(),
+  confirmCriticalChange: jest.fn(),
+  selfConfirmApproval: jest.fn(),
   listBudgets: jest.fn(),
   setBudgetLimit: jest.fn(),
   getBudget: jest.fn(),
@@ -271,9 +274,38 @@ describe("pauses, autonomy and budget limits", () => {
   it("autonomy and budget limits record the admin and map refusals", async () => {
     svc.setAutonomy.mockResolvedValue({ id: "a" })
     svc.setBudgetLimit.mockResolvedValue({ id: "b" })
+    svc.requestCriticalChange.mockResolvedValue({ id: "gapr_c" })
     const a = res()
-    await autonomyPost(req({ body: { action: "x", level: 1 } }), a)
+    // B168-04b: autonomy off (level 0) applies at once ...
+    await autonomyPost(req({ body: { action: "x", level: 0 } }), a)
     expect([a.statusCode, a.body]).toEqual([201, { setting: { id: "a" } }])
+    // ... any other level is a pending change (15 minutes, typed phrase)
+    const p = res()
+    await autonomyPost(req({ body: { action: "x", level: 1 } }), p)
+    expect([p.statusCode, p.body]).toEqual([
+      202,
+      { pending_change: { id: "gapr_c" } },
+    ])
+    expect(svc.requestCriticalChange.mock.calls[0].slice(0, 3)).toEqual([
+      "governance_change",
+      { action: "x", level: 1 },
+      admin,
+    ])
+    const r = res()
+    await budgetsPost(
+      req({ body: { category: "refund", decision_ref: "D-1" } }),
+      r
+    )
+    expect(r.statusCode).toBe(202)
+    expect(svc.requestCriticalChange.mock.calls[1][0]).toBe("budget_raise")
+    const sim = res()
+    await budgetsPost(
+      req({
+        body: { category: "refund", mode: "simulation", decision_ref: "D-1" },
+      }),
+      sim
+    )
+    expect(sim.statusCode).toBe(201)
     const b = res()
     await budgetsPost(req({ body: { category: "ai" } }), b)
     expect([b.statusCode, b.body]).toEqual([201, { budget: { id: "b" } }])
@@ -287,7 +319,7 @@ describe("pauses, autonomy and budget limits", () => {
       403,
       "owner_decision_required",
     ])
-    svc.setAutonomy.mockRejectedValueOnce(
+    svc.requestCriticalChange.mockRejectedValueOnce(
       new GovernanceError("decision_ref_required", 400, "level 3")
     )
     const d = res()

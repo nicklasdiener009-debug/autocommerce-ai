@@ -178,8 +178,50 @@ medusaIntegrationTestRunner({
         "/admin/orders/order_01KEYTEST000000000000000000/cancel",
         "/admin/payments/pay_01KEYTEST0000000000000000000/refund",
         "/admin/payments/pay_01KEYTEST0000000000000000000/capture",
+        // IR-W2-210 M1b: price and stock writes outside the money lock
+        "/admin/products",
+        "/admin/price-lists",
+        "/admin/promotions",
+        "/admin/draft-orders",
+        "/admin/inventory-items",
+        "/admin/reservations",
+        "/admin/stock-locations",
+        // IR-W2-210 M1a: identity writes (a key could mint an admin)
+        "/admin/invites",
+        "/admin/api-keys",
+        "/admin/users/user_01KEYTEST000000000000000000",
       ]) {
-        const r = await api.post(path, {}, { headers: basic, ...ok })
+        // Medusa validates a core body before project middlewares (400,
+        // nothing written), so these get a valid body to reach the guard.
+        const body: Record<string, unknown> =
+          {
+            "/admin/products": { title: "Key test" },
+            "/admin/invites": { email: "minted@example.test" },
+            "/admin/api-keys": { title: "minted", type: "secret" },
+            "/admin/price-lists": { title: "Key test", description: "x" },
+            "/admin/promotions": {
+              code: "KEYTEST",
+              type: "standard",
+              application_method: {
+                type: "fixed",
+                target_type: "order",
+                allocation: "across",
+                value: 1,
+                currency_code: "eur",
+              },
+            },
+            "/admin/draft-orders": {
+              region_id: "reg_01KEYTEST000000000000000000",
+              email: "key@example.test",
+            },
+            "/admin/reservations": {
+              location_id: "sloc_01KEYTEST000000000000000000",
+              inventory_item_id: "iitem_01KEYTEST00000000000000000",
+              quantity: 1,
+            },
+            "/admin/stock-locations": { name: "Key test" },
+          }[path] ?? {}
+        const r = await api.post(path, body, { headers: basic, ...ok })
         expect([path, r.status, r.data?.code]).toEqual([
           path,
           403,
@@ -187,9 +229,11 @@ medusaIntegrationTestRunner({
         ])
       }
       // reads with the key still work
-      expect(
-        (await api.get("/admin/orders", { headers: basic, ...ok })).status
-      ).toBe(200)
+      for (const path of ["/admin/orders", "/admin/products", "/admin/invites"])
+        expect([
+          path,
+          (await api.get(path, { headers: basic, ...ok })).status,
+        ]).toEqual([path, 200])
       // a named key passes the guard (the order does not exist: not 403)
       process.env.ADMIN_MONEY_API_KEY_IDS = key.id
       try {
@@ -199,6 +243,16 @@ medusaIntegrationTestRunner({
           { headers: basic, ...ok }
         )
         expect(r.status).not.toBe(403)
+        // the money allow-list never opens identity writes
+        const invite = await api.post(
+          "/admin/invites",
+          { email: "minted@example.test" },
+          { headers: basic, ...ok }
+        )
+        expect([invite.status, invite.data?.code]).toEqual([
+          403,
+          "api_key_not_allowed",
+        ])
       } finally {
         delete process.env.ADMIN_MONEY_API_KEY_IDS
       }

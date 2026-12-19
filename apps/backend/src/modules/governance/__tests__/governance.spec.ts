@@ -756,6 +756,160 @@ moduleIntegrationTestRunner<GovernanceModuleService>({
           )
         })
 
+        it("self-confirms an owner's own approval only after the cooling-off (B168-04b)", async () => {
+          const a = await service.requestApproval(
+            {
+              action: "return.authorise",
+              effect_mode: "live",
+              store_id: "store_a",
+              resource: { type: "r", id: "self_confirm" },
+              params: {},
+              reason_code: "approval_required",
+            },
+            ADMIN
+          )
+          // one click is still refused, and the marker reason is reserved
+          expect(
+            await failure(
+              service.decideActionApproval(
+                a.id,
+                { decision: "approved", reason_code: "within_policy" },
+                ADMIN
+              )
+            )
+          ).toMatchObject({ code: "self_approval_forbidden", status: 403 })
+          expect(
+            await failure(
+              service.decideActionApproval(
+                a.id,
+                { decision: "approved", reason_code: "self_confirmed" },
+                { type: "admin", id: "user_other" }
+              )
+            )
+          ).toMatchObject({ status: 400 })
+          // inside the cooling-off period: 409, still pending
+          expect(
+            await failure(service.selfConfirmApproval(a.id, ADMIN))
+          ).toMatchObject({ code: "cooling_off_active", status: 409 })
+          expect((await service.getApproval(a.id)).decision).toBe("pending")
+          // only for the requester's own request
+          expect(
+            await failure(
+              service.selfConfirmApproval(a.id, {
+                type: "admin",
+                id: "user_other",
+              })
+            )
+          ).toMatchObject({ code: "not_own_request", status: 403 })
+          await sql(
+            `update "action_approval" set "created_at" = now() - interval '11 minutes' where "id" = ?`,
+            [a.id]
+          )
+          const done = await service.selfConfirmApproval(a.id, ADMIN, {
+            store_id: "store_a",
+          })
+          expect(done).toMatchObject({
+            decision: "approved",
+            decided_by: ADMIN.id,
+            decision_reason_code: "self_confirmed",
+          })
+          expect(
+            await failure(service.selfConfirmApproval(a.id, ADMIN))
+          ).toMatchObject({ code: "approval_already_decided", status: 409 })
+        })
+
+        it("governance changes and budget raises wait 15 minutes and need the typed phrase (B168-04b)", async () => {
+          const change = await service.requestCriticalChange(
+            "governance_change",
+            { action: "price.propose", store_id: "store_a", level: 2 },
+            ADMIN
+          )
+          expect(change).toMatchObject({
+            kind: "governance_change",
+            phrase: "CHANGE GOVERNANCE",
+            decision: "pending",
+          })
+          expect(change.confirm_after.getTime()).toBeGreaterThanOrEqual(
+            change.created_at.getTime() + 15 * 60_000
+          )
+          // invalid params are refused at request time, not 15 minutes later
+          expect(
+            await failure(
+              service.requestCriticalChange(
+                "governance_change",
+                { action: "price.propose", level: 9 },
+                ADMIN
+              )
+            )
+          ).toMatchObject({ status: 400 })
+          // never confirmed through the approval decide route
+          expect(
+            await failure(
+              service.decideActionApproval(
+                change.id,
+                { decision: "approved", reason_code: "within_policy" },
+                { type: "admin", id: "user_other" }
+              )
+            )
+          ).toMatchObject({
+            code: "critical_change_needs_confirm",
+            status: 409,
+          })
+          // same click: refused by the delay even with the right phrase
+          expect(
+            await failure(
+              service.confirmCriticalChange(
+                change.id,
+                { phrase: "CHANGE GOVERNANCE" },
+                ADMIN
+              )
+            )
+          ).toMatchObject({ code: "cooling_off_active", status: 409 })
+          await sql(
+            `update "action_approval" set "created_at" = now() - interval '16 minutes' where "id" = ?`,
+            [change.id]
+          )
+          expect(
+            await failure(
+              service.confirmCriticalChange(
+                change.id,
+                { phrase: "change governance please" },
+                ADMIN
+              )
+            )
+          ).toMatchObject({ code: "confirmation_phrase_mismatch", status: 400 })
+          expect(
+            await failure(
+              service.confirmCriticalChange(
+                change.id,
+                { phrase: "CHANGE GOVERNANCE" },
+                { type: "admin", id: "user_other" }
+              )
+            )
+          ).toMatchObject({ code: "not_own_request", status: 403 })
+          const applied = await service.confirmCriticalChange(
+            change.id,
+            { phrase: "CHANGE GOVERNANCE" },
+            ADMIN
+          )
+          expect(applied.result).toMatchObject({ level: 2, set_by: ADMIN.id })
+          expect(applied.change).toMatchObject({
+            decision: "approved",
+            decision_reason_code: "self_confirmed",
+          })
+          expect(applied.change.consumed_at).toBeTruthy()
+          // consumed once
+          expect(
+            await failure(
+              service.confirmCriticalChange(
+                change.id,
+                { phrase: "CHANGE GOVERNANCE" },
+                ADMIN
+              )
+            )
+          ).toMatchObject({ code: "approval_already_decided", status: 409 })
+        })
+
         it("stores and returns approval evidence redacted (SEC-0915-16)", async () => {
           const a = await service.requestApproval(
             {

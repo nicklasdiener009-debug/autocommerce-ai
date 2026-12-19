@@ -39,6 +39,7 @@ import {
 import { findProhibited } from "../../lib/support/draft"
 import type { ToolCall } from "../../lib/support/tools"
 import { SupportError } from "./errors"
+import { coolingUntil } from "../../lib/governance/self-confirm"
 import KnowledgeItem from "./models/knowledge-item"
 import SupportCase from "./models/support-case"
 import SupportCaseEvent from "./models/support-case-event"
@@ -1503,6 +1504,7 @@ class SupportModuleService extends MedusaService({
     case_id: string,
     message_id: string,
     user_id: string,
+    opts: { self_confirmed?: boolean } = {},
     @MedusaContext() sharedContext: Context = {}
   ): Promise<MessageRow> {
     return this.approveDraft_(
@@ -1510,6 +1512,7 @@ class SupportModuleService extends MedusaService({
       case_id,
       message_id,
       user_id,
+      opts,
       sharedContext
     )
   }
@@ -1520,6 +1523,7 @@ class SupportModuleService extends MedusaService({
     case_id: string,
     message_id: string,
     user_id: string,
+    opts: { self_confirmed?: boolean },
     @MedusaContext() sharedContext: Context = {}
   ): Promise<MessageRow> {
     requireId(store_id, "store_id")
@@ -1532,16 +1536,28 @@ class SupportModuleService extends MedusaService({
       throw new SupportError("case_closed", 409, "support case is closed")
     await this.checkEvidence(sql, c, message_id)
     // Four eyes (IR-W2-79 L1): the author of a draft cannot approve it.
+    // B168-04b (lead DEC): a single owner self-confirms their own draft
+    // after the cooling-off period; the route has checked the password again.
     const own = await sql.execute(
-      `select 1 from "support_message" where "id" = ? and "case_id" = ? and "store_id" = ? and "direction" = 'outbound_draft' and "created_by" = ? and "deleted_at" is null`,
+      `select "created_at" from "support_message" where "id" = ? and "case_id" = ? and "store_id" = ? and "direction" = 'outbound_draft' and "created_by" = ? and "deleted_at" is null`,
       [message_id, c.id, store_id, user]
     )
-    if (own[0])
+    const selfConfirmed = Boolean(own[0])
+    if (own[0] && !opts.self_confirmed)
       throw new SupportError(
         "self_approval",
         403,
-        "a draft cannot be approved by its author"
+        "a draft cannot be approved by its author in one step; self-confirm it after the cooling-off period"
       )
+    if (own[0]) {
+      const until = coolingUntil(new Date(own[0].created_at))
+      if (new Date() < until)
+        throw new SupportError(
+          "cooling_off_active",
+          409,
+          `self-confirm is possible from ${until.toISOString()}`
+        )
+    }
     const rows = await sql.execute(
       `update "support_message" set "direction" = 'outbound_approved', "approved_by" = ?, "approved_at" = now(), "updated_at" = now()
        where "id" = ? and "case_id" = ? and "store_id" = ? and "direction" = 'outbound_draft' and "rejected_at" is null and "deleted_at" is null
@@ -1554,7 +1570,7 @@ class SupportModuleService extends MedusaService({
       c,
       "draft_approved",
       { type: "admin", id: user },
-      { message_id }
+      selfConfirmed ? { message_id, self_confirmed: true } : { message_id }
     )
     return toMessage(rows[0])
   }

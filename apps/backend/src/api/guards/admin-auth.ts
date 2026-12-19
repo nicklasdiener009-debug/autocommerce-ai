@@ -97,6 +97,36 @@ export function refuseApiKeyMoneyWrite(
 }
 
 /**
+ * IR-W2-210 M1a: Medusa secret API keys are unscoped, and `GET/POST
+ * /admin/invites` returns the invite `token` (checked in Medusa 2.23.1
+ * query-config). A leaked key could invite a new admin, accept the invite
+ * and hold a session that passes every API-key refusal. Identity writes
+ * (invites, users, API keys) therefore refuse every key, also one listed in
+ * ADMIN_MONEY_API_KEY_IDS. Accepting an invite uses the invite token, not
+ * an API key, and keeps working.
+ */
+export function refuseApiKeyIdentityWrite(
+  req: MedusaRequest,
+  res: MedusaResponse,
+  next: MedusaNextFunction
+): void {
+  const auth = (
+    req as MedusaRequest & {
+      auth_context?: { actor_id?: string; actor_type?: string }
+    }
+  ).auth_context
+  if (auth?.actor_type === "api-key") {
+    res.status(403).json({
+      code: "api_key_not_allowed",
+      message:
+        "admin users, invites and API keys are managed by a signed-in admin user",
+    })
+    return
+  }
+  next()
+}
+
+/**
  * Password policy on the routes that set a password (B138-01): register
  * (invite flow) and update (reset). Refuses with 400 and a code only; the
  * password and the e-mail are never echoed or logged.

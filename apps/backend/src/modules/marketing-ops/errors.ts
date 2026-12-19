@@ -6,7 +6,7 @@
 export class MarketingOpsError extends Error {
   constructor(
     readonly code: string,
-    readonly status: 400 | 403 | 404 | 409 | 503,
+    readonly status: 400 | 401 | 403 | 404 | 409 | 503,
     message: string
   ) {
     super(message)

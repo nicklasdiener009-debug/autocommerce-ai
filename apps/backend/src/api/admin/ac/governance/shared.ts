@@ -7,6 +7,7 @@ import { clientIpKey, envInt, rateLimit } from "../../../../lib/rate-limit"
 import type { GovernanceActor } from "../../../../lib/ops/governance-port"
 import { GOVERNANCE_MODULE } from "../../../../modules/governance"
 import type GovernanceModuleService from "../../../../modules/governance/service"
+import { stepUpPassword } from "../self-confirm"
 
 /**
  * Governance admin API (commerce-operations.md 2.1 and 6). Medusa
@@ -69,6 +70,17 @@ export const decideBody = z.strictObject({
   store_id: storeScope,
 })
 export const cancelBody = z.strictObject({ store_id: storeScope })
+/** B168-04b: the requester self-confirms their own approval (step-up). */
+export const selfConfirmBody = z.strictObject({
+  store_id: storeScope,
+  password: stepUpPassword,
+})
+/** B168-04b: confirm a pending critical change (phrase plus step-up). */
+export const confirmChangeBody = z.strictObject({
+  store_id: storeScope,
+  phrase: z.string().max(64),
+  password: stepUpPassword,
+})
 export const budgetsQuery = z.strictObject({
   category: z.enum(BUDGET_CATEGORIES).optional(),
   mode: z.enum(["real", "simulation"]).optional(),

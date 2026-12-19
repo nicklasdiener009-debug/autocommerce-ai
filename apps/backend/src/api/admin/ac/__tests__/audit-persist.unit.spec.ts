@@ -1,4 +1,9 @@
-import { persistAudit, adminMutationAudit } from "../audit"
+import {
+  AUDIT_FIELD_MAX,
+  persistAudit,
+  adminMutationAudit,
+  routePattern,
+} from "../audit"
 
 const rec = {
   actor_type: "user",
@@ -106,5 +111,38 @@ describe("persistAudit (B130-01)", () => {
       })
     )
     expect(JSON.stringify(create.mock.calls)).not.toContain("s3cret")
+  })
+
+  it("caps route and path ids so a made-up long path cannot bloat the insert-only table (IR-210 M2)", async () => {
+    const long = "/admin/" + "x".repeat(5000) + "/" + "sup_123456/".repeat(500)
+    expect(routePattern(long).length).toBeLessThanOrEqual(AUDIT_FIELD_MAX)
+    const create = jest.fn().mockResolvedValue({})
+    const handlers: Record<string, () => void> = {}
+    adminMutationAudit(
+      {
+        method: "POST",
+        originalUrl: long,
+        scope: scopeOf({ admin_audit: { createAdminAudits: create } }),
+        auth_context: { actor_id: "user_1", actor_type: "user" },
+      } as any,
+      {
+        statusCode: 404,
+        once: (e: string, f: () => void) => (handlers[e] = f),
+      } as any,
+      jest.fn()
+    )
+    handlers.finish()
+    await new Promise((r) => setImmediate(r))
+    const row = create.mock.calls[0][0]
+    expect(row.route.length).toBeLessThanOrEqual(AUDIT_FIELD_MAX)
+    expect(row.path_ids.length).toBeLessThanOrEqual(AUDIT_FIELD_MAX)
+    // persistAudit caps a direct caller too
+    const direct = jest.fn().mockResolvedValue({})
+    await persistAudit(
+      { scope: scopeOf({ admin_audit: { createAdminAudits: direct } }) } as any,
+      { ...rec, route: "r".repeat(1000), ids: "i".repeat(1000) }
+    )
+    expect(direct.mock.calls[0][0].route.length).toBe(AUDIT_FIELD_MAX)
+    expect(direct.mock.calls[0][0].path_ids.length).toBe(AUDIT_FIELD_MAX)
   })
 })

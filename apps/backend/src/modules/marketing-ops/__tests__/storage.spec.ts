@@ -806,6 +806,47 @@ moduleIntegrationTestRunner<MarketingOpsModuleService>({
           ).toBe("rejected")
         })
 
+        it("lets the author self-confirm a plan or creative only after the cooling-off (B168-04b)", async () => {
+          const sql = (q: string, params: unknown[] = []) =>
+            MikroOrmWrapper.forkManager().execute(q, params)
+          const self = { self_confirmed: true }
+          const p = await plan()
+          expect(
+            await failure(
+              service.decidePlan(A, p.id, "approved", "author_1", self)
+            )
+          ).toMatchObject({ code: "cooling_off_active", status: 409 })
+          await sql(
+            `update "marketing_plan" set "created_at" = now() - interval '11 minutes' where "id" = ?`,
+            [p.id]
+          )
+          expect(
+            (await service.decidePlan(A, p.id, "approved", "author_1", self))
+              .status
+          ).toBe("approved")
+          const c = await creative(A, p.id)
+          expect(
+            await failure(
+              service.decideCreative(A, c.id, "approved", "author_1", self)
+            )
+          ).toMatchObject({ code: "cooling_off_active", status: 409 })
+          await sql(
+            `update "marketing_creative" set "created_at" = now() - interval '11 minutes' where "id" = ?`,
+            [c.id]
+          )
+          expect(
+            (
+              await service.decideCreative(
+                A,
+                c.id,
+                "approved",
+                "author_1",
+                self
+              )
+            ).status
+          ).toBe("approved")
+        })
+
         it("a confirm follows its request row's flag, whatever flag the confirm call carries (AG-013-20)", async () => {
           for (const [reqSim, confSim] of [
             [false, true],

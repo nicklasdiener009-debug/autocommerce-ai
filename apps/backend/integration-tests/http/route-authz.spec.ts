@@ -180,6 +180,8 @@ const BY_ID_BODY: Record<string, Record<string, unknown>> = {
   decide: { decision: "rejected", reason_code: "outside_policy" },
   cancel: {},
   resolve: { state: "released" },
+  "self-confirm": { password: "not-the-password" },
+  "confirm-change": { phrase: "CHANGE GOVERNANCE", password: "x" },
 }
 /** Launch and measurement routes that address one record by id (AG-015-08c). */
 const LAUNCH_BY_ID = ["admin/ac/launch", "admin/ac/measurement"]
@@ -391,20 +393,24 @@ medusaIntegrationTestRunner({
         },
         { type: "system", id: "route_authz" }
       )
-      const budget = await api.post(
-        "/admin/ac/governance/budgets",
-        {
-          category: "refund",
-          period: "month",
-          period_start: "2026-01-01T00:00:00.000Z",
-          currency: "eur",
-          limit_minor: 5000,
-          decision_ref: "D-051",
-          store_id: "store_a",
+      // B168-04b: a budget raise through the route waits 15 minutes; the
+      // record for this sweep comes from the service directly.
+      const budget = {
+        data: {
+          budget: await gov.setBudgetLimit(
+            {
+              category: "refund",
+              period: "month",
+              period_start: "2026-01-01T00:00:00.000Z",
+              currency: "eur",
+              limit_minor: 5000,
+              decision_ref: "D-051",
+              store_id: "store_a",
+            } as never,
+            { type: "admin", id: admin.user.id }
+          ),
         },
-        { ...ok, headers: admin.headers }
-      )
-      expect(budget.status).toBe(201)
+      }
       const key = `authz-scope-${Date.now()}`
       await gov.authorize({
         actor: { type: "system", id: "route_authz" },

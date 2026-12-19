@@ -580,7 +580,22 @@ describe("plans, creatives, attribution", () => {
       fn.mockResolvedValue({ id: "x_1", verdict })
       r = res()
       await route(req(), r)
-      expect(fn).toHaveBeenCalledWith("store_1", "x_1", verdict, "user_1")
+      expect(fn.mock.calls[0].slice(0, 4)).toEqual([
+        "store_1",
+        "x_1",
+        verdict,
+        "user_1",
+      ])
+      if (verdict === "approved") {
+        // B168-04b: one click never carries the self-confirm flag; a
+        // password that fails the step-up answers 401 and decides nothing.
+        expect(fn.mock.calls[0][4]).toEqual({ self_confirmed: false })
+        fn.mockClear()
+        r = res()
+        await route(req({ body: { password: "wrong" } }), r)
+        expect([r.statusCode, r.body.code]).toEqual([401, "step_up_failed"])
+        expect(fn).not.toHaveBeenCalled()
+      }
       r = res()
       await route(req({ body: { note: "x" } }), r)
       expect(r.statusCode).toBe(400)

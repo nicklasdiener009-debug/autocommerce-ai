@@ -17,6 +17,17 @@ import {
 } from "../../lib/governance/canonical"
 import { GovernanceError } from "../../lib/governance/errors"
 import { redactParams } from "../../lib/governance/redact"
+import {
+  CRITICAL_DELAY_MS,
+  CRITICAL_PHRASES,
+  CRITICAL_TTL_S,
+  SELF_CONFIRMED,
+  coolingUntil,
+  criticalAction,
+  criticalKindOf,
+  isCriticalAction,
+  type CriticalKind,
+} from "../../lib/governance/self-confirm"
 import { assertEventSafe, type AcEvent } from "../../lib/ops/events"
 import {
   POLICY_VERSION,
@@ -116,6 +127,15 @@ export type ApprovalRow = {
   consumed_at: Date | null
   consumed_by_key: string | null
   created_at: Date
+}
+
+/** A pending governance change, budget raise or live flip (B168-04b). */
+export type CriticalChangeRow = ApprovalRow & {
+  kind: CriticalKind
+  /** The exact phrase the owner must type to confirm. */
+  phrase: string
+  /** Not confirmable before this time (15 minutes after the request). */
+  confirm_after: Date
 }
 
 export type BudgetRow = {
@@ -238,6 +258,15 @@ const toApproval = (r: Record<string, any>, now: Date): ApprovalRow => {
     consumed_at: dateOrNull(r.consumed_at),
     consumed_by_key: r.consumed_by_key ?? null,
     created_at: date(r.created_at),
+  }
+}
+const toCritical = (a: ApprovalRow): CriticalChangeRow => {
+  const kind = criticalKindOf(a.action) as CriticalKind
+  return {
+    ...a,
+    kind,
+    phrase: CRITICAL_PHRASES[kind],
+    confirm_after: new Date(a.created_at.getTime() + CRITICAL_DELAY_MS),
   }
 }
 const toReservation = (r: Record<string, any>): ReservationRow => ({
@@ -1378,7 +1407,42 @@ class GovernanceModuleService
     const a = requireAdmin(actor)
     const v = parseInput(decideInput, input)
     return expiredGuard(
-      await this.decide_(id, v.decision, v.reason_code, a, scope, sharedContext)
+      await this.decide_(
+        id,
+        v.decision,
+        v.reason_code,
+        a,
+        scope,
+        {},
+        sharedContext
+      )
+    )
+  }
+
+  /**
+   * B168-04b (lead DEC): the requesting admin approves their own request
+   * only through this path, after the cooling-off period. The route has
+   * already checked the password again (step-up). The decision is stored
+   * with reason `self_confirmed`, which the normal decide path may not use.
+   */
+  @InjectManager()
+  async selfConfirmApproval(
+    id: string,
+    actor: GovernanceActor,
+    scope: { store_id?: string | null } = {},
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<ApprovalRow> {
+    const a = requireAdmin(actor)
+    return expiredGuard(
+      await this.decide_(
+        id,
+        "approved",
+        SELF_CONFIRMED,
+        a,
+        scope,
+        { selfConfirm: true },
+        sharedContext
+      )
     )
   }
 
@@ -1400,6 +1464,7 @@ class GovernanceModuleService
           : "cancelled_by_requester",
         a,
         scope,
+        {},
         sharedContext
       )
     )
@@ -1412,10 +1477,18 @@ class GovernanceModuleService
     reason_code: string,
     actor: GovernanceActor,
     scope: { store_id?: string | null },
+    opts: { selfConfirm?: boolean },
     @MedusaContext() sharedContext: Context = {}
   ): Promise<ApprovalRow | "expired"> {
     const sql = sharedContext.transactionManager as unknown as Sql
     const now = new Date()
+    if (!opts.selfConfirm && reason_code === SELF_CONFIRMED) {
+      throw new GovernanceError(
+        "reserved_reason_code",
+        400,
+        "self_confirmed is set only by the self-confirm path"
+      )
+    }
     const found = await sql.execute(
       `select * from "action_approval" where "id" = ? and "deleted_at" is null for update`,
       [id]
@@ -1435,16 +1508,30 @@ class GovernanceModuleService
     ) {
       throw forbidden("only the requester or an admin user may cancel")
     }
-    // Review SEC-0915-01: an admin user never decides their own request.
-    if (
-      decision !== "cancelled" &&
-      row.actor_type === "admin" &&
-      row.actor_id === actor.id
-    ) {
+    // B168-04b: a critical change is confirmed only with its phrase after
+    // the delay (confirmCriticalChange); it may still be cancelled.
+    if (decision !== "cancelled" && isCriticalAction(row.action)) {
+      throw conflict(
+        "critical_change_needs_confirm",
+        "confirm this change with its phrase on the confirm-change route"
+      )
+    }
+    const own = row.actor_type === "admin" && row.actor_id === actor.id
+    if (opts.selfConfirm && !own) {
+      throw new GovernanceError(
+        "not_own_request",
+        403,
+        "self-confirm is only for an approval the admin requested"
+      )
+    }
+    // Review SEC-0915-01: an admin user never decides their own request in
+    // one step; B168-04b self-confirm (cooling-off plus step-up) is the only
+    // way for a single owner.
+    if (decision !== "cancelled" && own && !opts.selfConfirm) {
       throw new GovernanceError(
         "self_approval_forbidden",
         403,
-        "an admin user may not decide an approval they requested"
+        "an admin user may not decide an approval they requested; self-confirm it after the cooling-off period"
       )
     }
     const current = effectiveDecision(row.decision, date(row.expires_at), now)
@@ -1467,6 +1554,14 @@ class GovernanceModuleService
       !row.consumed_by_key
     if (current !== "pending" && !adminWithdraw)
       throw conflict("approval_already_decided", `the approval is ${current}`)
+    if (opts.selfConfirm) {
+      const until = coolingUntil(date(row.created_at))
+      if (now < until)
+        throw conflict(
+          "cooling_off_active",
+          `self-confirm is possible from ${until.toISOString()}`
+        )
+    }
     const rows = await sql.execute(
       `update "action_approval" set "decision" = ?, "decided_by" = ?, "decided_at" = ?, "decision_reason_code" = ?, "updated_at" = ?
        where "id" = ? and "decision" = ? and "consumed_at" is null returning *`,
@@ -1822,6 +1917,166 @@ class GovernanceModuleService
       out.push(toReservation(updated[0]))
     }
     return out
+  }
+
+  // ----- critical changes (B168-04b) -------------------------------------------
+
+  /**
+   * Governance changes and budget raises never apply in the click that asks
+   * for them (lead DEC): this stores a pending change bound to the exact
+   * params (SHA-256), to be confirmed by the same admin with a typed phrase
+   * no earlier than 15 minutes later. Params are validated now, so a bad
+   * request fails at once, not after the delay. The live-mode flip is a
+   * deployment setting (env), not an API action, so it has no request here.
+   */
+  @InjectManager()
+  async requestCriticalChange(
+    kind: CriticalKind,
+    params: Record<string, unknown>,
+    actor: GovernanceActor,
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<CriticalChangeRow> {
+    const a = requireAdmin(actor)
+    let store_id: string | null = null
+    let amount: { amount_minor: number; currency: string } | null = null
+    if (kind === "governance_change") {
+      store_id = parseInput(autonomyInput, params).store_id ?? null
+    } else if (kind === "budget_raise") {
+      const v = parseInput(budgetLimitInput, params)
+      store_id = v.store_id ?? null
+      amount = { amount_minor: v.limit_minor, currency: v.currency }
+    } else {
+      throw new GovernanceError(
+        "unsupported_change",
+        400,
+        "this change is made through deployment settings, not the API"
+      )
+    }
+    const canonical = canonicalJson(params)
+    // The stored copy must be the full params: it is what is applied later.
+    if (canonicalJson(redactParams(JSON.parse(canonical))) !== canonical) {
+      throw new GovernanceError(
+        "invalid_params",
+        400,
+        "params hold text that cannot be stored for a delayed change"
+      )
+    }
+    const params_hash = sha256Hex(canonical)
+    const sql = sharedContext.manager as unknown as Sql
+    const now = new Date()
+    const row = await this.insertApproval(
+      sql,
+      {
+        action: criticalAction(kind),
+        effect_mode: "live",
+        store_id,
+        resource: { type: kind, id: params_hash.slice(0, 32) },
+        amount_minor: amount?.amount_minor ?? null,
+        currency: amount?.currency ?? null,
+        params: JSON.parse(canonical),
+        params_hash,
+        reason_code: "critical_change",
+        evidence: {},
+        expires_in_s: CRITICAL_TTL_S,
+      },
+      a,
+      now
+    )
+    return toCritical(row)
+  }
+
+  /**
+   * Applies a pending critical change: only the admin who asked, only with
+   * the exact phrase, only 15 minutes or more after the request, once. The
+   * route checks the password again first (step-up). The change and its
+   * consumption commit in one transaction.
+   */
+  @InjectManager()
+  async confirmCriticalChange(
+    id: string,
+    input: { phrase: string },
+    actor: GovernanceActor,
+    scope: { store_id?: string | null } = {},
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<{ change: CriticalChangeRow; result: unknown }> {
+    const a = requireAdmin(actor)
+    return this.confirmCriticalChange_(id, input, a, scope, sharedContext)
+  }
+
+  @InjectTransactionManager()
+  protected async confirmCriticalChange_(
+    id: string,
+    input: { phrase: string },
+    a: GovernanceActor,
+    scope: { store_id?: string | null },
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<{ change: CriticalChangeRow; result: unknown }> {
+    const sql = sharedContext.transactionManager as unknown as Sql
+    const now = new Date()
+    const found = await sql.execute(
+      `select * from "action_approval" where "id" = ? and "deleted_at" is null for update`,
+      [id]
+    )
+    const row = found[0]
+    if (
+      !row ||
+      (scope.store_id !== undefined &&
+        (row.store_id ?? null) !== scope.store_id)
+    ) {
+      throw notFound("approval")
+    }
+    const kind = criticalKindOf(row.action)
+    if (!kind)
+      throw conflict(
+        "not_a_critical_change",
+        "this approval is decided on the decide route"
+      )
+    if (!(row.actor_type === "admin" && row.actor_id === a.id)) {
+      throw new GovernanceError(
+        "not_own_request",
+        403,
+        "only the admin who asked for the change confirms it"
+      )
+    }
+    const current = effectiveDecision(row.decision, date(row.expires_at), now)
+    if (current !== "pending")
+      throw conflict("approval_already_decided", `the change is ${current}`)
+    if (input.phrase !== CRITICAL_PHRASES[kind]) {
+      throw new GovernanceError(
+        "confirmation_phrase_mismatch",
+        400,
+        "type the confirmation phrase exactly"
+      )
+    }
+    const after = new Date(date(row.created_at).getTime() + CRITICAL_DELAY_MS)
+    if (now < after)
+      throw conflict(
+        "cooling_off_active",
+        `this change can be confirmed from ${after.toISOString()}`
+      )
+    const params = json(row.params_view) ?? {}
+    if (sha256Hex(canonicalJson(params)) !== row.params_hash)
+      throw conflict("change_mismatch", "the stored change does not match")
+    const updated = await sql.execute(
+      `update "action_approval" set "decision" = 'approved', "decided_by" = ?, "decided_at" = ?, "decision_reason_code" = ?, "consumed_at" = ?, "consumed_by_key" = ?, "updated_at" = ?
+       where "id" = ? and "decision" = 'pending' and "consumed_at" is null returning *`,
+      [a.id, now, SELF_CONFIRMED, now, `critical:${id}`, now, id]
+    )
+    if (!updated[0])
+      throw conflict("approval_already_decided", "the change was decided")
+    const result =
+      kind === "governance_change"
+        ? await this.setAutonomy_(
+            parseInput(autonomyInput, params),
+            a,
+            sharedContext
+          )
+        : await this.setBudgetLimit_(
+            parseInput(budgetLimitInput, params),
+            a,
+            sharedContext
+          )
+    return { change: toCritical(toApproval(updated[0], now)), result }
   }
 
   // ----- autonomy --------------------------------------------------------------

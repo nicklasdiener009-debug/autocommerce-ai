@@ -93,6 +93,8 @@ None of these is granted today. Each needs your decision naming scope and date. 
 - Backend `/store/products` reaches about 26 requests/s (Medusa hydration); a proxy cache versus more processes is undecided: [load-test-reads.md](load-test-reads.md).
 - Medusa `/health` is liveness only; use `/ready` (see [request-ids-and-readiness.md](request-ids-and-readiness.md)).
 
+- **Single-owner approvals** ([admin-auth.md](../security/admin-auth.md#single-owner-approvals-b168-04b-lead-dec)): the owner self-confirms their own requests after a cooling-off with the password, and governance changes or budget raises wait 15 minutes plus a typed phrase. Remaining risk: a compromised owner account can do the same. Before go-live: TOTP on for every admin user, and review the `SELF_CONFIRM` rows in `admin_audit` weekly.
+
 ## G. Pause switches (the stop buttons)
 Stopping is always allowed, for anyone and any system. Only a signed-in admin user can lift a pause. When unsure, pause first and investigate second; a paused action waits and nothing is lost.
 - **Where.** Control centre, Pauses page ([owner-guide.md](owner-guide.md#pauses-the-stop-switches)). Over HTTP: `POST /admin/ac/governance/pauses` with scope, target and reason; lift with `.../pauses/lift`; list with `GET ...?active_only=true` ([incident-response.md](incident-response.md#pause-switches-real)).

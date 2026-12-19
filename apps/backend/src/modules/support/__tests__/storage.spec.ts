@@ -396,6 +396,36 @@ moduleIntegrationTestRunner<SupportModuleService>({
         ).resolves.toMatchObject({ direction: "outbound_approved" })
       })
 
+      it("lets the author self-confirm only after the cooling-off (B168-04b)", async () => {
+        const c = await newCase()
+        const { message } = await service.addDraft(A, c.id, draft(), [], admin)
+        await expect(
+          service.approveDraft(A, c.id, message.id, admin.id, {
+            self_confirmed: true,
+          })
+        ).rejects.toMatchObject({ code: "cooling_off_active", status: 409 })
+        await sql(
+          `update "support_message" set "created_at" = now() - interval '11 minutes' where "id" = ?`,
+          [message.id]
+        )
+        await expect(
+          service.approveDraft(A, c.id, message.id, admin.id, {
+            self_confirmed: true,
+          })
+        ).resolves.toMatchObject({
+          direction: "outbound_approved",
+          approved_by: admin.id,
+        })
+        const events = await sql(
+          `select "data" from "support_case_event" where "case_id" = ? and "type" = 'draft_approved'`,
+          [c.id]
+        )
+        expect(events[0].data).toMatchObject({
+          message_id: message.id,
+          self_confirmed: true,
+        })
+      })
+
       it("refuses approving a note, an inbound message or an unknown id", async () => {
         const c = await newCase()
         const note = await service.addInternalNote(A, c.id, "n", admin)
