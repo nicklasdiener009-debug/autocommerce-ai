@@ -33,6 +33,7 @@ Last verified: 33cb9017 (PR 120 head, branch claude/prompt-009-015-wave-2c). Pat
 ## Gotchas
 - Cancelled lines feed order_ops, finance (cost reversal) and inventory (reservation release); change them together.
 - Journey test: integration-tests/http/money-journey-e2e.spec.ts (B156-01).
+- Supplier outage (B167-04, src/lib/supplier/outage.ts): order-ops stepSubmission skips the connector while the supplier is in outage (uncounted wait `supplier_outage`); the outage watch job lowers stock and alerts. The watch degrades a supplier only under its stock run lock (syncLockKey(id,"stock"), skipped as `busy` when a run holds it) and re-reads the supplier inside the lock (IR-W2-207).
 
 ## Update rule
 - Whoever changes this module updates this file and bumps Last verified to their head sha.

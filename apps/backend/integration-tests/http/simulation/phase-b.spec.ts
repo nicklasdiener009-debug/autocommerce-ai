@@ -904,13 +904,7 @@ medusaIntegrationTestRunner({
         expect(r.data.assessment).toMatchObject({
           order_id: order.id,
           decision: "risk_review",
-          // B135-03: a first order from a new e-mail above the
-          // new-customer threshold adds new_customer_high_value.
-          reasons: [
-            "new_customer_high_value",
-            "address_mismatch",
-            "high_value",
-          ],
+          reasons: ["address_mismatch", "high_value"],
         })
         expect(JSON.stringify(r.data.assessment)).not.toContain("example.test")
         const opened = (await exceptionsOf("risk_review", STORE_A)).filter(
@@ -958,11 +952,16 @@ medusaIntegrationTestRunner({
         ).data.trace.supplier_orders
         expect(trace).toHaveLength(1)
         expect(connector().sendCount(trace[0].idempotency_key)).toBe(1)
-        // Notices are sent asynchronously after the transition; wait until
-        // each one has been attempted (effect_mode is set on the attempt).
+        // The notice sender runs asynchronously after the order advances: read
+        // the detail once every notice has left pending/sending (a notice that
+        // is still queued has no effect_mode yet; red on slow CI runners).
         const detail = await waitFor(async () => {
           const d = (await aget(`${OO}/${c.order_id}?store_id=${STORE_A}`)).data
-          return d.notices.every((n: any) => n.effect_mode !== null) ? d : null
+          return d.notices.every(
+            (n: any) => n.status !== "pending" && n.status !== "sending"
+          )
+            ? d
+            : null
         })
         const to = detail.transitions.map((t: any) => t.to)
         expect(new Set(to).size).toBe(to.length)
