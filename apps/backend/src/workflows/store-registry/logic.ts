@@ -1,3 +1,4 @@
+import { ensureLocationShipping } from "../../lib/markets/shipping-provision"
 import type { MedusaContainer } from "@medusajs/framework/types"
 import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
 import type { StoreProfile } from "../../lib/launch/types"
@@ -192,7 +193,53 @@ export async function ensureMedusaStore(
     storefront_url: spec.storefront_url,
     stock_location_id: spec.stock_location_id,
   })
+  await ensureStoreShipping(c, store.sales_channel_id, spec.markets)
   return store
+}
+
+/**
+ * B169-12: shipping for the markets of a new store, on the stock location(s)
+ * its channel is linked to (NL and DE at launch; a market without a rate
+ * decision or without a region is skipped and logged, never guessed).
+ * Idempotent: a second store sharing the location reuses the options.
+ */
+export async function ensureStoreShipping(
+  c: MedusaContainer,
+  sales_channel_id: string,
+  markets: string[]
+) {
+  const query = c.resolve(ContainerRegistrationKeys.QUERY)
+  const { data } = await query.graph({
+    entity: "sales_channel",
+    fields: ["id", "stock_locations.id"],
+    filters: { id: sales_channel_id },
+  })
+  const locations: string[] = ((data[0] as any)?.stock_locations ?? [])
+    .map((l: any) => l?.id)
+    .filter(Boolean)
+  const regions = await c
+    .resolve(Modules.REGION)
+    .listRegions({}, { relations: ["countries"], take: 100 })
+  const region_ids: Record<string, string> = {}
+  for (const r of regions as any[])
+    for (const k of r.countries ?? [])
+      region_ids[String(k.iso_2).toLowerCase()] ??= r.id
+  for (const location_id of locations) {
+    const r = await ensureLocationShipping(c, {
+      location_id,
+      countries: markets,
+      region_ids,
+      legacy: "skip",
+      set_name: `Shipping ${location_id}`,
+      zone_suffix: ` ${location_id}`,
+    })
+    if (r.skipped.length)
+      logger(c).warn(
+        `[store-registry] shipping skipped sales_channel_id=${sales_channel_id} ${r.skipped
+          .map((x) => `${x.country}:${x.reason}`)
+          .join(",")}`
+      )
+  }
 }
 
 /** A registry entry with its store_profile; 404 when either is missing. */

@@ -20,6 +20,13 @@ import {
   linkSalesChannelsToStockLocationWorkflow,
   updateStoresWorkflow,
 } from "@medusajs/medusa/core-flows"
+export {
+  FULFILLMENT_SET_NAME,
+  LEGACY_SHIPPING_OPTION_NAME,
+  SHIPPING_OPTION_NAME,
+  SHIPPING_PROFILE_NAME,
+} from "../lib/markets/shipping-provision"
+import { ensureLocationShipping } from "../lib/markets/shipping-provision"
 import { StoreSetup } from "../modules/store-launch/setup"
 import {
   SHIPPING_TYPE_CODE,
@@ -43,10 +50,6 @@ import { DEMO_PRODUCTS, type DemoProduct } from "./demo-catalogue"
 export const SALES_CHANNEL_NAME = "AutoCommerce Demo"
 export const API_KEY_TITLE = "AutoCommerce Demo storefront"
 export const STOCK_LOCATION_NAME = "Demo warehouse (virtual)"
-export const FULFILLMENT_SET_NAME = "Demo shipping NL+DE (test only)"
-export const SHIPPING_OPTION_NAME = "Standard shipping"
-export const LEGACY_SHIPPING_OPTION_NAME = "Demo shipping (test only)"
-export const SHIPPING_PROFILE_NAME = "Demo shipping profile"
 export const STRIPE_PROVIDER = "pp_stripe-checkout_stripe-checkout"
 export const LOCALES = ["nl-NL", "de-DE"] as const
 
@@ -305,94 +308,15 @@ export async function seedDemo(
   }
 
   // 7. Shipping profile, fulfilment set with NL and DE zones, D-045 rates
-  let [profile] = await fulfillment.listShippingProfiles({
-    name: SHIPPING_PROFILE_NAME,
+  // (shared with store provisioning: src/lib/markets/shipping-provision.ts)
+  const { profile_id } = await ensureLocationShipping(container, {
+    location_id: location.id,
+    countries: MARKETS.map((m) => m.country),
+    region_ids: regionIds,
+    legacy: "throw",
+    count,
   })
-  if (!profile) {
-    const { result } = await createShippingProfilesWorkflow(container).run({
-      input: { data: [{ name: SHIPPING_PROFILE_NAME, type: "default" }] },
-    })
-    profile = result[0]
-    count("shipping_profile")
-  }
-  let [fset] = await fulfillment.listFulfillmentSets(
-    { name: FULFILLMENT_SET_NAME },
-    { relations: ["service_zones", "service_zones.geo_zones"] }
-  )
-  if (!fset) {
-    fset = await fulfillment.createFulfillmentSets({
-      name: FULFILLMENT_SET_NAME,
-      type: "shipping",
-      service_zones: MARKETS.map((m) => ({
-        name: m.zone,
-        geo_zones: [{ country_code: m.country, type: "country" as const }],
-      })),
-    })
-    fset = (
-      await fulfillment.listFulfillmentSets(
-        { id: fset.id },
-        { relations: ["service_zones", "service_zones.geo_zones"] }
-      )
-    )[0]
-    count("fulfillment_set")
-  }
-  if (!loc?.fulfillment_sets?.some((fs: any) => fs?.id === fset.id)) {
-    await link.create({
-      [Modules.STOCK_LOCATION]: { stock_location_id: location.id },
-      [Modules.FULFILLMENT]: { fulfillment_set_id: fset.id },
-    })
-    count("fulfillment_set_link")
-  }
-  for (const m of MARKETS) {
-    const zone = fset.service_zones.find((z) => z.name === m.zone)
-    if (!zone) {
-      throw new MedusaError(
-        MedusaError.Types.INVALID_DATA,
-        `service zone ${m.zone} missing from ${FULFILLMENT_SET_NAME}`
-      )
-    }
-    const [option] = await fulfillment.listShippingOptions({
-      name: SHIPPING_OPTION_NAME,
-      service_zone: { id: zone.id },
-    })
-    if (option) {
-      continue
-    }
-    const [legacy] = await fulfillment.listShippingOptions({
-      name: LEGACY_SHIPPING_OPTION_NAME,
-      service_zone: { id: zone.id },
-    })
-    if (legacy) {
-      // An older seed made a EUR 0.00 demo option; the cheapest option wins at
-      // checkout, so it would hide the real rate. Do not seed over it.
-      throw new MedusaError(
-        MedusaError.Types.INVALID_DATA,
-        `zone ${m.zone} still has the legacy "${LEGACY_SHIPPING_OPTION_NAME}" option (EUR 0.00); delete it or reset the database (db:reset), then seed again`
-      )
-    }
-    await createShippingOptionsWorkflow(container).run({
-      input: [
-        {
-          name: SHIPPING_OPTION_NAME,
-          price_type: "flat",
-          provider_id: "manual_manual",
-          service_zone_id: zone.id,
-          shipping_profile_id: profile.id,
-          type: {
-            label: SHIPPING_OPTION_NAME,
-            description: "Carrier-neutral, no delivery promise (D-045)",
-            code: SHIPPING_TYPE_CODE,
-          },
-          prices: shippingOptionPrices(m.country, regionIds[m.country]),
-          rules: [
-            { attribute: "enabled_in_store", value: "true", operator: "eq" },
-            { attribute: "is_return", value: "false", operator: "eq" },
-          ],
-        },
-      ],
-    })
-    count("shipping_option")
-  }
+  const profile = { id: profile_id }
 
   // 8. Products (matched on handle), inventory levels for new variants
   const handles = DEMO_PRODUCTS.map((p) => p.handle)
