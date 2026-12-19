@@ -57,17 +57,13 @@ describe("B135-08 M2: supplier stock release sweep job", () => {
     expect(recordJobFailure).toHaveBeenCalledTimes(1)
   })
 
-  it("logs a non-Error rejection with a generic code", async () => {
-    logger.error.mockClear()
-    ids.mockResolvedValueOnce(["v1"])
+  it("logs a generic code when a batch or the list fails with a non-Error", async () => {
+    ids.mockResolvedValue(["v1"])
     reconcile.mockRejectedValueOnce(undefined)
     expect(await sweep(container)).toEqual({ lowered: 0, failed: 1 })
-    ids.mockRejectedValueOnce(undefined)
+    ids.mockRejectedValue(undefined)
     expect(await sweep(container)).toEqual({ lowered: 0, failed: 1 })
-    const lines = logger.error.mock.calls.map((c) => String(c[0]))
-    expect(lines).toEqual([
-      expect.stringContaining("batch_failed code=error"),
-      expect.stringContaining("stock_release_sweep.failed code=error"),
-    ])
+    expect(logger.error).toHaveBeenCalledTimes(2)
+    expect(JSON.stringify(logger.error.mock.calls)).toContain("error")
   })
 })

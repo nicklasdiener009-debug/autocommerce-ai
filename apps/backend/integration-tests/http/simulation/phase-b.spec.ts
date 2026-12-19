@@ -783,16 +783,10 @@ medusaIntegrationTestRunner({
         const c = await paidOrder("DEMO-MUG-STD", 2)
         const { data } = await query().graph({
           entity: "order",
-          fields: ["items.id", "items.unit_price"],
+          fields: ["items.id"],
           filters: { id: c.order_id },
         })
         const line_id = data[0].items[0].id as string
-        // B119-08: a return-linked refund is capped at what the returned
-        // unit was paid (no shipping on a partial return); its unit price
-        // never exceeds that.
-        const unitPaidMinor = Math.round(
-          Number(data[0].items[0].unit_price) * 100
-        )
         const created = await rpost("/returns", {
           store_id: STORE_A,
           order_id: c.order_id,
@@ -831,9 +825,17 @@ medusaIntegrationTestRunner({
           (await tr("received", { evidence_ref: "scan:sim-1" })).data
             .return_request.status
         ).toBe("received")
+        // B119-08: a partial return refunds at most the returned lines (the
+        // shipping only once every line is back), so refund one line's value,
+        // not half of the captured total (which includes shipping).
+        const { data: lineRows } = await query().graph({
+          entity: "order",
+          fields: ["items.unit_price"],
+          filters: { id: c.order_id },
+        })
         const amount = Math.min(
-          unitPaidMinor,
-          Math.floor((await capturedMinor(c.order_id)) / 2)
+          Math.floor((await capturedMinor(c.order_id)) / 2),
+          majorToMinor(lineRows[0].items[0].unit_price as number, "eur")!
         )
         const refund = await rpost(
           "/refunds",

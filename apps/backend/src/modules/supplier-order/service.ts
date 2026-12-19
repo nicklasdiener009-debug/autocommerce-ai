@@ -2143,7 +2143,7 @@ class SupplierOrderModuleService extends MedusaService({
           events: [],
           // IR-W2-131 M1: the exception opens after commit, so a crash or a
           // failed port can lose it; a replay re-raises it (deduped while open).
-          exceptions: (await boughtShipmentConflict(sql, order))
+          exceptions: shipmentCancelConflict(order.status)
             ? [
                 exceptionFor(
                   order,
@@ -2312,13 +2312,11 @@ class SupplierOrderModuleService extends MedusaService({
     // the goods left anyway, and a cancelled supplier order no longer counts
     // for fulfilment, so the shipment would vanish from the order's progress
     // while the customer may be refunded. Never silent: an owner exception.
-    // shipment_after_cancel also holds refunds (IR-W2-131, refund-hold.ts).
-    // IR-W2-99 M1 (a parcel after the supplier confirmed a cancel) is the
-    // same case for a cancelled order and raises this one exception [B143-01
-    // merge]. B156-01: only for goods that were bought; a supplier order
-    // cancelled locally before purchase (prior status draft) is not
-    // escalated and holds no refund.
-    if (await boughtShipmentConflict(sql, order))
+    // Covers the IR-W2-99 M1 case too (B136-03 DEC M1, IR-W2-174): any parcel on
+    // a cancellation_requested/cancelled order opens this one exception and
+    // holds refunds via refund-hold.ts (fail safe, also for a never-bought
+    // local cancel; supersedes B156-01's bought-only rule).
+    if (shipmentCancelConflict(order.status))
       exceptions.push(
         exceptionFor(next, "cancellation_conflict", "shipment_after_cancel")
       )
@@ -2894,23 +2892,6 @@ export function shipmentCancelConflict(
   status: SupplierOrderRow["status"]
 ): boolean {
   return status === "cancellation_requested" || status === "cancelled"
-}
-
-/**
- * B156-01: `shipmentCancelConflict` for goods that were actually bought. A
- * cancelled supplier order whose cancel request came from a non-purchased
- * status (local cancel before purchase) raises nothing: a stray parcel there
- * must not hold the customer's refund. No request history (a cancel pushed
- * by the supplier) counts as bought (fail safe: escalate and hold).
- */
-async function boughtShipmentConflict(
-  sql: Sql,
-  order: SupplierOrderRow
-): Promise<boolean> {
-  if (!shipmentCancelConflict(order.status)) return false
-  if (order.status !== "cancelled") return true
-  const prior = await priorStatus(sql, order.id)
-  return prior === null || LIVE_CANCELLABLE.includes(prior)
 }
 
 /** An uncertain order waits for an admin reconciliation; one open exception per order (dedupe key). */
