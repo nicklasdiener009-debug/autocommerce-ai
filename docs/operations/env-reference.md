@@ -29,6 +29,11 @@ Every environment variable read by the backend and storefront source. A test (`s
 | `FINANCE_LEDGER_BACKFILL_DAYS` | `apps/backend/src/jobs/finance-ledger-backfill.ts` | see source and go-live checklist |
 | `JWT_SECRET` | `apps/backend/medusa-config.ts` | secret; never commit |
 | `LATE_SHIPMENT_SLA_DAYS` | `apps/backend/src/lib/order-ops/late-shipment.ts` | days (1 to 30, default 5) before an accepted supplier order without shipment counts as late |
+| `LEGAL_SELLER_CITY` | `apps/storefront/lib/legal-content/seller.ts` | seller identity fallback for the legal pages, same names as the invoices (B175-02) |
+| `LEGAL_SELLER_COUNTRY` | `apps/storefront/lib/legal-content/seller.ts` | seller identity fallback for the legal pages, same names as the invoices (B175-02) |
+| `LEGAL_SELLER_POSTAL_CODE` | `apps/storefront/lib/legal-content/seller.ts` | seller identity fallback for the legal pages, same names as the invoices (B175-02) |
+| `LEGAL_SELLER_REGISTRATION` | `apps/storefront/lib/legal-content/seller.ts` | seller identity fallback for the legal pages, same names as the invoices (B175-02) |
+| `LEGAL_SELLER_STREET` | `apps/storefront/lib/legal-content/seller.ts` | seller identity fallback for the legal pages, same names as the invoices (B175-02) |
 | `MAIL_ENV_LABEL` | `apps/backend/src/modules/notifications/providers/email/options.ts` | see source and go-live checklist |
 | `MAIL_FROM` | `apps/backend/src/modules/notifications/providers/email/options.ts` | see source and go-live checklist |
 | `MAIL_SUPPORT_CONTACT` | `apps/backend/src/modules/notifications/providers/email/options.ts` | see source and go-live checklist |
