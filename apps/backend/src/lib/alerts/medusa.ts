@@ -15,6 +15,7 @@ import {
   type RunResult,
 } from "./engine"
 import type { Alert, AlertSink, Signals } from "./types"
+import { overrunCount } from "../checkout/promotion-overrun"
 
 /**
  * Medusa wiring (AG-015-21, durable since AG-015-23). Alert state, the
@@ -27,6 +28,8 @@ export const ACTIVE_KEY = "active"
 export const READYFAIL_KEY = "readyfail"
 export const JOB_WINDOW_MS = 60 * 60 * 1000
 export const JOB_FAILURE_CAP = 100
+/** Window of the promotion_overrun rule (B126-02). */
+export const PROMOTION_OVERRUN_WINDOW_MS = 24 * 60 * 60 * 1000
 /** Advisory-lock key of the alert pass (one pass at a time across processes). */
 export const ALERT_LOCK_KEY = 15023
 
@@ -181,6 +184,14 @@ export async function collectSignals(
           oldest = Math.max(oldest, (now - new Date(at).getTime()) / 60000)
       }
     }
+  }
+  try {
+    s.promotion_overruns = await overrunCount(
+      knexOf(c),
+      now - PROMOTION_OVERRUN_WINDOW_MS
+    )
+  } catch {
+    /* unknown: the rule stays quiet rather than failing the pass */
   }
   s.open_payment_exceptions = payment
   s.open_refund_exceptions = refund

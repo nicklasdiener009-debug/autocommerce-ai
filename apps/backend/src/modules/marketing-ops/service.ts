@@ -1222,7 +1222,7 @@ class MarketingOpsModuleService extends MedusaService({
     }))
   }
 
-  /** Suppresses a subject (idempotent: the first reason stays). */
+  /** Suppresses a subject (idempotent: the first reason stays, except that a hard bounce upgrades it). */
   @InjectTransactionManager()
   async suppress(
     store_id: string,
@@ -1251,7 +1251,10 @@ class MarketingOpsModuleService extends MedusaService({
     const rows = await sql.execute(
       `insert into "marketing_suppression" ("id", "store_id", "subject_key", "reason", "recorded_by", "recorded_at")
        values (?, ?, ?, ?, ?, now())
-       on conflict ("store_id", "subject_key") where "deleted_at" is null do nothing returning "id"`,
+       on conflict ("store_id", "subject_key") where "deleted_at" is null
+       do update set "reason" = excluded."reason", "recorded_by" = excluded."recorded_by", "recorded_at" = excluded."recorded_at"
+       where excluded."reason" = 'hard_bounce' and "marketing_suppression"."reason" <> 'hard_bounce'
+       returning "id", (xmax = 0) as "inserted"`,
       [
         generateEntityId(undefined, "msup"),
         store,
@@ -1260,7 +1263,9 @@ class MarketingOpsModuleService extends MedusaService({
         `${actor.type}:${actor.id}`,
       ]
     )
-    return { created: rows.length > 0 }
+    // A hard bounce upgrades an older, weaker reason (M2, IR-W2-102): order
+    // mail must stop for a dead address; other reasons keep the first one.
+    return { created: rows.length > 0 && rows[0].inserted === true }
   }
 
   /** Unsubscribe: suppression and consent withdrawal in one transaction. */
@@ -1324,6 +1329,24 @@ class MarketingOpsModuleService extends MedusaService({
       for (const r of rows) out.add(r.subject_key)
     }
     return out
+  }
+
+  /** True when this subject is suppressed for a hard bounce in this store. */
+  @InjectManager()
+  async isHardBounced(
+    store_id: string,
+    subject_key: string,
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<boolean> {
+    const store = requireId(store_id, "store_id")
+    const subject = check(subjectKeySchema, subject_key, "subject_key")
+    const sql = sharedContext.manager as unknown as Sql
+    const rows = await sql.execute(
+      `select 1 from "marketing_suppression" where "store_id" = ? and "subject_key" = ?
+       and "reason" = 'hard_bounce' and "deleted_at" is null limit 1`,
+      [store, subject]
+    )
+    return rows.length > 0
   }
 
   // ----- provider conversions ----------------------------------------------------
