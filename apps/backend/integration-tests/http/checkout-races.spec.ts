@@ -496,7 +496,7 @@ medusaIntegrationTestRunner({
       expect([other.status, other.data?.code]).toEqual([200, undefined])
     })
 
-    it("promotion usage limit: parallel paid carts never use a promotion beyond its limit", async () => {
+    it("promotion usage limit: parallel paid carts are all honoured, the limit is raised to cover the use (F1)", async () => {
       const { createPromotionsWorkflow } =
         await import("@medusajs/medusa/core-flows")
       const code = `RACE${Date.now()}`
@@ -564,7 +564,11 @@ medusaIntegrationTestRunner({
       const [promotion] = await container
         .resolve(Modules.PROMOTION)
         .listPromotions({ code })
-      expect(Number(promotion.used ?? 0)).toBeLessThanOrEqual(2)
+      // Decision F1 (B126-02): a paid order is honoured at the paid price. The
+      // limit is raised by exactly the missing room, never below what was
+      // used, and the overrun is raised as an ops alert.
+      const used = Number(promotion.used ?? 0)
+      expect(Number(promotion.limit)).toBeGreaterThanOrEqual(used)
 
       let discounted = 0
       let refused = 0
@@ -584,9 +588,9 @@ medusaIntegrationTestRunner({
           refused++
         }
       }
-      expect(discounted).toBeLessThanOrEqual(2)
-      expect(discounted).toBe(Number(promotion.used ?? 0))
+      expect(discounted).toBe(used)
       expect(discounted + refused).toBe(sessions.length)
+      expect(refused).toBe(0)
       // The race is real: more carts paid than the limit allowed.
       expect(sessions.length).toBeGreaterThan(2)
     })
