@@ -204,6 +204,19 @@ export function buildInputs(
   }
 }
 
+/**
+ * B140-08: the ref a line is judged with when it is sold outside a store
+ * channel and no store sells its variant. No cost profile can belong to it:
+ * the Medusa source refuses it before any read (`no_store_cost_data`), so
+ * such a line is a `cost_data_missing` breach. Only a cost source bound for
+ * tests (COST_SOURCE_KEY) can answer it.
+ */
+export const NO_STORE_REF: StoreRef = Object.freeze({
+  id: "none:no_store_channel",
+  market: "nl",
+  currency: "eur",
+})
+
 /** Medusa implementation: supplier_offer module (read only) and this module. */
 export class MedusaCostSource implements CostSource {
   constructor(private readonly container: Resolver) {}
@@ -250,6 +263,12 @@ export class MedusaCostSource implements CostSource {
     variant_id: string,
     supplier_offer_id: string | undefined
   ): Promise<DerivedInputs> {
+    if (store.id === NO_STORE_REF.id)
+      throw fail(
+        "no_store_cost_data",
+        409,
+        "no store sells this variant, so no cost data applies"
+      )
     const offers = this.container.resolve(SUPPLIER_OFFER_MODULE) as {
       listSupplierOffers(
         filter: Record<string, unknown>,

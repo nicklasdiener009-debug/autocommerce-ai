@@ -68,6 +68,16 @@ export type PriceFloorInput = {
    * the margin floor (B130-06) reads this store's cost data.
    */
   store?: { id: string; market: string; currency: string } | null
+  /**
+   * Outside a store channel (B140-08): per variant, the stores whose own
+   * price list sells it in the cart's region. The margin floor then holds on
+   * each of those stores' cost data; a variant no store sells has no cost
+   * data and is refused.
+   */
+  sellers?: ReadonlyMap<
+    string,
+    readonly { id: string; market: string; currency: string }[]
+  >
 }
 
 export type PriceFloorRefusal = {
@@ -185,5 +195,18 @@ export async function loadPriceFloorInput(
   for (const own of perStore.values())
     for (const [variant, amount] of own)
       floors.set(variant, Math.max(amount, floors.get(variant) ?? amount))
-  return { store_cart, store, floors, lines, shipping_adjustments }
+  // B140-08: outside a store channel, which stores sell each variant.
+  const sellers = new Map<
+    string,
+    { id: string; market: string; currency: string }[]
+  >()
+  if (!store_cart)
+    for (const [list, own] of perStore) {
+      const s = stores.find((x) => x.price_list_id === list)
+      if (!s) continue
+      const ref = { id: s.id, market: s.market, currency: s.currency }
+      for (const variant of own.keys())
+        sellers.set(variant, [...(sellers.get(variant) ?? []), ref])
+    }
+  return { store_cart, store, floors, lines, shipping_adjustments, sellers }
 }

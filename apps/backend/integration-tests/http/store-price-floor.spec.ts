@@ -1,6 +1,7 @@
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 import {
   ContainerRegistrationKeys,
+  generateJwtToken,
   Modules,
   PriceListStatus,
   PriceListType,
@@ -23,6 +24,7 @@ import {
   FIXTURE_PORT,
   NL_ADDRESS,
   TEST_EMAIL,
+  TEST_ENV,
 } from "../helpers"
 import { asValue } from "@medusajs/framework/awilix"
 import { OPS_EXCEPTION_MODULE } from "../../src/modules/ops-exception"
@@ -367,6 +369,105 @@ medusaIntegrationTestRunner({
       expect(refused.status).toBe(409)
       expect(refused.data.code).toBe("below_store_price")
       expect(stripe.sessions.size).toBe(0)
+    })
+
+    // B140-08: an admin draft order becomes an order only at or above the
+    // margin floor, like a store cart at checkout start.
+    describe("admin draft orders (B140-08)", () => {
+      let admin: { headers: Record<string, string> }
+      const adminPost = (path: string, body: unknown = {}) =>
+        api.post(path, body, { validateStatus: () => true, ...admin })
+
+      beforeAll(async () => {
+        const user = await container
+          .resolve(Modules.USER)
+          .createUsers({ email: "draft-floor@example.test" })
+        admin = {
+          headers: {
+            authorization: `Bearer ${generateJwtToken(
+              {
+                actor_id: user.id,
+                actor_type: "user",
+                auth_identity_id: "authid_draft_floor",
+                app_metadata: { user_id: user.id },
+              },
+              { secret: TEST_ENV.JWT_SECRET, expiresIn: "1d" }
+            )}`,
+          },
+        }
+      })
+
+      async function draft(channel: string | undefined, unit_price?: number) {
+        const created = await adminPost("/admin/draft-orders", {
+          email: TEST_EMAIL,
+          region_id: seed.region_ids.nl,
+          ...(channel ? { sales_channel_id: channel } : {}),
+          shipping_address: NL_ADDRESS,
+          billing_address: NL_ADDRESS,
+          items: [
+            {
+              variant_id: variantId,
+              quantity: 1,
+              ...(unit_price === undefined ? {} : { unit_price }),
+            },
+          ],
+        })
+        expect(created.status).toBe(200)
+        return created.data.draft_order.id as string
+      }
+      const convert = (id: string) =>
+        adminPost(`/admin/draft-orders/${id}/convert-to-order`)
+      const isDraft = async (id: string) => {
+        const { data } = await container
+          .resolve(ContainerRegistrationKeys.QUERY)
+          .graph({
+            entity: "order",
+            fields: ["id", "is_draft_order", "status"],
+            filters: { id },
+          })
+        return data[0].is_draft_order === true && data[0].status === "draft"
+      }
+
+      it("refuses a store draft order without cost data (real cost source)", async () => {
+        container.register(COST_SOURCE_KEY, asValue(undefined))
+        const id = await draft(stores[0].channel, stores[0].price)
+        const refused = await convert(id)
+        expect(refused.status).toBe(409)
+        expect(refused.data.code).toBe("below_store_price")
+        expect(await isDraft(id)).toBe(true)
+      })
+
+      it("refuses a draft order outside any store for a product no store has cost data for", async () => {
+        container.register(COST_SOURCE_KEY, asValue(undefined))
+        const id = await draft(undefined, stores[0].price)
+        const refused = await convert(id)
+        expect(refused.status).toBe(409)
+        expect(await isDraft(id)).toBe(true)
+      })
+
+      it("refuses a store draft order below the floor, converts one that keeps it", async () => {
+        const source = bindMarginFloorFixture(container)
+        // As above: EUR 30.00 with a supplier cost of 2000 is about 19 %.
+        container.register(
+          COST_SOURCE_KEY,
+          asValue({
+            async derive(s: any, v: string, o: string | undefined) {
+              const d = await source.derive(s, v, o)
+              d.inputs.cost_model.components.supplier_cost.amount_minor = 2000
+              return d
+            },
+          })
+        )
+        const low = await draft(stores[0].channel, stores[0].price)
+        expect((await convert(low)).status).toBe(409)
+        expect(await isDraft(low)).toBe(true)
+
+        bindMarginFloorFixture(container)
+        const ok = await draft(stores[0].channel, stores[0].price)
+        const converted = await convert(ok)
+        expect(converted.status).toBe(200)
+        expect(await isDraft(ok)).toBe(false)
+      })
     })
   },
 })
