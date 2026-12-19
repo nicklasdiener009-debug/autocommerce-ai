@@ -1,0 +1,13 @@
+[
+  {
+    "id": "sh-1",
+    "carrier": "DHL",
+    "trackingNumber": "JJD0001234567",
+    "url": "https://www.dhl.com/track?id=JJD0001234567",
+    "status": "IN_TRANSIT",
+    "updatedAt": "2026-12-19T10:00:00Z",
+    "shippedAt": "2026-12-19T08:00:00Z",
+    "estimatedDelivery": "2026-12-22T00:00:00Z",
+    "products": [{ "reference": "SKU-A", "quantity": 2 }]
+  }
+]

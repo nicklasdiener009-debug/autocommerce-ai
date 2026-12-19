@@ -1,0 +1,156 @@
+[
+ {
+  "pull": {
+   "number": 1,
+   "draft": false,
+   "mergeable_state": "clean",
+   "head": {
+    "ref": "task/B900-01-ok",
+    "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+   }
+  },
+  "check_runs": [
+   {
+    "name": "docs",
+    "status": "completed",
+    "conclusion": "success"
+   }
+  ]
+ },
+ {
+  "pull": {
+   "number": 2,
+   "draft": false,
+   "mergeable_state": "clean",
+   "head": {
+    "ref": "task/B900-02-stale",
+    "sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+   }
+  },
+  "check_runs": [
+   {
+    "name": "docs",
+    "status": "completed",
+    "conclusion": "success"
+   }
+  ]
+ },
+ {
+  "pull": {
+   "number": 3,
+   "draft": false,
+   "mergeable_state": "clean",
+   "head": {
+    "ref": "task/B900-03-red",
+    "sha": "cccccccccccccccccccccccccccccccccccccccc"
+   }
+  },
+  "check_runs": [
+   {
+    "name": "docs",
+    "status": "completed",
+    "conclusion": "success"
+   },
+   {
+    "name": "e2e",
+    "status": "completed",
+    "conclusion": "failure"
+   }
+  ]
+ },
+ {
+  "pull": {
+   "number": 4,
+   "draft": false,
+   "mergeable_state": "dirty",
+   "head": {
+    "ref": "task/B900-04-dirty",
+    "sha": "dddddddddddddddddddddddddddddddddddddddd"
+   }
+  },
+  "check_runs": [
+   {
+    "name": "docs",
+    "status": "completed",
+    "conclusion": "success"
+   }
+  ]
+ },
+ {
+  "pull": {
+   "number": 5,
+   "draft": false,
+   "mergeable_state": "clean",
+   "head": {
+    "ref": "task/B900-05-fixes",
+    "sha": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+   }
+  },
+  "check_runs": [
+   {
+    "name": "docs",
+    "status": "completed",
+    "conclusion": "success"
+   }
+  ]
+ },
+ {
+  "pull": {
+   "number": 6,
+   "draft": true,
+   "mergeable_state": "clean",
+   "head": {
+    "ref": "task/B900-06-draft",
+    "sha": "ffffffffffffffffffffffffffffffffffffffff"
+   }
+  },
+  "check_runs": [
+   {
+    "name": "docs",
+    "status": "completed",
+    "conclusion": "success"
+   }
+  ]
+ },
+ {
+  "pull": {
+   "number": 7,
+   "draft": false,
+   "mergeable_state": "clean",
+   "head": {
+    "ref": "task/B900-07-pending",
+    "sha": "1111111111111111111111111111111111111111"
+   }
+  },
+  "check_runs": [
+   {
+    "name": "docs",
+    "status": "completed",
+    "conclusion": "success"
+   },
+   {
+    "name": "stack",
+    "status": "in_progress",
+    "conclusion": null
+   }
+  ]
+ },
+ {
+  "pull": {
+   "number": 8,
+   "draft": false,
+   "mergeable_state": "clean",
+   "head": {
+    "ref": "task/B900-08-noreview",
+    "sha": "2222222222222222222222222222222222222222"
+   }
+  },
+  "check_runs": [
+   {
+    "name": "docs",
+    "status": "completed",
+    "conclusion": "success"
+   }
+  ]
+ }
+]

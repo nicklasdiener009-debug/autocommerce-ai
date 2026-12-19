@@ -29,6 +29,7 @@ import {
 import { parseImageHosts, validateFeed } from "./validate"
 import type { ImportProfile } from "./schema"
 import { CATALOGUE_IMPORT_MODULE } from "../index"
+import { imageMirrorFor } from "../../../lib/image-mirror"
 
 /**
  * Orchestrates one import run (catalogue-import.md section 6): parse,
@@ -187,6 +188,7 @@ export async function runImport(
           targets,
           categoryIds: ids,
           supplier,
+          mirror: imageMirrorFor(feed.source.id),
         }
         let lockLost = false
         for (const rec of toApply) {

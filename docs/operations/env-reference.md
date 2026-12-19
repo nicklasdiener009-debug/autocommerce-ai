@@ -27,6 +27,11 @@ Every environment variable read by the backend and storefront source. A test (`s
 | `DISABLE_MEDUSA_ADMIN` | `apps/backend/medusa-config.ts` | see source and go-live checklist |
 | `FINANCE_LEDGER_BACKFILL` | `apps/backend/src/jobs/finance-ledger-backfill.ts` | see source and go-live checklist |
 | `FINANCE_LEDGER_BACKFILL_DAYS` | `apps/backend/src/jobs/finance-ledger-backfill.ts` | see source and go-live checklist |
+| `IMAGE_MIRROR_BACKFILL_APPLY` | `apps/backend/src/scripts/image-mirror-backfill.ts` | `1` writes the backfill; default is a dry run ([image-mirror.md](image-mirror.md)) |
+| `IMAGE_MIRROR_BACKFILL_LIMIT` | `apps/backend/src/scripts/image-mirror-backfill.ts` | stop the backfill after this many products |
+| `IMAGE_MIRROR_BASE_URL` | `apps/backend/src/lib/image-mirror/index.ts` | URL prefix of mirrored files (default `/static/mirror`) |
+| `IMAGE_MIRROR_DIR` | `apps/backend/src/lib/image-mirror/index.ts` | directory the mirror writes to (default `static/mirror`, volume `mirror-data` in staging) |
+| `IMAGE_MIRROR_SOURCE_HOSTS` | `apps/backend/src/lib/image-mirror/index.ts` | hosts the import may download supplier images from, once; unset = every supplier image is dropped |
 | `JWT_SECRET` | `apps/backend/medusa-config.ts` | secret; never commit |
 | `LATE_SHIPMENT_SLA_DAYS` | `apps/backend/src/lib/order-ops/late-shipment.ts` | days (1 to 30, default 5) before an accepted supplier order without shipment counts as late |
 | `MAIL_ENV_LABEL` | `apps/backend/src/modules/notifications/providers/email/options.ts` | see source and go-live checklist |
@@ -76,7 +81,13 @@ Every environment variable read by the backend and storefront source. A test (`s
 | `STRIPE_WEBHOOK_SECRET` | `apps/backend/src/api/guards/stripe-webhook.ts` | secret; never commit |
 | `SUPPLIER_COST_TOLERANCE_MINOR` | `apps/backend/src/lib/supplier-orders/money-guards.ts` | minor units a supplier cost may exceed the authorised cost (default 0) |
 | `SUPPLIER_FEED_DIR` | `apps/backend/src/lib/supplier/connectors/feed-source.ts` | see source and go-live checklist |
+| `BIGBUY_ENABLED` | `apps/backend/src/lib/supplier-orders/bigbuy.ts` | `1` enables the BigBuy order adapter; default off (B174-08) |
+| `BIGBUY_API_BASE_URL` | `apps/backend/src/lib/supplier-orders/bigbuy.ts` | BigBuy API base URL; host must also be in `SUPPLIER_API_HOSTS` |
+| `BIGBUY_API_TOKEN` | `apps/backend/src/lib/supplier-orders/bigbuy.ts` | BigBuy API token; secret, name only |
 | `SUPPLIER_ORDER_ALLOW_SPLIT` | `apps/backend/src/workflows/supplier-orders/sources.ts` | see source and go-live checklist |
+| `SUPPLIER_OUTAGE_ALERT_MINUTES` | `apps/backend/src/lib/supplier/outage.ts` | minutes in outage before one ops alert opens (default 30; [supplier-outage.md](supplier-outage.md)) |
+| `SUPPLIER_OUTAGE_MARGIN_PCT` | `apps/backend/src/lib/supplier/outage.ts` | percent of last-known stock withheld during an outage (default 50) |
+| `SUPPLIER_OUTAGE_STOCK_MODE` | `apps/backend/src/lib/supplier/outage.ts` | `margin` (default) or `unavailable` during an outage |
 | `SUPPLIER_RECONCILE_SETTLE_MS` | `apps/backend/src/workflows/supplier-orders/flows.ts` | see source and go-live checklist |
 | `SUPPLIER_STOCK_ALERTS_ENABLED` | `apps/backend/src/lib/stock-alerts/rules.ts` | see source and go-live checklist |
 | `SUPPLIER_STOCK_ALERT_LOW_THRESHOLD` | `apps/backend/src/lib/stock-alerts/rules.ts` | see source and go-live checklist |
