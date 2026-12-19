@@ -4,7 +4,7 @@
  * money only. Never changes a variant or quantity and never substitutes.
  */
 import { z } from "@medusajs/framework/zod"
-import { assertMinor, divTrunc } from "../ops/money"
+import { assertMinor, exceedsIncreaseBp } from "../ops/money"
 
 export const ROUTING_BLOCK_CODES = [
   "no_offer",
@@ -121,11 +121,11 @@ function firstFailure(
     return fail(6, "approved_cost_unknown")
   }
   if (
-    o.cost_minor > o.approved_cost_minor &&
-    divTrunc(
-      (o.cost_minor - o.approved_cost_minor) * 10000,
-      o.approved_cost_minor
-    ) > o.cost_alert_threshold_bp
+    exceedsIncreaseBp(
+      o.cost_minor,
+      o.approved_cost_minor,
+      o.cost_alert_threshold_bp
+    )
   ) {
     return fail(7, "cost_above_threshold")
   }

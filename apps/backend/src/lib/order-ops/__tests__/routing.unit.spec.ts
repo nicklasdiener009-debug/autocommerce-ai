@@ -190,6 +190,95 @@ describe("eligibility details", () => {
   })
 })
 
+describe("large supplier costs", () => {
+  // One basis point is 10 billion minor units. Multiplying the increase
+  // by 10,000 exceeds safe integer range even though the order total fits.
+  const approved = 100_000_000_000_000
+  const atLimit = 105_000_000_000_000
+  const nextBp = 105_010_000_000_000
+  const large = (cost_minor: number) =>
+    offer({
+      approved_cost_minor: approved,
+      cost_minor,
+      cost_alert_threshold_bp: 500,
+    })
+
+  it.each([atLimit, nextBp - 1])(
+    "routes cost %i at 500 bp after truncation and keeps the exact line total",
+    (cost) => {
+      expect(routeOrder(input([large(cost)]))).toMatchObject({
+        status: "routed",
+        groups: [{ lines: [{ expected_cost_minor: 2 * cost }] }],
+      })
+    }
+  )
+
+  it("blocks at 501 bp when even the cheapest offer exceeds the limit", () => {
+    expect(
+      routeOrder(
+        input([large(nextBp), { ...large(nextBp + 1), supplier_id: "s2" }])
+      )
+    ).toEqual({
+      status: "blocked",
+      reasons: [{ order_line_id: "l1", code: "cost_above_threshold" }],
+    })
+  })
+
+  const lines = [
+    { order_line_id: "l1", variant_id: "v1", quantity: 1 },
+    { order_line_id: "l2", variant_id: "v2", quantity: 1 },
+  ]
+
+  it.each([true, false])(
+    "falls back when the preferred supplier exceeds the limit (allow_split=%s)",
+    (allow_split) => {
+      const offers = [
+        offer({
+          preferred: true,
+          cost_minor: Number.MAX_SAFE_INTEGER,
+          approved_cost_minor: 1,
+        }),
+        offer({ supplier_id: "s2" }),
+        offer({ variant_id: "v2", cost_minor: 900 }),
+        offer({ variant_id: "v2", supplier_id: "s2" }),
+      ]
+      const result = routeOrder(
+        input(offers, { lines, rules: { max_stock_age_s: 3600, allow_split } })
+      )
+      expect(result).toMatchObject({
+        status: "routed",
+        groups: allow_split
+          ? [
+              { supplier_id: "s1", lines: [{ order_line_id: "l2" }] },
+              { supplier_id: "s2", lines: [{ order_line_id: "l1" }] },
+            ]
+          : [
+              {
+                supplier_id: "s2",
+                lines: [{ order_line_id: "l1" }, { order_line_id: "l2" }],
+              },
+            ],
+      })
+    }
+  )
+
+  it("rejects an unsafe single-supplier total even when both line costs fit", () => {
+    const max = Number.MAX_SAFE_INTEGER
+    const offers = [
+      offer({ cost_minor: max, approved_cost_minor: max }),
+      offer({ variant_id: "v2", cost_minor: 1 }),
+    ]
+    expect(() =>
+      routeOrder(
+        input(offers, {
+          lines,
+          rules: { max_stock_age_s: 3600, allow_split: false },
+        })
+      )
+    ).toThrow(/invalid_money: amount_minor/)
+  })
+})
+
 describe("block reason selection", () => {
   it("uses the offer that passed the most checks", () => {
     const code = blockedCode([

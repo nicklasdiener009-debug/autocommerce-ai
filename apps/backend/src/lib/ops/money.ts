@@ -123,6 +123,21 @@ export function applyBp(
   )
 }
 
+/** Compare the truncated increase in basis points without narrowing the ratio. */
+export function exceedsIncreaseBp(
+  amount: number,
+  baseline: number,
+  thresholdBp: number
+): boolean {
+  const base = toBig(baseline, "baseline")
+  if (base <= 0n) {
+    throw new MedusaError(MedusaError.Types.INVALID_DATA, "invalid_baseline")
+  }
+  const delta = toBig(amount, "amount") - base
+  const limit = toBig(thresholdBp, "threshold_bp")
+  return delta > 0n && bigDiv(delta * 10000n, base, "trunc") > limit
+}
+
 export function sumMinor(values: readonly number[]): number {
   let total = 0n
   for (const v of values) {
