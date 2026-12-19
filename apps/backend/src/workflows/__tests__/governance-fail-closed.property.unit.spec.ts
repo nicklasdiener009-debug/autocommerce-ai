@@ -372,7 +372,16 @@ function refundWorld(port: GovernancePort, onCreate: () => void) {
         market: "nl",
         delivered_at: null,
         lines: [],
-        payments: [],
+        payments: [
+          {
+            payment_id: "pay_1",
+            provider_id: "pp_stripe-checkout_stripe-checkout",
+            provider_payment_ref: "pi_test_1",
+            currency: "eur",
+            captured_minor: 5000,
+            provider_refunded_minor: 0,
+          },
+        ],
       }),
     },
     [REFUND_EXECUTOR_KEY]: { create, lookup: jest.fn() },
