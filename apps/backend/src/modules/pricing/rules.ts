@@ -48,6 +48,8 @@ export const ALERT_KINDS = [
   "margin_below_minimum",
   "cost_data_missing",
   "exchange_rate_stale",
+  "refund_rate_high",
+  "shipping_cost_changed",
 ] as const
 export type AlertKind = (typeof ALERT_KINDS)[number]
 /**
@@ -61,6 +63,22 @@ export const HOLD_ALERT_KINDS: readonly AlertKind[] = [
   "margin_below_minimum",
   "cost_data_missing",
 ]
+/**
+ * Store-level alerts (refund rate, shipping cost) have no variant. They use
+ * this fixed id as `variant_id`, so they never match a real variant and hold
+ * nothing: they recommend an action only (PROMPT-012 item 60).
+ */
+export const STORE_LEVEL_VARIANT = "_store"
+/** Open refund-rate alert from this share of orders refunded (basis points) ... */
+export const REFUND_RATE_ALERT_BP = 1500
+/** ... measured over at least this many orders in the window. */
+export const REFUND_RATE_MIN_ORDERS = 20
+export const ALERT_WINDOW_DAYS = 30
+/** Shipping cost alert: mean per line moved by this much (basis points) between windows ... */
+export const SHIPPING_CHANGE_ALERT_BP = 1500
+/** ... with at least this many measured lines in each window. */
+export const SHIPPING_MIN_SAMPLES = 5
+
 export const ALERT_SEVERITIES = ["low", "medium", "high"] as const
 export type AlertSeverity = (typeof ALERT_SEVERITIES)[number]
 export const ALERT_STATUSES = ["open", "resolved"] as const
@@ -588,6 +606,71 @@ export function alertDedupeKey(
   return `pricing:${kind}:${priceKey(store_id, variant_id, region_id)}`
 }
 
+export const EXPERIMENT_POPULATIONS = [
+  "all_visitors",
+  "new_visitors",
+  "returning_visitors",
+] as const
+export const EXPERIMENT_STOPPING = [
+  "margin_below_guardrail",
+  "conversion_drop",
+  "refund_rate_above_threshold",
+  "period_end",
+] as const
+export const EXPERIMENT_ANALYSES = [
+  "two_proportion_z",
+  "contribution_difference",
+] as const
+export const EXPERIMENT_MAX_DAYS = 90
+const DAY_MS = 86_400_000
+
+/**
+ * Design fields of an experiment (PROMPT-012 item 59). A record only: no
+ * field can switch a price or start a run. The population is a fixed list of
+ * non-personal groups (no sensitive characteristics, no individual prices),
+ * the period is bounded, and the guardrails keep every arm above the floor.
+ */
+export const experimentDesign = z
+  .strictObject({
+    hypothesis: z.string().min(10).max(500),
+    target_population: z.enum(EXPERIMENT_POPULATIONS),
+    period: z.strictObject({ starts_at: isoTime, ends_at: isoTime }),
+    guardrails: z.strictObject({
+      min_margin_bp: z.number().int().min(0).max(10000),
+      max_arm_deviation_bp: z.number().int().min(1).max(5000),
+    }),
+    min_evidence: z.strictObject({
+      min_orders_per_arm: z.number().int().min(1).max(1_000_000),
+      min_days: z.number().int().min(1).max(EXPERIMENT_MAX_DAYS),
+    }),
+    stopping_conditions: z
+      .array(z.enum(EXPERIMENT_STOPPING))
+      .min(1)
+      .max(EXPERIMENT_STOPPING.length)
+      .refine((a) => new Set(a).size === a.length, {
+        message: "stopping conditions must be distinct",
+      }),
+    outcome_analysis: z.enum(EXPERIMENT_ANALYSES),
+  })
+  .refine(
+    (d) => {
+      const a = Date.parse(d.period.starts_at)
+      const b = Date.parse(d.period.ends_at)
+      return (
+        Number.isFinite(a) &&
+        Number.isFinite(b) &&
+        b > a &&
+        b - a <= EXPERIMENT_MAX_DAYS * DAY_MS &&
+        b - a >= d.min_evidence.min_days * DAY_MS
+      )
+    },
+    {
+      message:
+        "period must end after it starts, last at most 90 days and cover min_evidence.min_days",
+    }
+  )
+export type ExperimentDesign = z.infer<typeof experimentDesign>
+
 export const experimentBody = z.strictObject({
   store_id: id,
   variant_id: id,
@@ -609,6 +692,7 @@ export const experimentBody = z.strictObject({
     .refine((a) => new Set(a.map((x) => x.label)).size === a.length, {
       message: "arm labels must be distinct",
     }),
+  design: experimentDesign,
 })
 
 /** Untrusted competitor rows from an authorised source. */
@@ -620,3 +704,90 @@ export const competitorRowSchema = z.strictObject({
   observed_at: isoTime,
 })
 export type CompetitorRow = z.infer<typeof competitorRowSchema>
+
+export type RefundRateStats = { orders: number; refunded_orders: number }
+
+/**
+ * Excessive refund rate (PROMPT-012 item 60): refunded orders over orders in
+ * the window, in basis points, rounded half up. Too few orders = no finding
+ * (not enough evidence), never a guess. Integer arithmetic only.
+ */
+export function evaluateRefundRate(
+  stats: RefundRateStats,
+  threshold_bp = REFUND_RATE_ALERT_BP,
+  min_orders = REFUND_RATE_MIN_ORDERS
+): AlertFinding | null {
+  const { orders, refunded_orders } = stats
+  if (
+    !Number.isSafeInteger(orders) ||
+    !Number.isSafeInteger(refunded_orders) ||
+    orders < 0 ||
+    refunded_orders < 0 ||
+    refunded_orders > orders ||
+    orders < min_orders
+  )
+    return null
+  const rate_bp = Math.floor((refunded_orders * 20000 + orders) / (2 * orders))
+  if (rate_bp < threshold_bp) return null
+  return {
+    kind: "refund_rate_high",
+    severity: rate_bp >= 2 * threshold_bp ? "high" : "medium",
+    details: {
+      orders,
+      refunded_orders,
+      rate_bp,
+      threshold_bp,
+      window_days: ALERT_WINDOW_DAYS,
+      label: "actual",
+    },
+  }
+}
+
+export type ShippingStats = {
+  recent_count: number
+  recent_sum_minor: number
+  prior_count: number
+  prior_sum_minor: number
+}
+
+/**
+ * Shipping-cost change: mean measured shipping cost per line in the recent
+ * window against the prior window. Either window under the minimum sample
+ * count, or a zero prior mean, gives no finding. Integer basis points.
+ */
+export function evaluateShippingChange(
+  s: ShippingStats,
+  threshold_bp = SHIPPING_CHANGE_ALERT_BP,
+  min_samples = SHIPPING_MIN_SAMPLES
+): AlertFinding | null {
+  const nums = [
+    s.recent_count,
+    s.recent_sum_minor,
+    s.prior_count,
+    s.prior_sum_minor,
+  ]
+  if (!nums.every((n) => Number.isSafeInteger(n) && n >= 0)) return null
+  if (s.recent_count < min_samples || s.prior_count < min_samples) return null
+  if (s.prior_sum_minor === 0) return null
+  // compare sum_r / n_r with sum_p / n_p without division: (r*np - p*nr) / (p*nr)
+  const num =
+    s.recent_sum_minor * s.prior_count - s.prior_sum_minor * s.recent_count
+  const den = s.prior_sum_minor * s.recent_count
+  if (!Number.isSafeInteger(num) || !Number.isSafeInteger(den)) return null
+  const abs = Math.abs(num)
+  const change_bp = Math.floor((abs * 20000 + den) / (2 * den))
+  if (change_bp < threshold_bp) return null
+  return {
+    kind: "shipping_cost_changed",
+    severity: change_bp >= 2 * threshold_bp ? "high" : "medium",
+    details: {
+      direction: num > 0 ? "up" : "down",
+      change_bp,
+      threshold_bp,
+      recent_count: s.recent_count,
+      prior_count: s.prior_count,
+      window_days: ALERT_WINDOW_DAYS,
+      label: "estimated",
+    },
+  }
+}

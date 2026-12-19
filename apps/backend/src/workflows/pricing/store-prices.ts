@@ -23,7 +23,20 @@ import type StoreLaunchModuleService from "../../modules/store-launch/service"
  */
 export type Resolver = { resolve: (key: string) => unknown }
 
-export type StoreRef = { id: string; market: string; currency: string }
+export type StoreRef = {
+  id: string
+  market: string
+  currency: string
+  /** Sales channel of the store; null where the gateway does not know it. */
+  sales_channel_id?: string | null
+}
+
+/** One live price of a store (a variant, the region rule or null, minor units). */
+export type PricedVariant = {
+  variant_id: string
+  region_id: string | null
+  amount_minor: number
+}
 
 export interface StorePriceGateway {
   /** The store, or 404 `store_not_found`. */
@@ -48,6 +61,10 @@ export interface StorePriceGateway {
   ): Promise<void>
   /** Whether a product variant exists in Medusa. */
   variantExists(variant_id: string): Promise<boolean>
+  /** Every store (FINAL-03: alert runs also cover stores without proposals). */
+  stores(): Promise<StoreRef[]>
+  /** Every live price of the store's own price list that `read` would return. */
+  listPriced(store_id: string): Promise<PricedVariant[]>
 }
 
 const REGION_RULE = "region_id"
@@ -65,7 +82,76 @@ export class MedusaStorePrices implements StorePriceGateway {
 
   async store(store_id: string): Promise<StoreRef> {
     const s = await this.profiles().getStore(store_id)
-    return { id: s.id, market: s.market, currency: s.currency }
+    return {
+      id: s.id,
+      market: s.market,
+      currency: s.currency,
+      sales_channel_id: s.sales_channel_id ?? null,
+    }
+  }
+
+  async stores(): Promise<StoreRef[]> {
+    return (await this.profiles().listStores()).map((s) => ({
+      id: s.id,
+      market: s.market,
+      currency: s.currency,
+      sales_channel_id: s.sales_channel_id ?? null,
+    }))
+  }
+
+  async listPriced(store_id: string): Promise<PricedVariant[]> {
+    const store = await this.profiles().getStore(store_id)
+    const pricing = this.container.resolve(Modules.PRICING) as {
+      listPrices(f: unknown, c: unknown): Promise<any[]>
+    }
+    const rows = await pricing.listPrices(
+      { price_list_id: [store.price_list_id] },
+      { relations: ["price_rules"], take: null }
+    )
+    const bySet = new Map<string, { region: string | null; minor: number }[]>()
+    for (const p of rows) {
+      const rules = (p.price_rules ?? []) as {
+        attribute: string
+        value: unknown
+      }[]
+      if (
+        String(p.currency_code).toLowerCase() !== store.currency ||
+        p.min_quantity != null ||
+        p.max_quantity != null ||
+        !rules.every((r) => r.attribute === REGION_RULE) ||
+        typeof p.price_set_id !== "string"
+      )
+        continue
+      const minor = majorToMinor(p.raw_amount?.value ?? p.amount)
+      if (minor === null) continue
+      const region = rules.find((r) => r.attribute === REGION_RULE)
+      const list = bySet.get(p.price_set_id) ?? []
+      list.push({ region: region ? String(region.value) : null, minor })
+      bySet.set(p.price_set_id, list)
+    }
+    if (!bySet.size) return []
+    const query = this.container.resolve(ContainerRegistrationKeys.QUERY) as {
+      graph(q: unknown): Promise<{ data: any[] }>
+    }
+    const out: PricedVariant[] = []
+    const TAKE = 500
+    for (let skip = 0; ; skip += TAKE) {
+      const { data } = await query.graph({
+        entity: "variant",
+        fields: ["id", "price_set.id"],
+        pagination: { skip, take: TAKE, order: { id: "ASC" } },
+      })
+      for (const v of data) {
+        for (const pr of bySet.get(v.price_set?.id) ?? [])
+          out.push({
+            variant_id: v.id,
+            region_id: pr.region,
+            amount_minor: pr.minor,
+          })
+      }
+      if (data.length < TAKE) break
+    }
+    return out
   }
 
   async read(

@@ -16,6 +16,9 @@ import PricingAlertAck from "./models/alert-ack"
 import PricingAlert from "./models/pricing-alert"
 import {
   HOLD_ALERT_KINDS,
+  type ExperimentDesign,
+  type RefundRateStats,
+  type ShippingStats,
   ID,
   PROPOSAL_STATUSES,
   type AlertKind,
@@ -165,6 +168,7 @@ export type Experiment = {
   name: string
   metric: string
   arms: { label: string; price_minor: number }[]
+  design: ExperimentDesign | Record<string, never>
   status: "design" | "cancelled"
   created_by: string
   created_at: Date
@@ -277,6 +281,7 @@ const toExperiment = (r: Record<string, any>): Experiment => ({
   name: r.name,
   metric: r.metric,
   arms: json(r.arms),
+  design: json(r.design) ?? {},
   status: r.status,
   created_by: r.created_by,
   created_at: new Date(r.created_at),
@@ -899,6 +904,81 @@ class PricingModuleService extends MedusaService({
     return rows.map((r) => String(r.variant_id))
   }
 
+  /**
+   * FINAL-03 (PROMPT-012 item 60): read-only order and refund counts of one
+   * store since `since`: non-cancelled orders of its sales channel, and how
+   * many of them have a net refund above zero in measurement_order_refund
+   * (corrections are summed per order). Counts only, no order data.
+   */
+  @InjectManager()
+  async refundRateStats(
+    store_id: string,
+    sales_channel_id: string,
+    since: Date,
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<RefundRateStats> {
+    const store = need(store_id, "store")
+    const channel = need(sales_channel_id, "sales channel")
+    const sql = sharedContext.manager as unknown as Sql
+    const [o] = await sql.execute(
+      `select count(*)::int as n from "order"
+       where "sales_channel_id" = ? and "created_at" >= ? and "status" <> 'canceled' and "deleted_at" is null`,
+      [channel, since]
+    )
+    const [r] = await sql.execute(
+      `select count(*)::int as n from (
+         select "order_id" from "measurement_order_refund" mr
+         where mr."store_id" = ? and mr."deleted_at" is null
+           and mr."order_id" in (
+             select "id" from "order"
+             where "sales_channel_id" = ? and "created_at" >= ? and "status" <> 'canceled' and "deleted_at" is null)
+         group by mr."order_id" having sum(mr."gross_refund_minor"::numeric) > 0
+       ) x`,
+      [store, channel, since]
+    )
+    return { orders: Number(o?.n ?? 0), refunded_orders: Number(r?.n ?? 0) }
+  }
+
+  /**
+   * FINAL-03: measured shipping cost per order line (newest entry per line)
+   * in the recent window `[now - days, now]` and the prior window
+   * `[now - 2 days, now - days)`: count and sum in minor units.
+   */
+  @InjectManager()
+  async shippingStats(
+    store_id: string,
+    now: Date,
+    window_days: number,
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<ShippingStats> {
+    const store = need(store_id, "store")
+    const day = 86_400_000
+    const recentFrom = new Date(now.getTime() - window_days * day)
+    const priorFrom = new Date(now.getTime() - 2 * window_days * day)
+    const sql = sharedContext.manager as unknown as Sql
+    const [row] = await sql.execute(
+      `select
+         count(*) filter (where "entered_at" >= ?)::int as recent_count,
+         coalesce(sum("value"::numeric) filter (where "entered_at" >= ?), 0)::bigint as recent_sum,
+         count(*) filter (where "entered_at" < ?)::int as prior_count,
+         coalesce(sum("value"::numeric) filter (where "entered_at" < ?), 0)::bigint as prior_sum
+       from (
+         select distinct on ("order_line_id") "entered_at", "value"
+         from "measurement_entry"
+         where "kind" = 'shipping_cost_minor' and "store_id" = ? and "deleted_at" is null
+           and "entered_at" >= ? and "entered_at" <= ? and "value" ~ '^[0-9]{1,12}$'
+         order by "order_line_id", "entered_at" desc, "id" desc
+       ) l`,
+      [recentFrom, recentFrom, recentFrom, recentFrom, store, priorFrom, now]
+    )
+    return {
+      recent_count: Number(row?.recent_count ?? 0),
+      recent_sum_minor: Number(row?.recent_sum ?? 0),
+      prior_count: Number(row?.prior_count ?? 0),
+      prior_sum_minor: Number(row?.prior_sum ?? 0),
+    }
+  }
+
   @InjectManager()
   async listAlerts(
     filter: {
@@ -1086,14 +1166,15 @@ class PricingModuleService extends MedusaService({
       name: string
       metric: string
       arms: { label: string; price_minor: number }[]
+      design: ExperimentDesign
       created_by: string
     },
     @MedusaContext() sharedContext: Context = {}
   ): Promise<Experiment> {
     const sql = sharedContext.manager as unknown as Sql
     const [row] = await sql.execute(
-      `insert into "price_experiment" ("id", "store_id", "variant_id", "name", "metric", "arms", "status", "created_by")
-       values (?, ?, ?, ?, ?, ?::jsonb, 'design', ?) returning *`,
+      `insert into "price_experiment" ("id", "store_id", "variant_id", "name", "metric", "arms", "design", "status", "created_by")
+       values (?, ?, ?, ?, ?, ?::jsonb, ?::jsonb, 'design', ?) returning *`,
       [
         generateEntityId(undefined, "pexp"),
         need(input.store_id, "store"),
@@ -1101,6 +1182,7 @@ class PricingModuleService extends MedusaService({
         input.name,
         input.metric,
         JSON.stringify(input.arms),
+        JSON.stringify(input.design),
         input.created_by,
       ]
     )

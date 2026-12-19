@@ -65,6 +65,7 @@ describe("MedusaStorePrices.read", () => {
       id: "acstore_a",
       market: "nl",
       currency: "eur",
+      sales_channel_id: null,
     })
   })
 
@@ -186,5 +187,78 @@ describe("resolveStorePrices and log", () => {
         {}
       )
     ).not.toThrow()
+  })
+})
+
+describe("MedusaStorePrices.stores and listPriced (FINAL-03)", () => {
+  it("lists every store and the variants priced in the store's own list, same filters as read", async () => {
+    const rows = [
+      {
+        price_set_id: "pset_1",
+        currency_code: "eur",
+        amount: 25,
+        price_rules: [],
+      },
+      {
+        price_set_id: "pset_2",
+        currency_code: "eur",
+        amount: 30,
+        price_rules: [{ attribute: "region_id", value: "reg_nl" }],
+      },
+      // ignored: tier, other rule, other currency, price set unknown to a variant
+      {
+        price_set_id: "pset_1",
+        currency_code: "eur",
+        amount: 1,
+        min_quantity: 5,
+        price_rules: [],
+      },
+      {
+        price_set_id: "pset_1",
+        currency_code: "eur",
+        amount: 1,
+        price_rules: [{ attribute: "customer_group_id", value: "g" }],
+      },
+      {
+        price_set_id: "pset_1",
+        currency_code: "usd",
+        amount: 1,
+        price_rules: [],
+      },
+      {
+        price_set_id: "pset_9",
+        currency_code: "eur",
+        amount: 7,
+        price_rules: [],
+      },
+    ]
+    const reg = c(rows, null) as any
+    const base = reg.resolve
+    const graph = async () => ({
+      data: [
+        { id: "v1", price_set: { id: "pset_1" } },
+        { id: "v2", price_set: { id: "pset_2" } },
+        { id: "v3", price_set: null },
+      ],
+    })
+    const container = {
+      resolve: (k: string) =>
+        k === "query"
+          ? { graph }
+          : k === "store_launch"
+            ? {
+                getStore: async () => store,
+                listStores: async () => [store],
+              }
+            : base(k),
+    }
+    const g = new MedusaStorePrices(container)
+    expect(await g.listPriced("acstore_a")).toEqual([
+      { variant_id: "v1", region_id: null, amount_minor: 2500 },
+      { variant_id: "v2", region_id: "reg_nl", amount_minor: 3000 },
+    ])
+    expect(await g.stores()).toEqual([
+      expect.objectContaining({ id: "acstore_a", currency: "eur" }),
+    ])
   })
 })
