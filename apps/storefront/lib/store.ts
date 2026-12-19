@@ -152,6 +152,28 @@ export const getProductByHandle = cache(async function getProductByHandle(
 })
 
 /**
+ * The current handle of a product whose old handle the import handle
+ * migration replaced (B127-07), or null. The page answers the old URL with a
+ * permanent redirect so indexed links keep working.
+ */
+export const getRedirectHandle = cache(async function getRedirectHandle(
+  locale: Locale,
+  handle: string
+): Promise<string | null> {
+  if (!/^[a-z0-9-]{1,120}$/.test(handle)) return null
+  const res = await storeFetch<{ handle?: unknown }>(
+    `/store/ac/product-redirect?${new URLSearchParams({ handle })}`,
+    { locale }
+  )
+  const next = res.data?.handle
+  return typeof next === "string" &&
+    next !== handle &&
+    /^[a-z0-9-]{1,120}$/.test(next)
+    ? next
+    : null
+})
+
+/**
  * `missing` covers unknown, invalid and completed carts: the backend answers
  * 404 for a completed cart (contract section 4), so the storefront starts a
  * new cart in every one of those cases.
