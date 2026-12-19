@@ -25,7 +25,7 @@ python3 -I scripts/ops/go_live_check.py --env-file apps/backend/.env.production 
 |---|---|---|
 | `preflight` | [preflight.py](../../scripts/ops/preflight.py) on the env file has no BLOCK | fix the BLOCK lines, re-run preflight |
 | `secrets` | every required secret variable is set (names only) | `python3 -I scripts/ops/gen_secrets.py --out <new file>` (B162-02); the webhook secret comes from the webhook script |
-| `legal_seller` | `legal_seller_check.py` (B162-03) passes on the env file | fill the fields of `legal-seller.template.env` |
+| `legal_seller` | `legal_seller_check.py` (B162-03) passes on the env file | fill the fields of `legal-seller.env.example` |
 | `live_guard` | the backend has the per-store live-payment policy (`AC_ALLOW_LIVE_PAYMENTS`, `AC_LIVE_PAYMENT_STORES`) | owner decision superseding D-020, then merge the live guard branch (B115-02, IR-101) |
 | `webhook_events` | the Stripe TEST endpoint for this backend subscribes exactly the handled events (read only, via `stripe_webhook_setup.py`, B162-01) | `python3 -I scripts/ops/stripe_webhook_setup.py --backend-url <url> --apply --secret-out <file>` |
 | `smoke` | `smoke.py` (B161-05) passes against the backend | fix the failing step, re-run smoke |

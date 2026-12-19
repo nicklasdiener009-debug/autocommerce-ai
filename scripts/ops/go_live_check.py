@@ -140,7 +140,7 @@ def gate_legal(env_file: Path, log_dir: Path) -> Gate:
     if code == 0:
         return Gate("legal_seller", True, "LEGAL_SELLER_* complete")
     return Gate("legal_seller", False, f"{len(lines)} problem(s): " + first(lines, "LEGAL", f"exit {code}"),
-                "fill docs/operations/legal-seller.template.env fields, re-run: "
+                "fill docs/operations/legal-seller.env.example fields, re-run: "
                 + cmd_text("legal_seller_check.py", str(env_file)))
 
 

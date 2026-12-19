@@ -3,7 +3,7 @@
 
   python3 -I scripts/ops/legal_seller_check.py FILE
 
-Reads KEY=VALUE lines (see docs/operations/legal-seller.template.env). Prints one line per
+Reads KEY=VALUE lines (see docs/operations/legal-seller.env.example). Prints one line per
 problem with the key name only (never a value). Exit 0 when complete, 1 on problems, 2 on a
 usage or file error. Python 3.11+ standard library only.
 """

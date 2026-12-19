@@ -26,7 +26,7 @@ class LegalSellerTest(unittest.TestCase):
         self.assertEqual(lsc.validate(GOOD), [])
 
     def test_template_has_every_key_and_is_incomplete(self):
-        env = lsc.parse((ROOT / "docs" / "operations" / "legal-seller.template.env").read_text())
+        env = lsc.parse((ROOT / "docs" / "operations" / "legal-seller.env.example").read_text())
         for k in lsc.REQUIRED:
             self.assertIn(k, env)
         self.assertTrue(lsc.validate(env))
@@ -66,7 +66,7 @@ class LegalSellerTest(unittest.TestCase):
 
     def test_preflight_hint(self):
         self.assertIn("LEGAL_SELLER_NAME", pf.legal_seller_hint({}))
-        self.assertIn("legal-seller.template.env", pf.legal_seller_hint({}))
+        self.assertIn("legal-seller.env.example", pf.legal_seller_hint({}))
         self.assertEqual(pf.legal_seller_hint(GOOD), "")
 
 

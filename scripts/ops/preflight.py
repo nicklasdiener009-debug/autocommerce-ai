@@ -197,7 +197,7 @@ def legal_seller_hint(env: dict[str, str]) -> str:
     if not bad:
         return ""
     return ("legal seller incomplete: " + ", ".join(bad) +
-            ". Fill docs/operations/legal-seller.template.env, check it with "
+            ". Fill docs/operations/legal-seller.env.example, check it with "
             "python3 -I scripts/ops/legal_seller_check.py FILE")
 
 
