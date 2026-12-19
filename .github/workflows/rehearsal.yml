@@ -120,7 +120,7 @@ jobs:
           done < "$RUNNER_TEMP/env.production"
           echo "ADMIN_PW=$(openssl rand -hex 16)" >> "$GITHUB_ENV"
 
-      - name: Migrations from an empty database (twice: second run must be a no-op)
+      - name: Migrations from an empty database, run twice (second run must be a no-op)
         env:
           DATABASE_URL: postgres://autocommerce:ci-only-postgres@localhost:5432/autocommerce
           REDIS_URL: redis://localhost:6379
@@ -180,7 +180,7 @@ jobs:
           echo "::add-mask::$key"
           python3 -I scripts/ops/smoke.py --base-url http://localhost:9000 --publishable-key "$key" 2>&1 | tee "$LOGS/smoke.log"
 
-      - name: Go-live check (NO-GO rows expected: seller identity, drill report, real webhook)
+      - name: "Go-live check (NO-GO rows expected: seller identity, drill report, real webhook)"
         env:
           SMOKE_ADMIN_EMAIL: rehearsal-admin@example.test
           SMOKE_ADMIN_PASSWORD: ${{ env.ADMIN_PW }}
