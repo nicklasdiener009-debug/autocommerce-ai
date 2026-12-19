@@ -1,0 +1,87 @@
+# Environment variable reference
+
+Status: active
+Owner: lead
+
+Every environment variable read by the backend and storefront source. A test (`scripts/tests/test_env_reference.py`, script `scripts/ops/env_reference.py`) fails when source reads a variable that is not listed here. Required values and defaults for go-live: [go-live-checklist.md](go-live-checklist.md) section B. Never write values here.
+
+| Variable | First read in | Note |
+|---|---|---|
+| `AC_E2E_FIXTURES` | `apps/backend/src/workflows/marketing-ops/sources.ts` | see source and go-live checklist |
+| `AC_ENVIRONMENT` | `apps/backend/src/lib/ops/governance-port.ts` | environment label shown to the owner |
+| `ADMIN_CORS` | `apps/backend/medusa-config.ts` | see source and go-live checklist |
+| `AI_BUDGET_EUR` | `apps/backend/src/lib/ai/index.ts` | see source and go-live checklist |
+| `AI_PROVIDER` | `apps/backend/src/lib/ai/index.ts` | see source and go-live checklist |
+| `ALERT_WEBHOOK_ENABLED` | `apps/backend/src/lib/alerts/medusa.ts` | see source and go-live checklist |
+| `ALERT_WEBHOOK_URL` | `apps/backend/src/lib/alerts/medusa.ts` | see source and go-live checklist |
+| `AUTH_CORS` | `apps/backend/medusa-config.ts` | see source and go-live checklist |
+| `CATALOGUE_IMAGE_HOSTS` | `apps/backend/src/lib/supplier/connectors/normalising-hooks.ts` | see source and go-live checklist |
+| `CATALOGUE_IMPORT_SALES_CHANNEL` | `apps/backend/src/lib/validation/run/medusa.ts` | see source and go-live checklist |
+| `CATALOGUE_IMPORT_SHIPPING_PROFILE` | `apps/backend/src/modules/catalogue-import/lib/state.ts` | see source and go-live checklist |
+| `CATALOGUE_IMPORT_STOCK_LOCATION` | `apps/backend/src/lib/supplier/sync/medusa.ts` | see source and go-live checklist |
+| `CHECKOUT_RETURN_SECRET` | `apps/backend/src/modules/stripe-checkout/client.ts` | see source and go-live checklist |
+| `CHECKOUT_RETURN_SECRET_PREVIOUS` | `apps/backend/src/modules/stripe-checkout/client.ts` | see source and go-live checklist |
+| `COOKIE_SECRET` | `apps/backend/medusa-config.ts` | secret; never commit |
+| `DATABASE_URL` | `apps/backend/medusa-config.ts` | Postgres connection string; secret |
+| `DATA_RETENTION` | `apps/backend/src/lib/retention/policy.ts` | off|dry|on; run dry first |
+| `DISABLE_MEDUSA_ADMIN` | `apps/backend/medusa-config.ts` | see source and go-live checklist |
+| `FINANCE_LEDGER_BACKFILL` | `apps/backend/src/jobs/finance-ledger-backfill.ts` | see source and go-live checklist |
+| `FINANCE_LEDGER_BACKFILL_DAYS` | `apps/backend/src/jobs/finance-ledger-backfill.ts` | see source and go-live checklist |
+| `JWT_SECRET` | `apps/backend/medusa-config.ts` | secret; never commit |
+| `LATE_SHIPMENT_SLA_DAYS` | `apps/backend/src/lib/order-ops/late-shipment.ts` | days (1 to 30, default 5) before an accepted supplier order without shipment counts as late |
+| `MAIL_ENV_LABEL` | `apps/backend/src/modules/notifications/providers/email/options.ts` | see source and go-live checklist |
+| `MAIL_FROM` | `apps/backend/src/modules/notifications/providers/email/options.ts` | see source and go-live checklist |
+| `MAIL_SUPPORT_CONTACT` | `apps/backend/src/modules/notifications/providers/email/options.ts` | see source and go-live checklist |
+| `MAIL_TRANSPORT` | `apps/backend/src/modules/notifications/providers/email/options.ts` | see source and go-live checklist |
+| `MAINTENANCE_BYPASS_IPS` | `apps/storefront/lib/maintenance.ts` | comma list of client IPs that bypass maintenance |
+| `MAINTENANCE_MODE` | `apps/storefront/lib/maintenance.ts` | 1 = storefront answers 503 maintenance page |
+| `MARKETING_MAIL_CATCHER_FILE` | `apps/backend/src/workflows/marketing-ops/sources.ts` | see source and go-live checklist |
+| `MARKETING_SWEEP_MAX` | `apps/backend/src/workflows/marketing-ops/flows.ts` | see source and go-live checklist |
+| `MEDUSA_WORKER_MODE` | `apps/backend/medusa-config.ts` | see source and go-live checklist |
+| `NEXT_PUBLIC_MEDUSA_BACKEND_URL` | `apps/storefront/lib/medusa/client.ts` | see source and go-live checklist |
+| `NEXT_PUBLIC_MEDUSA_PUBLISHABLE_KEY` | `apps/storefront/lib/medusa/client.ts` | see source and go-live checklist |
+| `NODE_ENV` | `apps/backend/src/lib/ai/index.ts` | see source and go-live checklist |
+| `NOTIFY_OPERATOR_EMAIL` | `apps/backend/src/modules/notifications/container.ts` | see source and go-live checklist |
+| `ORDER_LINK_SECRET` | `apps/backend/src/lib/order-link.ts` | 32+ chars; signs order-status links |
+| `OWNER_ALERT_EMAIL` | `apps/backend/src/jobs/owner-digest.ts` | see source and go-live checklist |
+| `OWNER_DIGEST_EMAIL` | `apps/backend/src/jobs/owner-digest.ts` | see source and go-live checklist |
+| `PAYMENT_UNRECONCILED_MINUTES` | `apps/backend/src/api/store/ac/orders/[order_ref]/status/route.ts` | see source and go-live checklist |
+| `PAYMENT_WEBHOOK_DELAY_MS` | `apps/backend/medusa-config.ts` | see source and go-live checklist |
+| `POST_PURCHASE_RETURN_POLICIES` | `apps/backend/src/lib/post-purchase/returns.ts` | see source and go-live checklist |
+| `POST_PURCHASE_RISK_RULES` | `apps/backend/src/workflows/post-purchase/flows.ts` | see source and go-live checklist |
+| `POST_PURCHASE_SCHEDULE` | `apps/backend/src/workflows/post-purchase/flows.ts` | see source and go-live checklist |
+| `PRICING_COST_MAX_AGE_S` | `apps/backend/src/modules/pricing/rules.ts` | see source and go-live checklist |
+| `RATE_LIMIT_PREFIX` | `apps/backend/src/lib/rate-limit/limiter.ts` | see source and go-live checklist |
+| `READY_QUEUE_MAX_WAITING` | `apps/backend/src/api/ready/route.ts` | see source and go-live checklist |
+| `REDIS_URL` | `apps/backend/src/api/ready/route.ts` | required in production (locking, rate limits, queues) |
+| `REFUND_RECONCILE_SETTLE_MS` | `apps/backend/src/lib/post-purchase/refunds.ts` | see source and go-live checklist |
+| `RESEARCH_RULES_JSON` | `apps/backend/src/lib/research/rules.ts` | see source and go-live checklist |
+| `RETENTION_ORDER_EMAIL_YEARS` | `apps/backend/src/lib/retention/policy.ts` | may only lengthen the per-market fiscal retention (years) of the order e-mail before anonymisation, never shorten it |
+| `SEED_SECOND_STORE` | `apps/backend/src/scripts/seed-demo.ts` | see source and go-live checklist |
+| `SMTP_HOST` | `apps/backend/src/lib/marketing-ops/mail-boot.ts` | see source and go-live checklist |
+| `SMTP_PASSWORD` | `apps/backend/src/modules/notifications/providers/email/options.ts` | secret; never commit |
+| `SMTP_PORT` | `apps/backend/src/modules/notifications/providers/email/options.ts` | see source and go-live checklist |
+| `SMTP_REQUIRE_TLS` | `apps/backend/src/modules/notifications/providers/email/options.ts` | see source and go-live checklist |
+| `SMTP_SECURE` | `apps/backend/src/modules/notifications/providers/email/options.ts` | see source and go-live checklist |
+| `SMTP_USER` | `apps/backend/src/modules/notifications/providers/email/options.ts` | see source and go-live checklist |
+| `STOREFRONT_IMAGE_HOSTS` | `apps/storefront/lib/catalogue-image.ts` | see source and go-live checklist |
+| `STOREFRONT_INDEXING` | `apps/backend/src/api/store/ac/feed/route.ts` | see source and go-live checklist |
+| `STOREFRONT_SITE_URL` | `apps/storefront/lib/seo.ts` | see source and go-live checklist |
+| `STOREFRONT_URL` | `apps/backend/src/modules/stripe-checkout/client.ts` | see source and go-live checklist |
+| `STORE_CORS` | `apps/backend/medusa-config.ts` | see source and go-live checklist |
+| `STORE_READ_CACHE_TTL_MS` | `apps/backend/src/api/guards/store-read-cache.ts` | catalogue read cache TTL in ms (default 10000, max 30000, 0 = off) |
+| `STRIPE_FIXTURE_API_URL` | `apps/backend/src/modules/stripe-checkout/client.ts` | see source and go-live checklist |
+| `STRIPE_TEST_SECRET_KEY` | `apps/backend/src/modules/stripe-checkout/client.ts` | Stripe TEST key only (sk_test_); a live key stops the backend (D-020) |
+| `STRIPE_WEBHOOK_SECRET` | `apps/backend/src/api/guards/stripe-webhook.ts` | secret; never commit |
+| `SUPPLIER_COST_TOLERANCE_MINOR` | `apps/backend/src/lib/supplier-orders/money-guards.ts` | minor units a supplier cost may exceed the authorised cost (default 0) |
+| `SUPPLIER_FEED_DIR` | `apps/backend/src/lib/supplier/connectors/feed-source.ts` | see source and go-live checklist |
+| `SUPPLIER_ORDER_ALLOW_SPLIT` | `apps/backend/src/workflows/supplier-orders/sources.ts` | see source and go-live checklist |
+| `SUPPLIER_RECONCILE_SETTLE_MS` | `apps/backend/src/workflows/supplier-orders/flows.ts` | see source and go-live checklist |
+| `SUPPLIER_STOCK_ALERTS_ENABLED` | `apps/backend/src/lib/stock-alerts/rules.ts` | see source and go-live checklist |
+| `SUPPLIER_STOCK_ALERT_LOW_THRESHOLD` | `apps/backend/src/lib/stock-alerts/rules.ts` | see source and go-live checklist |
+| `SUPPLIER_STOCK_ALERT_MAX_AGE_MINUTES` | `apps/backend/src/lib/stock-alerts/rules.ts` | see source and go-live checklist |
+| `SUPPLIER_TEST_ALLOW_LOCALHOST` | `apps/backend/src/lib/supplier/http/client.ts` | see source and go-live checklist |
+| `SUPPORT_ACK_TRANSPORT` | `apps/backend/src/lib/support-intake/ack.ts` | see source and go-live checklist |
+| `SUPPORT_EMAIL_HASH_KEY` | `apps/backend/src/lib/support-intake/email.ts` | see source and go-live checklist |
+| `SUPPORT_INTAKE_SWEEP` | `apps/backend/src/jobs/support-intake-sweep.ts` | see source and go-live checklist |
+| `TRUSTED_PROXY_HOPS` | `apps/backend/src/lib/rate-limit/client-ip.ts` | 1 behind Caddy |

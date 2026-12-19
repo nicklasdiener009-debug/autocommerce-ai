@@ -252,6 +252,10 @@ describe.each([
     )
     expect(html).toContain('href="https://tracking.example/3S123"')
     expect(html).toContain("noopener noreferrer")
+    // The new-tab link says so to screen readers (B124-04).
+    expect(html).toContain(
+      `<span class="visually-hidden"> (${dict.orderStatus.opensInNewTab})</span>`
+    )
     expect(text(html)).toContain("3S123")
     expect(text(html)).toContain(dict.orderStatus.shipmentStatus.in_transit)
     expect(html).toContain(`/${locale}/order/${REF}/request/return`)

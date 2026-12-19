@@ -11,6 +11,7 @@ import {
 import nodemailer, { type Transporter } from "nodemailer"
 import { render } from "../../templates"
 import { memoryOutbox, takeInjectedFailure } from "./memory-outbox"
+import { listUnsubscribeHeaders } from "./list-unsubscribe"
 import type { AcEmailOptions } from "./options"
 
 /**
@@ -135,7 +136,12 @@ class AcEmailNotificationProviderService extends AbstractNotificationProviderSer
       envLabel: this.options_.envLabel,
       supportContact: this.options_.supportContact,
     })
+    const headers = listUnsubscribeHeaders(
+      notification.template,
+      notification.data as Record<string, unknown> | null | undefined
+    )
     const message = {
+      ...(headers ? { headers } : {}),
       from: notification.from || this.options_.from,
       to: notification.to,
       subject: content.subject,

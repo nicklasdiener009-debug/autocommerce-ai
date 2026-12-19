@@ -251,6 +251,9 @@ A signed order-status link (`ORDER_LINK_SECRET`, 90 days) cannot be revoked for 
 
 Planned rotation without breaking mailed links (B128-02): move the old value to `ORDER_LINK_SECRET_PREVIOUS` (verify-only, at least 32 characters), set a new random `ORDER_LINK_SECRET`, restart backend and worker. New mails are signed with the new secret; old links verify until their own expiry. Delete `ORDER_LINK_SECRET_PREVIOUS` after 90 days. For a leak, do not set `ORDER_LINK_SECRET_PREVIOUS`, so every old link dies at once. Tokens are compared in constant time, failed lookups are rate limited per IP and per order reference (`STATUS_RATE_LIMIT` limiters), `formatLog` redacts any `l1.` token, and Caddy replaces the `k` query value with `REDACTED` in access logs.
 
+### Maintenance mode (B133-07)
+Set `MAINTENANCE_MODE=1` on the storefront and restart it: every page answers a static nl/de 503 with `Retry-After: 600`; `/health`, `/healthz`, `/api/health` and static assets stay up. `MAINTENANCE_BYPASS_IPS=ip1,ip2` lets those client IPs through (matched on the last `X-Forwarded-For` entry set by Caddy). Unset or `0` to end it.
+
 ## 12. Oracle Ampere run C (A4, closes R-014)
 Only after the CEO confirms owner approval and access. Run through Remote Control on the owner's Mac (`ssh deploy@<vm-ip> ...`), record each result and time in [arm-compatibility.md](arm-compatibility.md) as run C:
 1. Host facts: `uname -m`, `lscpu | grep -E 'Model name|^CPU\(s\)'`, `getconf PAGESIZE`, `free -h`, `df -h /`, `docker version`, `docker compose version`, `cat /etc/os-release`.
