@@ -7,9 +7,10 @@ import type { LedgerEntry } from "./types"
  * Monthly accountant export (B135-01). Pure: ledger entries in, a set of CSV
  * files out. Money stays integer minor units. Entries carry ids, codes and
  * amounts only, so no personal data is exported. Invoices, credit notes and
- * VAT by country come from the VAT stack (task/B119-04-eu-vat-oss) which is
- * not merged yet: those files are written header-only with a placeholder
- * note until it is.
+ * VAT by country are built from the issued invoicing documents (B157-07,
+ * read-only); credit notes carry negative amounts. OSS is not modelled on the
+ * documents (tax follows the destination region), so the oss columns are
+ * "review" for a buyer country other than the seller's: an accountant decision.
  */
 export const MONTH = /^(\d{4})-(0[1-9]|1[0-2])$/
 
@@ -30,8 +31,115 @@ export function monthRange(month: string): { from: Date; to: Date } {
 }
 
 export const REFUND_KINDS = ["customer_refund_ref", "supplier_refund"] as const
-const PLACEHOLDER_NOTE =
-  "placeholder: VAT stack (task/B119-04-eu-vat-oss) not merged; no rows exported"
+
+/** The slice of an issued invoice or credit note the export reads. */
+export type ExportDocument = {
+  series: "invoice" | "credit_note"
+  number_text: string
+  order_id: string
+  issued_at: string | Date
+  currency: string
+  gross_minor: number
+  document: {
+    net_minor: number
+    vat_minor: number
+    gross_minor: number
+    vat: {
+      rate_bp: number
+      net_minor: number
+      vat_minor: number
+      gross_minor: number
+    }[]
+    buyer: { country_code: string }
+    seller: { country: string }
+    original?: { number_text: string }
+  }
+}
+
+const iso = (d: string | Date) => new Date(d).toISOString()
+const row = (cells: string[]) => cells.join(",") + "\r\n"
+
+function documentFiles(docs: readonly ExportDocument[], from: Date, to: Date) {
+  const inPeriod = docs
+    .filter((d) => {
+      const t = new Date(d.issued_at)
+      return t >= from && t < to
+    })
+    .sort((a, b) => a.number_text.localeCompare(b.number_text))
+  let invoices = header(INVOICE_COLUMNS)
+  let credits = header(CREDIT_NOTE_COLUMNS)
+  const groups = new Map<
+    string,
+    {
+      country: string
+      rate_bp: number
+      currency: string
+      net: bigint
+      vat: bigint
+      gross: bigint
+      oss: string
+    }
+  >()
+  for (const d of inPeriod) {
+    const doc = d.document
+    const amounts = [
+      csvText(d.currency),
+      csvInteger(doc.net_minor),
+      csvInteger(doc.vat_minor),
+      csvInteger(doc.gross_minor),
+    ]
+    if (d.series === "invoice")
+      invoices += row([
+        csvText(d.number_text),
+        csvText(d.order_id),
+        iso(d.issued_at),
+        ...amounts,
+      ])
+    else
+      credits += row([
+        csvText(d.number_text),
+        csvText(doc.original?.number_text ?? ""),
+        csvText(d.order_id),
+        iso(d.issued_at),
+        ...amounts,
+      ])
+    const country = doc.buyer.country_code.toUpperCase()
+    const oss = country === doc.seller.country.toUpperCase() ? "no" : "review"
+    for (const g of doc.vat) {
+      const k = `${country}\u0000${g.rate_bp}\u0000${d.currency}`
+      const cur = groups.get(k) ?? {
+        country,
+        rate_bp: g.rate_bp,
+        currency: d.currency,
+        net: 0n,
+        vat: 0n,
+        gross: 0n,
+        oss,
+      }
+      cur.net += BigInt(g.net_minor)
+      cur.vat += BigInt(g.vat_minor)
+      cur.gross += BigInt(g.gross_minor)
+      groups.set(k, cur)
+    }
+  }
+  let vat = header(VAT_COLUMNS)
+  for (const g of [...groups.values()].sort((a, b) =>
+    `${a.country}${a.currency}${String(a.rate_bp).padStart(6, "0")}`.localeCompare(
+      `${b.country}${b.currency}${String(b.rate_bp).padStart(6, "0")}`
+    )
+  ))
+    vat += row([
+      csvText(g.country),
+      csvInteger(g.rate_bp),
+      csvText(g.currency),
+      g.net.toString(),
+      g.vat.toString(),
+      g.gross.toString(),
+      g.oss,
+      g.oss === "review" ? csvText(g.country) : "",
+    ])
+  return { invoices, credits, vat, count: inPeriod.length }
+}
 
 export const INVOICE_COLUMNS = [
   "invoice_number",
@@ -188,6 +296,8 @@ export function buildAccountantExport(input: {
   store_id: string
   month: string
   entries: readonly LedgerEntry[]
+  /** Issued invoices and credit notes of the store (filtered to the month here). */
+  documents?: readonly ExportDocument[]
 }): { files: ExportFiles; totals: Totals } {
   const { from, to } = monthRange(input.month)
   const entries = input.entries.filter(
@@ -204,13 +314,14 @@ export function buildAccountantExport(input: {
   const refunds = entries.filter((e) =>
     (REFUND_KINDS as readonly string[]).includes(e.kind)
   )
+  const docs = documentFiles(input.documents ?? [], from, to)
   const files: ExportFiles = {
     "entries.csv": entriesCsv(entries),
     "refunds.csv": entriesCsv(refunds),
     "ledger-totals.csv": totalsCsv(totals),
-    "invoices.csv": header(INVOICE_COLUMNS),
-    "credit-notes.csv": header(CREDIT_NOTE_COLUMNS),
-    "vat-by-country.csv": header(VAT_COLUMNS),
+    "invoices.csv": docs.invoices,
+    "credit-notes.csv": docs.credits,
+    "vat-by-country.csv": docs.vat,
   }
   files["manifest.txt"] =
     [
@@ -219,9 +330,8 @@ export function buildAccountantExport(input: {
       `period=[${from.toISOString()},${to.toISOString()})`,
       `entries=${entries.length}`,
       `reconciled=${totals.reconciled}`,
-      `invoices.csv: ${PLACEHOLDER_NOTE}`,
-      `credit-notes.csv: ${PLACEHOLDER_NOTE}`,
-      `vat-by-country.csv: ${PLACEHOLDER_NOTE}`,
+      `documents=${docs.count}`,
+      "vat-by-country.csv: oss=review marks a buyer country other than the seller's; OSS treatment is an accountant decision",
     ].join("\r\n") + "\r\n"
   return { files, totals }
 }
