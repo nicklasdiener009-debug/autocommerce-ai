@@ -1,9 +1,9 @@
-# Completion report — Stage 015: Control centre, simulation, security and operations (DRAFT)
+# Completion report — Stage 015: Control centre, simulation, security and operations
 
-Status: draft, not accepted
+Status: accepted in test mode 2026-12-19 (FINAL-08), leftovers listed in the acceptance section
 Owner: CEO
 
-Draft prepared 2026-12-12 for the lead's final acceptance (AG-0915-STAGE). Evidence classes used below: **agent-reported**, **independently reproduced**, **not tested**. Nothing in this draft is independently reproduced unless a line says so; reviewer verdicts are static reviews and are named as such. State: see the update section below (main a07c809, wave 2a merged).
+Prepared 2026-12-12 as a draft and accepted on 2026-12-19 from the evidence in the acceptance section at the end. The body below is the 2026-12-12 text with its own state updates; where it conflicts with the acceptance section, the acceptance section wins. Evidence classes: **independently reproduced** (re-run on current main by FINAL-06 or a reviewer in this closing set), **agent-reported** (worker gates, reviewed by an opus diff review), **not tested** (named). Everything runs in TEST MODE: simulation connectors, Stripe test keys, mock ad adapters, AI off. Nothing is live and nothing was sent.
 
 1. **Assignment:** PROMPT-015: owner control centre, 30-step business simulation, backup/restore, incident and observability docs, security review, log privacy (AG-015-01, 01b, 02, 02b, 03a, 03b, 03b2, 05, F01).
 
@@ -41,7 +41,7 @@ Draft prepared 2026-12-12 for the lead's final acceptance (AG-0915-STAGE). Evide
 
 13. **Recommended next steps:** merge wave 2b and 2c under D-019 with green CI on the exact head; close the open items; re-measure support on blind set 8 after round 6; keep every live switch off until the owner approves.
 
-14. **Git branch and commit reference:** claude/prompt-009-015-stage-reports (draft). Branches: task/AG-015-01 6df018a, 015-02 1079ad9/9b28b74, 015-03a 5f63aa2, 015-03b 30e4552, 015-03b2 1d3e777, 015-05 4769e19, 015-F01 20183a1. Reviews: IR-W2-04, 10, 15, 17, 18, SEC-W2-delta.
+14. **Git branch and commit reference:** claude/prompt-009-015-stage-reports. Branches: task/AG-015-01 6df018a, 015-02 1079ad9/9b28b74, 015-03a 5f63aa2, 015-03b 30e4552, 015-03b2 1d3e777, 015-05 4769e19, 015-F01 20183a1. Reviews: IR-W2-04, 10, 15, 17, 18, SEC-W2-delta.
 
 ## State update 2026-12-12 05:40Z (B49)
 Evidence: branch@sha, review file in the project reviews folder (IR-/SEC-), or the lead handover 2026-12-12T0515Z. All of it is **agent-reported or static review**; nothing here is independently reproduced.
@@ -58,3 +58,24 @@ Evidence: branch@sha, review file in the project reviews folder (IR-/SEC-), or t
 ## Change log
 - 2026-12-12 Draft created (B17); no rule changed.
 - 2026-12-12 Refreshed (B49): state update section added; stale 'not merged' claims corrected.
+
+## Final acceptance 2026-12-19 (FINAL-08)
+**Verdict: ACCEPTED IN TEST MODE, with leftovers; the consolidated programme report and go/no-go are written by FINAL-09 and FINAL-10.** Rows: P015-03..P015-15 (this report), P015-14 stage part. Main at the time of writing: bb96b34a. Test mode only; self-review against the repository evidence, not legal or financial advice.
+
+| Evidence | Result | Class |
+|---|---|---|
+| Operating cycles and learning | IR-W2-255 (FINAL-01): P015-03 and P015-04 ACCEPT | independently reviewed (opus) |
+| Simulation, adversarial and concurrency suites on main dd5df5a | P015-11, P015-12: phase-a 12 passed + 2 todo, phase-b 15/15, security-2c-adversarial 57/57, checkout-races 9/9, concurrency-load 16/16 (FINAL-06) | independently reproduced |
+| Restoration rows | RST-A01..A06, D02, E08 VERIFIED; RST-A07 failed then fixed (six classes, PR 201 8d843f7a); RST-C01 and P0915-Z09 stay IMPLEMENTED (not re-verifiable from the repo) | independently reproduced |
+| Playbooks, owner guide, security review, P008 (FINAL-07, PR 196) | incident-response and rollback playbooks checked statically plus local migration check (Docker stack not testable there: not tested); owner guide link read-through; wave-2 security review marked final with the accepted IR list; P008 355 unit + 11 HTTP pass | agent-reported |
+| Store registry rows (FINAL-05, PR 199) | P014-04..10 routes, isolation and load/performance baseline numbers in docs/operations/performance-baseline.md | agent-reported |
+
+Leftovers (not closed by this acceptance):
+- Staging launch rehearsal, go-live-check and the test-mode go/no-go verdict are FINAL-09; the final handover, owner one-pager and reconciliation are FINAL-10.
+- Open PRs are not merged: 196, 198 (+B185-06 fix), 199, 200, 201, 202, 204-209. Merge order is the lead's, under D-019.
+- Caddyfile.staging `caddy validate` and the Docker-based playbook drill: not tested in cloud.
+- AG-007-11 High (admin product publish without approval) is outside this stage; confirm it is closed before activation.
+- Nothing is live: no deploy, no live Stripe, no ads, no customer messages.
+
+Draft markers: removed from the title and status of this report. The older state-update sections above stay as history.
+- 2026-12-19 Accepted in test mode (FINAL-08): draft markers removed, acceptance section added.
