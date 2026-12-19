@@ -11,6 +11,7 @@ import {
   adminWriteAudit,
   liveAdminUser,
   passwordPolicy,
+  refuseApiKeyMoneyWrite,
 } from "./guards/admin-auth"
 import {
   blockStorePaymentCreation,
@@ -557,6 +558,8 @@ export default defineMiddlewares({
       matcher,
       middlewares: [
         authenticate("user", ["session", "bearer", "api-key"]),
+        // B168-04: unscoped secret API keys never move money or stock.
+        refuseApiKeyMoneyWrite,
         // A paid order is never cancelled with its capture unrefunded: 409
         // refund_required and a cancellation_conflict exception (AG-015-F01,
         // commerce-operations.md 4.8 and 12), checked inside the lock.

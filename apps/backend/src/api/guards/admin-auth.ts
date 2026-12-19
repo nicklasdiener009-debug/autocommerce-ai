@@ -6,6 +6,7 @@ import type {
 import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
 import { formatLog } from "../../lib/log"
 import { liveAdminActor } from "../admin/ac/live-actor"
+import { adminMutationAudit } from "../admin/ac/audit"
 import { passwordProblem } from "../../lib/auth/password-policy"
 
 /**
@@ -34,61 +35,63 @@ export async function liveAdminUser(
   await liveAdminActor(req, res, next)
 }
 
-const WRITE = new Set(["POST", "PUT", "PATCH", "DELETE"])
-
 /**
- * The route path with ids kept (they are identifiers), no query string,
- * segments joined by "." so the log's identifier filter keeps it
- * (`admin.orders.order_1.cancel`); anything else is redacted by formatLog.
- */
-export function auditPath(url: string): string {
-  return url.split("?")[0].split("/").filter(Boolean).join(".").slice(0, 120)
-}
-
-/**
- * One structured log line per admin write, core routes included: who
- * (actor type and id, never an e-mail), what (method, path) and the outcome
- * (status). Identifiers only (`formatLog` drops anything else), so no body,
- * query string, IP or user agent is ever logged. Kept with the access log
- * under the log retention rule.
+ * Core admin writes (B119-03, B168-04): one audit record per write, logged
+ * AND persisted to the insert-only admin_audit table through the same
+ * adminMutationAudit used for /admin/ac/* (refunds, captures and cancels on
+ * Medusa's own routes were only a log line before). /admin/ac/* writes are
+ * recorded by the ADMIN_AC_PATH entry already, so they are skipped here.
  */
 export function adminWriteAudit(
   req: MedusaRequest,
   res: MedusaResponse,
   next: MedusaNextFunction
 ): void {
-  // /admin/ac/* writes are already recorded (persisted) by adminMutationAudit.
   const rawPath = String(req.originalUrl ?? req.path).split("?")[0]
-  if (!WRITE.has(req.method) || rawPath.startsWith("/admin/ac/")) {
+  if (rawPath.startsWith("/admin/ac/")) {
     next()
     return
   }
-  type Logger = { info(m: string): void }
-  let logger: Logger | undefined
-  try {
-    logger = req.scope?.resolve<Logger>(ContainerRegistrationKeys.LOGGER)
-  } catch {
-    logger = undefined
-  }
-  if (logger) {
-    const log = logger
-    const auth = (
-      req as MedusaRequest & {
-        auth_context?: { actor_id?: string; actor_type?: string }
-      }
-    ).auth_context
-    const path = auditPath(String(req.originalUrl ?? req.path))
-    res.on("finish", () => {
-      log.info(
-        formatLog("admin_audit", "write", {
-          actor_type: auth?.actor_type ?? "none",
-          actor_id: auth?.actor_id || "none",
-          method: req.method,
-          path,
-          status: res.statusCode,
-        })
-      )
+  adminMutationAudit(req, res, next)
+}
+
+/**
+ * B168-04: secret API keys have no scopes in Medusa, so a leaked key is full
+ * admin. Money and stock writes (the order-money-lock routes: orders,
+ * payments, payment collections, fulfillments) refuse API keys unless the
+ * key id is named in ADMIN_MONEY_API_KEY_IDS (comma list, default empty).
+ * Admin users (session or bearer) are not affected.
+ */
+export function moneyApiKeyIds(
+  env: Record<string, string | undefined> = process.env
+): Set<string> {
+  return new Set(
+    String(env.ADMIN_MONEY_API_KEY_IDS ?? "")
+      .split(",")
+      .map((v) => v.trim())
+      .filter(Boolean)
+  )
+}
+
+export function refuseApiKeyMoneyWrite(
+  req: MedusaRequest,
+  res: MedusaResponse,
+  next: MedusaNextFunction
+): void {
+  const auth = (
+    req as MedusaRequest & {
+      auth_context?: { actor_id?: string; actor_type?: string }
+    }
+  ).auth_context
+  if (
+    auth?.actor_type === "api-key" &&
+    !moneyApiKeyIds().has(String(auth.actor_id ?? ""))
+  ) {
+    res.status(403).json({
+      code: "api_key_not_allowed",
+      message: "money actions need a signed-in admin user",
     })
+    return
   }
   next()
 }

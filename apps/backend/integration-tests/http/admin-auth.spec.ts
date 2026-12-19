@@ -137,16 +137,70 @@ medusaIntegrationTestRunner({
           { headers: bearer(t), ...ok }
         )
         await api.get("/admin/orders", { headers: bearer(t), ...ok })
-        const audit = lines.filter((l) => l.startsWith("[admin_audit]"))
+        const audit = lines.filter((l) =>
+          l.startsWith("[admin] admin.mutation")
+        )
         expect(audit).toHaveLength(1)
         expect(audit[0]).toContain(`actor_type=user actor_id=${user.id}`)
-        expect(audit[0]).toContain("method=POST path=admin.products")
+        expect(audit[0]).toContain("method=POST route=admin.products")
         expect(audit[0]).toMatch(/status=\d{3}/)
         expect(audit[0]).not.toContain("hidden")
         expect(audit[0]).not.toContain("Audit mug")
+        // B168-04: core admin writes are persisted too, not only logged.
+        const audits = container.resolve("admin_audit") as {
+          listAdminAudits(f: Record<string, unknown>): Promise<unknown>
+        }
+        const rows = (await audits.listAdminAudits({ actor_id: user.id })) as {
+          method: string
+          route: string
+        }[]
+        expect(rows.map((r) => [r.method, r.route])).toEqual([
+          ["POST", "admin.products"],
+        ])
         expect(audit[0]).not.toContain("@")
       } finally {
         spy.mockRestore()
+      }
+    })
+
+    it("refuses unscoped secret API keys on money routes, keeps them elsewhere (B168-04)", async () => {
+      const users = container.resolve(Modules.USER)
+      const owner = await users.createUsers({ email: "money-key@example.test" })
+      const key = await container.resolve(Modules.API_KEY).createApiKeys({
+        title: "money route test key",
+        type: "secret",
+        created_by: owner.id,
+      })
+      const basic = {
+        authorization: `Basic ${Buffer.from(`${key.token}:`).toString("base64")}`,
+      }
+      for (const path of [
+        "/admin/orders/order_01KEYTEST000000000000000000/cancel",
+        "/admin/payments/pay_01KEYTEST0000000000000000000/refund",
+        "/admin/payments/pay_01KEYTEST0000000000000000000/capture",
+      ]) {
+        const r = await api.post(path, {}, { headers: basic, ...ok })
+        expect([path, r.status, r.data?.code]).toEqual([
+          path,
+          403,
+          "api_key_not_allowed",
+        ])
+      }
+      // reads with the key still work
+      expect(
+        (await api.get("/admin/orders", { headers: basic, ...ok })).status
+      ).toBe(200)
+      // a named key passes the guard (the order does not exist: not 403)
+      process.env.ADMIN_MONEY_API_KEY_IDS = key.id
+      try {
+        const r = await api.post(
+          "/admin/orders/order_01KEYTEST000000000000000000/cancel",
+          {},
+          { headers: basic, ...ok }
+        )
+        expect(r.status).not.toBe(403)
+      } finally {
+        delete process.env.ADMIN_MONEY_API_KEY_IDS
       }
     })
 
