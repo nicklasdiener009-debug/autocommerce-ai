@@ -11,6 +11,7 @@ import {
 import type { ConnectorOptions } from "./common"
 import { createCsvFeedConnector } from "./csv-feed"
 import { createJsonFeedConnector } from "./json-feed"
+import { createXmlFeedConnector } from "./xml-feed"
 import { createRestApiConnector } from "./rest-api"
 
 /**
@@ -61,6 +62,8 @@ export function connectorFor(
       return createCsvFeedConnector(config, opts)
     case "json_feed":
       return createJsonFeedConnector(config, opts)
+    case "xml_feed":
+      return createXmlFeedConnector(config, opts)
     case "rest_api":
       return createRestApiConnector(config)
     default:
@@ -75,6 +78,8 @@ export {
   CSV_ROWS_KEY,
 } from "./csv-feed"
 export { createJsonFeedConnector, itemsAt } from "./json-feed"
+export { createXmlFeedConnector, xmlItemsAt } from "./xml-feed"
+export { parseXml } from "./xml"
 export {
   createRestApiConnector,
   decodeCursor,

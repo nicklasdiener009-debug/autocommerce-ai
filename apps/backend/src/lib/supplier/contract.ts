@@ -20,7 +20,7 @@ export type SupplierId = string
 
 // ------------------------------------------------------------------- registry
 
-export type IntegrationType = "csv_feed" | "json_feed" | "rest_api"
+export type IntegrationType = "csv_feed" | "json_feed" | "xml_feed" | "rest_api"
 
 export type SupplierStatus =
   "configured" | "active" | "paused" | "failing" | "disabled"

@@ -49,7 +49,7 @@
           "scale": null,
           "default": null,
           "comment": null,
-          "enumItems": ["csv_feed", "json_feed", "rest_api"],
+          "enumItems": ["csv_feed", "json_feed", "xml_feed", "rest_api"],
           "mappedType": "enum"
         },
         "status": {
