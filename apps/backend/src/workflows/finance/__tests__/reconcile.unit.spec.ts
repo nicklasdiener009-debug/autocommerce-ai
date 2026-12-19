@@ -132,4 +132,62 @@ describe("reconcileFinanceWorkflow", () => {
     expect(out.errors.length).toBeGreaterThan(0)
     expect(t.ledger.runReconciliation).toHaveBeenCalledTimes(1)
   })
+
+  // B141-04 failure injection at each step. The run is an append-only audit
+  // record (no compensation by design); the repair is a rerun, and the
+  // exception port dedupes on each discrepancy's stable key.
+  it("a failing read (step 1) stores no run and opens nothing", async () => {
+    const t = container()
+    ;(t.c as any).resolve(ContainerRegistrationKeys.QUERY).graph = jest.fn(
+      async () => {
+        throw new Error("db down")
+      }
+    )
+    const out = await reconcileFinanceWorkflow(t.c).run({
+      input: request,
+      throwOnError: false,
+    })
+    expect(out.errors.length).toBeGreaterThan(0)
+    expect(t.ledger.runReconciliation).not.toHaveBeenCalled()
+    expect(t.open).not.toHaveBeenCalled()
+  })
+
+  it("a failing ledger run (step 2) opens no exception", async () => {
+    const t = container({
+      run: jest.fn(async () => {
+        throw new Error("tx rolled back")
+      }),
+    })
+    const out = await reconcileFinanceWorkflow(t.c).run({
+      input: request,
+      throwOnError: false,
+    })
+    expect(out.errors.length).toBeGreaterThan(0)
+    expect(t.open).not.toHaveBeenCalled()
+  })
+
+  it("exceptions half opened (step 3): a rerun opens the rest without duplicates", async () => {
+    const opened = new Map<string, string>()
+    let fail = true
+    const open = jest.fn(async (e: any) => {
+      if (fail && opened.size === 1) throw new Error("port down")
+      const had = opened.get(e.dedupe_key)
+      if (had) return { id: had, created: false }
+      opened.set(e.dedupe_key, `exc_${e.subject_id}`)
+      return { id: `exc_${e.subject_id}`, created: true }
+    })
+    const t = container({ open })
+    const first = await reconcileFinanceWorkflow(t.c).run({
+      input: request,
+      throwOnError: false,
+    })
+    expect(first.errors.length).toBeGreaterThan(0)
+    expect([...opened.keys()]).toEqual(["dk_1"])
+    fail = false
+    const { result } = await reconcileFinanceWorkflow(t.c).run({
+      input: request,
+    })
+    expect([...opened.keys()]).toEqual(["dk_1", "dk_2"])
+    expect(result.exceptions.map((x: any) => x.created)).toEqual([false, true])
+  })
 })

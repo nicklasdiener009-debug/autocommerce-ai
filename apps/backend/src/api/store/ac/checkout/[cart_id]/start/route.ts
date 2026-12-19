@@ -375,6 +375,38 @@ async function repriceCart(scope: MedusaRequest["scope"], cart: any) {
   })
 }
 
+/**
+ * B141-04 compensation: a payment session this start created but never handed
+ * out (no URL, binding failed, cart changed, token not rotated) is deleted
+ * again, which expires its Checkout Session in Stripe. Nobody has its URL, so
+ * no payment can be in flight. Best effort: a failed delete is logged and the
+ * original error stands; the next start deletes old sessions anyway.
+ */
+async function releaseCreatedSession(
+  scope: MedusaRequest["scope"],
+  logger: { info(m: string): void; warn(m: string): void },
+  sessionId: unknown
+) {
+  if (typeof sessionId !== "string" || !sessionId) return
+  try {
+    await deletePaymentSessionsWorkflow(scope).run({
+      input: { ids: [sessionId] },
+    })
+    logger.info(
+      formatLog("checkout", "start.session_released", {
+        payment_session_id: sessionId,
+      })
+    )
+  } catch (e) {
+    logger.warn(
+      formatLog("checkout", "start.session_release_failed", {
+        payment_session_id: sessionId,
+        reason: (e as Error)?.name,
+      })
+    )
+  }
+}
+
 export async function POST(req: MedusaRequest, res: MedusaResponse) {
   const logger = req.scope.resolve(ContainerRegistrationKeys.LOGGER)
   const query = req.scope.resolve(
@@ -575,28 +607,35 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
             },
           },
         })
-        const url = (session as any)?.data?.checkout_url
-        if (typeof url !== "string") {
-          throw new MedusaError(
-            MedusaError.Types.INVALID_DATA,
-            "payment session has no checkout URL"
+        const sessionId = (session as any)?.id
+        try {
+          const url = (session as any)?.data?.checkout_url
+          if (typeof url !== "string") {
+            throw new MedusaError(
+              MedusaError.Types.INVALID_DATA,
+              "payment session has no checkout URL"
+            )
+          }
+          // Bound before the URL leaves the backend, so no webhook can come
+          // first. If this fails, start fails, and the unbound session can
+          // never complete an order (fail closed).
+          await orderAccess.setBinding(cartId, sessionId, currentHash)
+          await assertUnchanged()
+          const access_token = await orderAccess.rotateToken(cartId)
+          logger.info(
+            formatLog("checkout", "start.created", {
+              order_ref: access.order_ref,
+              payment_session_id: sessionId,
+            })
           )
-        }
-        // Bound before the URL leaves the backend, so no webhook can come
-        // first. If this fails, start fails, and the unbound session can
-        // never complete an order (fail closed).
-        await orderAccess.setBinding(cartId, (session as any).id, currentHash)
-        await assertUnchanged()
-        logger.info(
-          formatLog("checkout", "start.created", {
+          return {
+            checkout_url: url,
             order_ref: access.order_ref,
-            payment_session_id: (session as any).id,
-          })
-        )
-        return {
-          checkout_url: url,
-          order_ref: access.order_ref,
-          access_token: await orderAccess.rotateToken(cartId),
+            access_token,
+          }
+        } catch (e) {
+          await releaseCreatedSession(req.scope, logger, sessionId)
+          throw e
         }
       },
       { timeout: 15 }
