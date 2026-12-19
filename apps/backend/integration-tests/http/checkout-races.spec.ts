@@ -12,6 +12,8 @@ import {
 } from "../helpers"
 import { StripeFixtureServer } from "../fixtures/stripe-fixture-server"
 import { seedDemo, type SeedResult } from "../../src/scripts/seed-demo"
+import { ORDER_ACCESS_MODULE } from "../../src/modules/order-access"
+import { detectUnreconciledPayments } from "../../src/modules/notifications/detection"
 
 /**
  * B114-08: checkout races not covered by concurrency-load.spec.ts (which has
@@ -217,6 +219,12 @@ medusaIntegrationTestRunner({
           delete process.env.PAYMENT_UNRECONCILED_MINUTES
         else process.env.PAYMENT_UNRECONCILED_MINUTES = previous
       }
+    }
+
+    async function accessRecord(cartId: string) {
+      const oa = container.resolve(ORDER_ACCESS_MODULE) as any
+      const [r] = await oa.listOrderAccesses({ cart_id: cartId })
+      return r
     }
 
     beforeAll(async () => {
@@ -616,6 +624,77 @@ medusaIntegrationTestRunner({
       expect(sold).toBeLessThanOrEqual(3)
       expect(after.reserved).toBeLessThanOrEqual(after.stocked)
       expect(after.reserved - base).toBe(sold)
+    })
+
+    it("B171-03: 3 paid carts race for 1 unit: 2 end refund-required, one open payment_uncertain exception per lost cart", async () => {
+      const base = (await stock(SKU)).reserved
+      // Three carts open sessions while stock is plentiful, then the stock
+      // drops to one unit before the paid webhooks arrive (a stock correction
+      // or a sale elsewhere): Stripe took the money for all three.
+      await setStock(SKU, base + 3)
+      const carts = await Promise.all([1, 2, 3].map(() => readyCart(SKU, 1)))
+      const sessions = []
+      for (const c of carts) sessions.push(await started(c))
+      await setStock(SKU, base + 1)
+      const res = await Promise.all(
+        sessions.map((s) => {
+          const ev = signedEvent(
+            "checkout.session.completed",
+            stripe.markPaid(s.csId)
+          )
+          return deliver(ev.payload, ev.header)
+        })
+      )
+      for (const r of res) expect(r.status).toBe(200)
+      await settledOrderCount(carts)
+
+      const lost: typeof sessions = []
+      let won = 0
+      for (const s of sessions) {
+        if (await orderFor(s.cartId)) won++
+        else lost.push(s)
+      }
+      expect(won).toBe(1)
+      expect(lost).toHaveLength(2)
+      for (const s of lost) {
+        expect(await statusNow(s.orderRef, s.token)).toBe("needs_attention")
+        expect((await accessRecord(s.cartId)).attention_reason).toBe(
+          "unreconciled"
+        )
+      }
+
+      // The detection job raises the alert and the exception per payment
+      // session (threshold 0 as after the real waiting time).
+      const previous = process.env.PAYMENT_UNRECONCILED_MINUTES
+      process.env.PAYMENT_UNRECONCILED_MINUTES = "0"
+      try {
+        await detectUnreconciledPayments(container, Date.now() + 60_000)
+      } finally {
+        if (previous === undefined)
+          delete process.env.PAYMENT_UNRECONCILED_MINUTES
+        else process.env.PAYMENT_UNRECONCILED_MINUTES = previous
+      }
+      const stores = container.resolve("store_launch") as any
+      const storeId =
+        (await stores.findStoreByChannel(seed.sales_channel_id))?.id ??
+        seed.sales_channel_id
+      const ops = container.resolve("ops_exception") as any
+      const lostCarts = new Set(lost.map((s) => s.cartId))
+      // The event subscribers open them asynchronously: wait for both.
+      const mine = (await waitFor(async () => {
+        const { exceptions } = await ops.list({ store_id: storeId })
+        const found = exceptions.filter(
+          (e: any) =>
+            e.kind === "payment_uncertain" &&
+            e.reason_code === "payment_unreconciled" &&
+            e.status === "open" &&
+            lostCarts.has(e.evidence?.cart_id)
+        )
+        return found.length >= 2 ? found : undefined
+      })) as any[]
+      expect(mine).toHaveLength(2)
+      expect(new Set(mine.map((e: any) => e.evidence.cart_id)).size).toBe(2)
+      expect(new Set(mine.map((e: any) => e.dedupe_key)).size).toBe(2)
     })
   },
 })

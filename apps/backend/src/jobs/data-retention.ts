@@ -97,7 +97,7 @@ export async function runRetention(
   } catch (e) {
     failed++
     logger.warn(
-      formatLog("retention", "order_email_failed", {
+      formatLog("retention", "order_anon_failed", {
         error: e instanceof Error ? e.name : "unknown",
       })
     )
@@ -117,7 +117,7 @@ export async function runRetention(
       contacts: counts.contacts_erased,
       support_messages: counts.support_messages_redacted,
       privacy_details: counts.privacy_details_cleared,
-      order_emails: counts.order_emails_anonymised,
+      order_anonymised: counts.order_emails_anonymised,
       failed_steps: failed,
     })
   )

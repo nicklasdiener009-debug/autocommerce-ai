@@ -50,27 +50,3 @@ export function capCatalogueLimit(
   if (pg && typeof pg.take === "number" && pg.take > max) pg.take = max
   next()
 }
-
-/**
- * Catalogue reads may be cached for a few seconds by the CDN or browser. The
- * answer depends on the publishable key (store) and the locale, so both are in
- * Vary. Carts, orders and checkout never get this header. Env
- * STORE_CATALOGUE_CACHE_SECONDS (default 15, 0 turns it off).
- */
-export function catalogueCacheHeader(
-  req: MedusaRequest,
-  res: MedusaResponse,
-  next: MedusaNextFunction
-) {
-  const raw = process.env.STORE_CATALOGUE_CACHE_SECONDS
-  const seconds = raw === undefined || raw === "" ? 15 : Number(raw)
-  if (Number.isInteger(seconds) && seconds > 0 && !req.headers.authorization) {
-    res.setHeader(
-      "Cache-Control",
-      `public, max-age=${seconds}, stale-while-revalidate=${seconds * 2}`
-    )
-    res.vary("x-publishable-api-key")
-    res.vary("accept-language")
-  }
-  next()
-}
