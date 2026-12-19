@@ -159,6 +159,17 @@ def is_weak(val: str, min_len: int) -> str | None:
     return None
 
 
+def legal_seller_hint(env: dict[str, str]) -> str:
+    """One line (names only) when the backend LEGAL_SELLER_* values are incomplete (B162-03)."""
+    import legal_seller_check as lsc  # same folder; stdlib only
+    bad = sorted({k for k, _ in lsc.validate(env) if k in lsc.BACKEND_KEYS})
+    if not bad:
+        return ""
+    return ("legal seller incomplete: " + ", ".join(bad) +
+            ". Fill docs/operations/legal-seller.template.env, check it with "
+            "python3 -I scripts/ops/legal_seller_check.py FILE")
+
+
 def check_all(env: dict[str, str], owner_live: bool = False) -> list[tuple[str, str, str]]:
     """Return (status, name, message) rows. Messages never contain values."""
     rows: list[tuple[str, str, str]] = []
@@ -296,6 +307,9 @@ def main(argv: list[str] | None = None) -> int:
     blocks = sum(1 for r in rows if r[0] == "BLOCK")
     warns = sum(1 for r in rows if r[0] == "WARN")
     print(f"\n{blocks} BLOCK, {warns} WARN -> {'NOT READY' if blocks else 'no blockers'}")
+    hint = legal_seller_hint(env)
+    if hint:
+        print(hint)
     return 1 if blocks else 0
 
 
