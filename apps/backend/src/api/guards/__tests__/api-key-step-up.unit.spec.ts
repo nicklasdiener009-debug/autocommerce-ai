@@ -1,5 +1,8 @@
 import middlewares from "../../middlewares"
-import { refuseCoreSecretApiKeyCreate } from "../api-key-step-up"
+import {
+  refuseCoreInviteIssue,
+  refuseCoreSecretApiKeyCreate,
+} from "../api-key-step-up"
 
 const resMock = () => {
   const res: any = {}
@@ -38,6 +41,25 @@ describe("IR-W2-268 M1 secret API key creation needs step-up", () => {
     )
     expect(hits.map((r) => [r.matcher, r.methods ?? r.method])).toEqual([
       ["/admin/api-keys", ["POST"]],
+    ])
+  })
+
+  it("refuses core invite create and resend (IR-W2-270 M1), wired on exactly those", () => {
+    const res = resMock()
+    const next = jest.fn()
+    refuseCoreInviteIssue({ body: { email: "a@b.test" } } as never, res, next)
+    expect(next).not.toHaveBeenCalled()
+    expect(res.status).toHaveBeenCalledWith(403)
+    expect(res.json).toHaveBeenCalledWith(
+      expect.objectContaining({ code: "invite_needs_step_up" })
+    )
+    const routes = (middlewares as any).routes as any[]
+    const hits = routes.filter((r) =>
+      (r.middlewares ?? []).includes(refuseCoreInviteIssue)
+    )
+    expect(hits.map((r) => [r.matcher, r.methods ?? r.method])).toEqual([
+      ["/admin/invites", ["POST"]],
+      ["/admin/invites/:id/resend", ["POST"]],
     ])
   })
 })

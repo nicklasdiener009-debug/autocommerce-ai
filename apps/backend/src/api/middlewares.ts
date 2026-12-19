@@ -36,7 +36,10 @@ import {
   validateCartCreateItems,
 } from "./guards/public-abuse"
 import { refuseCartEditWhilePaying } from "./guards/cart-payment-pending"
-import { refuseCoreSecretApiKeyCreate } from "./guards/api-key-step-up"
+import {
+  refuseCoreInviteIssue,
+  refuseCoreSecretApiKeyCreate,
+} from "./guards/api-key-step-up"
 import {
   PAYMENT_WEBHOOK_MATCHER,
   STRIPE_WEBHOOK_BODY_LIMIT,
@@ -525,6 +528,13 @@ export default defineMiddlewares({
       matcher: "/admin/api-keys",
       middlewares: [refuseCoreSecretApiKeyCreate],
     },
+    // IR-W2-270 M1: an invite (token returned) mints a second admin, so
+    // issuing one needs the password again via /admin/ac/invites.
+    ...["/admin/invites", "/admin/invites/:id/resend"].map((matcher) => ({
+      method: ["POST" as const],
+      matcher,
+      middlewares: [refuseCoreInviteIssue],
+    })),
     // Store prices are written only through the store_launch service.
     ...["/admin/price-lists", "/admin/price-lists/*"].map((matcher) => ({
       method: ["POST" as const, "DELETE" as const],

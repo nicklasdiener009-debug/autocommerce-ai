@@ -30,3 +30,25 @@ export function refuseCoreSecretApiKeyCreate(
       "create secret API keys with POST /admin/ac/api-keys {title, password}",
   })
 }
+
+/**
+ * Admin invites only with a password step-up (IR-W2-270 M1). An invite
+ * returns its token, so a stolen session could create one, accept it as a
+ * second admin and have the owner approve that admin's launch or publication
+ * request in one step. Medusa's `POST /admin/invites` and
+ * `POST /admin/invites/:id/resend` (a fresh token) therefore answer 403
+ * `invite_needs_step_up`; use `POST /admin/ac/invites {email, password}` and
+ * `POST /admin/ac/invites/:id/resend {password}`. Accepting an invite is a
+ * different route and is not affected.
+ */
+export function refuseCoreInviteIssue(
+  _req: MedusaRequest,
+  res: MedusaResponse,
+  _next: MedusaNextFunction
+): void {
+  res.status(403).json({
+    code: "invite_needs_step_up",
+    message:
+      "create or resend invites with POST /admin/ac/invites {email, password} or POST /admin/ac/invites/:id/resend {password}",
+  })
+}
