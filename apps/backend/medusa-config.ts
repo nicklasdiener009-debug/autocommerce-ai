@@ -6,6 +6,7 @@ import { stripeOptionsFromEnv } from "./src/modules/stripe-checkout/client"
 import { mailOptionsFromEnv } from "./src/modules/notifications/providers/email/options"
 import { agentActionsMap } from "./src/lib/governance/agents"
 import { assertPiiHashSecret } from "./src/lib/support/sender"
+import { authTtlsFromEnv } from "./src/lib/auth/ttl"
 
 loadEnv(process.env.NODE_ENV || "development", process.cwd())
 
@@ -37,6 +38,8 @@ installAccessLogPrivacy()
 const webhookDelayMs = Number(process.env.PAYMENT_WEBHOOK_DELAY_MS || 5000)
 
 const redisUrl = process.env.REDIS_URL
+
+const authTtls = authTtlsFromEnv(process.env)
 
 // Medusa labels its in-memory event bus and workflow engine "for development"
 // and the Redis modules "for production". When REDIS_URL is set we use Redis;
@@ -84,8 +87,11 @@ module.exports = defineConfig({
       adminCors: process.env.ADMIN_CORS!,
       authCors: process.env.AUTH_CORS!,
       jwtSecret: process.env.JWT_SECRET,
+      jwtExpiresIn: authTtls.jwtExpiresIn,
       cookieSecret: process.env.COOKIE_SECRET,
     },
+    // B119-03: explicit admin session lifetime (Medusa default 10 h).
+    sessionOptions: { ttl: authTtls.sessionTtlMs },
   },
   admin: {
     disable: process.env.DISABLE_MEDUSA_ADMIN === "true",

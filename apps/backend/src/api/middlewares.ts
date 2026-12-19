@@ -12,6 +12,11 @@ import {
 import { ADMIN_AC_PATH, liveAdminActor } from "./admin/ac/live-actor"
 import { AUDITED_METHODS, adminMutationAudit } from "./admin/ac/audit"
 import {
+  adminWriteAudit,
+  liveAdminUser,
+  passwordPolicy,
+} from "./guards/admin-auth"
+import {
   blockStorePaymentCreation,
   hideCompletedCart,
   rejectMetadata,
@@ -206,6 +211,12 @@ export default defineMiddlewares({
     {
       matcher: "/store/*",
       middlewares: [storeResponseFilter],
+    },
+    // Every admin route, core ones included (B119-03, IR-W2-105): a deleted
+    // user's token or session gets 403, and every write is audit-logged.
+    {
+      matcher: "/admin/*",
+      middlewares: [adminWriteAudit as never, liveAdminUser as never],
     },
     // Readiness probe (AG-015-21): public, so rate limited per IP, fail open.
     {
@@ -653,6 +664,15 @@ export default defineMiddlewares({
       method: ["POST" as const],
       matcher,
       middlewares: [authIpRateLimit, authFailureLimit],
+    })),
+    // Password policy where a password is set (B138-01).
+    ...[
+      "/auth/:actor_type/:auth_provider/register",
+      "/auth/:actor_type/:auth_provider/update",
+    ].map((matcher) => ({
+      method: ["POST" as const],
+      matcher,
+      middlewares: [passwordPolicy as never],
     })),
     // No metadata in any store cart or line-item body.
     {
