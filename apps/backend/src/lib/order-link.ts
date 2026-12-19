@@ -9,15 +9,39 @@ import { createHmac, timingSafeEqual } from "node:crypto"
  * the customer's own requests, which still need the checkout e-mail).
  * No `ORDER_LINK_SECRET` (at least 32 characters) means no link is built and
  * none verifies (fail closed).
+ *
+ * Rotation (B128-02): links are always signed with `ORDER_LINK_SECRET`. During
+ * a rotation the old value goes into `ORDER_LINK_SECRET_PREVIOUS`, which only
+ * verifies, so links already in customers' mailboxes keep working until they
+ * expire (at most LINK_TTL_SECONDS). Remove it after that, or at once to kill
+ * a leaked link. Both MACs are always computed and compared in constant time.
  */
 
 export const LINK_PREFIX = "l1."
 export const LINK_TTL_SECONDS = 90 * 24 * 3600
 const MAX_TOKEN = 128
 
+function usable(s: unknown): s is string {
+  return typeof s === "string" && s.length >= 32
+}
+
 function secret(env: NodeJS.ProcessEnv): string | null {
   const s = env.ORDER_LINK_SECRET
-  return typeof s === "string" && s.length >= 32 ? s : null
+  return usable(s) ? s : null
+}
+
+/** Verify-only secret of a rotation; ignored when equal to the current one. */
+function previousSecret(
+  env: NodeJS.ProcessEnv,
+  current: string
+): string | null {
+  const s = env.ORDER_LINK_SECRET_PREVIOUS
+  return usable(s) && s !== current ? s : null
+}
+
+function sameMac(expected: string, given: Buffer): boolean {
+  const a = Buffer.from(expected)
+  return a.length === given.length && timingSafeEqual(a, given)
 }
 
 function mac(key: string, ref: string, exp: number): string {
@@ -57,9 +81,12 @@ export function verifyOrderLink(
   const m = /^l1\.(\d{1,12})\.([A-Za-z0-9_-]{43})$/.exec(token)
   if (!m) return false
   const exp = Number(m[1])
-  const a = Buffer.from(mac(key, ref, exp))
-  const b = Buffer.from(m[2])
-  return a.length === b.length && timingSafeEqual(a, b) && exp > nowSeconds
+  const given = Buffer.from(m[2])
+  const current = sameMac(mac(key, ref, exp), given)
+  const prev = previousSecret(env, key)
+  // Same work with or without a previous secret configured for this token.
+  const old = sameMac(mac(prev ?? key, ref, exp), given) && prev !== null
+  return (current || old) && exp > nowSeconds
 }
 
 /** Link target in the storefront; https origin only. */

@@ -9,7 +9,11 @@ const res = () => {
   r.json = (b: unknown) => ((r.body = b), r)
   return r
 }
-const svc = { listApprovals: jest.fn(), decideApproval: jest.fn() }
+const svc = {
+  listApprovals: jest.fn(),
+  decideApproval: jest.fn(),
+  getApproval: jest.fn(),
+}
 // The route checks the signed-in user still exists (AG-015-08).
 const users = {
   name: "users",
@@ -151,6 +155,50 @@ describe("POST /admin/ac/approvals/:id/decision", () => {
     // A null note is allowed.
     await decision(req({ body: { decision: "rejected", note: null } }), res())
     expect(svc.decideApproval).toHaveBeenCalledTimes(2)
+  })
+
+  it("with store_id: another store's or a global approval is 404 and never decided (B122-04)", async () => {
+    for (const stored of [{ store_id: "sc_b" }, { store_id: null }, null]) {
+      svc.getApproval.mockResolvedValueOnce(
+        stored && { id: "apr_1", ...stored }
+      )
+      const r = res()
+      await decision(
+        req({ body: { decision: "approved", store_id: "sc_a" } }),
+        r
+      )
+      expect(r.statusCode).toBe(404)
+    }
+    expect(svc.decideApproval).not.toHaveBeenCalled()
+    // Its own store: decided, store_id not passed on as decision input.
+    svc.getApproval.mockResolvedValueOnce({ id: "apr_1", store_id: "sc_a" })
+    svc.decideApproval.mockResolvedValue({ id: "apr_1", decision: "approved" })
+    const r = res()
+    await decision(req({ body: { decision: "approved", store_id: "sc_a" } }), r)
+    expect(r.statusCode).toBe(200)
+    expect(svc.decideApproval).toHaveBeenCalledWith(
+      "apr_1",
+      { decision: "approved" },
+      { actor_type: "user", actor_id: "user_1" },
+      users
+    )
+    // A malformed store_id is 400; an API key is 403 before the store is read.
+    const bad = res()
+    await decision(
+      req({ body: { decision: "approved", store_id: "a b" } }),
+      bad
+    )
+    expect(bad.statusCode).toBe(400)
+    const key = res()
+    await decision(
+      req({
+        body: { decision: "approved", store_id: "sc_a" },
+        auth_context: { actor_type: "api-key", actor_id: "apk_1" },
+      }),
+      key
+    )
+    expect(key.statusCode).toBe(403)
+    expect(svc.getApproval).toHaveBeenCalledTimes(4)
   })
 
   it("maps coded errors (e.g. self-approval or expired) and rethrows unknown ones", async () => {

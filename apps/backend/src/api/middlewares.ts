@@ -20,6 +20,10 @@ import {
   validateLineQuantity,
 } from "./guards/store-hardening"
 import {
+  cartCreateRateLimit,
+  capCatalogueLimit,
+} from "./guards/store-read-limits"
+import {
   isAdminOrderCancelPath,
   refusePaidOrderCancel,
 } from "./guards/paid-order-cancel"
@@ -79,6 +83,7 @@ import { preReleaseCancelStock } from "./guards/stock-release-cancel"
 import { orderMoneyLock } from "./guards/order-money-lock"
 import { refuseHeldPaymentRefund } from "./guards/refund-hold"
 import { guestCustomerLock } from "./guards/guest-customer-lock"
+import { storeResponseFilter } from "./guards/store-response-filter"
 import { READY_PATH, readyRateLimit } from "./ready/shared"
 import {
   MEASUREMENT_PATH,
@@ -195,6 +200,13 @@ export default defineMiddlewares({
     {
       matcher: "/*",
       middlewares: [requestIdMiddleware as never],
+    },
+    // No supplier ids or internal ac_* metadata in any store response
+    // (B125-02). Registered before every other store middleware, so error
+    // bodies they write are filtered too.
+    {
+      matcher: "/store/*",
+      middlewares: [storeResponseFilter],
     },
     // Every admin route, core ones included (B119-03, IR-W2-105): a deleted
     // user's token or session gets 403, and every write is audit-logged.
@@ -467,7 +479,7 @@ export default defineMiddlewares({
     ...STORE_PRICED_ROUTES.map((matcher) => ({
       method: ["GET" as const],
       matcher,
-      middlewares: [addStoreToPricingContext],
+      middlewares: [capCatalogueLimit, addStoreToPricingContext],
     })),
     // Store prices are written only through the store_launch service.
     ...["/admin/price-lists", "/admin/price-lists/*"].map((matcher) => ({
@@ -665,7 +677,7 @@ export default defineMiddlewares({
     {
       method: ["POST"],
       matcher: "/store/carts",
-      middlewares: [requireKeyChannelOnCartCreate],
+      middlewares: [cartCreateRateLimit, requireKeyChannelOnCartCreate],
     },
     {
       method: ["POST"],

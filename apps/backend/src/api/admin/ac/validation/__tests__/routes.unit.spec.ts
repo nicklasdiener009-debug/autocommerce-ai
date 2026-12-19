@@ -231,19 +231,40 @@ describe("GET runs", () => {
   })
 
   it("get by id: 404 for a bad id; the store's error mapped", async () => {
+    const scoped = (over: Record<string, unknown> = {}) =>
+      req({ query: { store_id: "sc_a" }, ...over })
     let r = res()
-    await getRun(req({ params: { id: "a b" } }), r)
+    await getRun(scoped({ params: { id: "a b" } }), r)
     expect(r.statusCode).toBe(404)
-    store.getRun.mockResolvedValueOnce({ id: "vr_1" })
+    store.getRun.mockResolvedValueOnce({ id: "vr_1", store_id: "sc_a" })
     r = res()
-    await getRun(req(), r)
-    expect(r.body).toEqual({ run: { id: "vr_1" } })
+    await getRun(scoped(), r)
+    expect(r.body).toEqual({ run: { id: "vr_1", store_id: "sc_a" } })
     store.getRun.mockRejectedValueOnce(
       new ProductValidationError("run_not_found", 404, "no")
     )
     r = res()
-    await getRun(req(), r)
+    await getRun(scoped(), r)
     expect(r.statusCode).toBe(404)
+  })
+
+  it("get by id needs the store scope; another store's run is 404 (B122-04)", async () => {
+    let r = res()
+    await getRun(req(), r)
+    expect([r.statusCode, r.body.code]).toEqual([400, "store_required"])
+    for (const query of [{ store_id: "a b" }, { store_id: "sc_a", x: "1" }]) {
+      r = res()
+      await getRun(req({ query }), r)
+      expect(r.statusCode).toBe(400)
+    }
+    expect(store.getRun).not.toHaveBeenCalled()
+    for (const store_id of ["sc_b", null]) {
+      store.getRun.mockResolvedValueOnce({ id: "vr_1", store_id, results: [] })
+      r = res()
+      await getRun(req({ query: { store_id: "sc_a" } }), r)
+      expect(r.statusCode).toBe(404)
+      expect(r.body).not.toHaveProperty("run")
+    }
   })
 })
 

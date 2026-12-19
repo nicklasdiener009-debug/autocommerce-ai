@@ -121,8 +121,12 @@ medusaIntegrationTestRunner({
       throw new Error(`${kind} did not finish`)
     }
 
-    const resultOf = async (run_id: string, check_id: string) =>
-      (await get(`/runs/${run_id}`)).data.run.results.find(
+    const resultOf = async (
+      run_id: string,
+      check_id: string,
+      store_id = storeA.id
+    ) =>
+      (await get(`/runs/${run_id}?store_id=${store_id}`)).data.run.results.find(
         (x: any) => x.check_id === check_id
       )
 
@@ -448,7 +452,7 @@ medusaIntegrationTestRunner({
       for (const q of ["store_id=bad!", "other=1"])
         expect((await get(`/links/${id}?${q}`)).status).toBe(400)
       for (const r of [
-        await get("/runs/vrun_nope"),
+        await get(`/runs/vrun_nope?store_id=${storeA.id}`),
         await get("/links/splink_nope"),
         await validate("splink_nope"),
         await validate(good.link_id, "acstore_nope"),
@@ -474,7 +478,9 @@ medusaIntegrationTestRunner({
         lifecycle_state: 4,
         run: { status: "blocked" },
       })
-      const { run } = (await get(`/runs/${r.data.run.id}`)).data
+      const { run } = (
+        await get(`/runs/${r.data.run.id}?store_id=${storeA.id}`)
+      ).data
       const open = run.results
         .filter((x: any) => x.mandatory && x.status === "blocked")
         .map((x: any) => x.check_id)
@@ -516,7 +522,9 @@ medusaIntegrationTestRunner({
 
     it("fails an invalid GTIN and does not trust an image from a host that is not listed", async () => {
       const r = await validate(bad.link_id)
-      const { run } = (await get(`/runs/${r.data.run.id}`)).data
+      const { run } = (
+        await get(`/runs/${r.data.run.id}?store_id=${storeA.id}`)
+      ).data
       const status = Object.fromEntries(
         run.results.map((x: any) => [x.check_id, x.status])
       )
@@ -572,7 +580,9 @@ medusaIntegrationTestRunner({
         evidence_ref: r.data.run.id,
         rule_version: "validation-v1",
       })
-      const { run } = (await get(`/runs/${r.data.run.id}`)).data
+      const { run } = (
+        await get(`/runs/${r.data.run.id}?store_id=${storeA.id}`)
+      ).data
       const gtin = run.results.find(
         (x: any) => x.check_id === "identity.gtin_valid"
       )
@@ -817,7 +827,7 @@ medusaIntegrationTestRunner({
       const runs = (await get(`/runs?link_id=${good.link_id}`)).data.runs
       const amounts = async (store_id: string) => {
         const run = runs.find((x: any) => x.store_id === store_id)
-        const margin = await resultOf(run.id, "commercial.margin")
+        const margin = await resultOf(run.id, "commercial.margin", store_id)
         return margin.details.pairs.map((p: any) => [
           p.market,
           p.calculation.gross_price,
@@ -857,9 +867,10 @@ medusaIntegrationTestRunner({
         reasons: ["prices_changed"],
         transition: null,
       })
-      expect((await get(`/runs/${runB}`)).data.run.effective_status).toBe(
-        "expired"
-      )
+      expect(
+        (await get(`/runs/${runB}?store_id=${storeB.id}`)).data.run
+          .effective_status
+      ).toBe("expired")
       expect((await link(storeA.id)).eligible).toBe(true)
       expect(await state()).toBe(5)
     })
@@ -894,7 +905,9 @@ medusaIntegrationTestRunner({
       })
       const r = await validate(good.link_id, storeB.id)
       expect(r.data).toMatchObject({ eligible: false, transition: null })
-      expect(await resultOf(r.data.run.id, "commercial.margin")).toMatchObject({
+      expect(
+        await resultOf(r.data.run.id, "commercial.margin", storeB.id)
+      ).toMatchObject({
         status: "blocked",
       })
       expect(await state()).toBe(5)
@@ -942,7 +955,9 @@ medusaIntegrationTestRunner({
         transition: null,
         run: { status: "failed" },
       })
-      expect(await resultOf(r.data.run.id, "commercial.margin")).toMatchObject({
+      expect(
+        await resultOf(r.data.run.id, "commercial.margin", storeB.id)
+      ).toMatchObject({
         status: "failed",
       })
       expect((await link(storeA.id)).eligible).toBe(true)
