@@ -210,7 +210,7 @@ describe("apply keeps ac_safety and images_src (IR-248)", () => {
       expect(w.metadata.ac_safety).toEqual(NEW_SAFETY)
       expect(w.metadata.ac_import.images_src).toBe("keep")
     }
-    expect(mockWrites.at(-1).status).toBe("published")
+    expect(mockWrites[mockWrites.length - 1].status).toBe("published")
   })
 
   it("a safety change on a feed without safety writes nothing extra (IR-248 L1)", async () => {
