@@ -4,6 +4,7 @@ import {
   alertUnreconciled,
   dispatchDeps,
   pauseExpiredException,
+  hardBouncedException,
   mailFailedException,
   isCapturedOrder,
   messagePauseCheck,
@@ -244,6 +245,90 @@ describe("prepareOpsUnreconciled", () => {
         env
       )
     ).toEqual({ kind: "skip", reason: "cart_not_found" })
+  })
+
+  it("B171-01: a deleted (replaced) paid session is still alerted, with the cart from the start binding", async () => {
+    const q = fakeQuery({})
+    const p: any = await prepareOpsUnreconciled(
+      q,
+      "payses_gone",
+      env,
+      async (id) => (id === "payses_gone" ? "cart_1" : null)
+    )
+    expect(p).toEqual({
+      kind: "ready",
+      to: "ops@example.com",
+      data: {
+        cart_id: "cart_1",
+        payment_session_id: "payses_gone",
+        payment_id: null,
+        captured_at: null,
+        amount: null,
+        currency_code: null,
+        source: "worker",
+      },
+    })
+    // No binding for it either: skipped as before.
+    expect(
+      await prepareOpsUnreconciled(q, "payses_x", env, async () => null)
+    ).toEqual({ kind: "skip", reason: "session_not_found" })
+  })
+
+  it("IR-W2-231 M1: a replaced session is alerted when the cart's order was paid by another session", async () => {
+    const order = (psId: string) => [
+      {
+        id: "order_1",
+        payment_collections: [{ payments: [{ payment_session_id: psId }] }],
+      },
+    ]
+    const deleted = { ...session, deleted_at: "2026-11-27T10:01:00Z" }
+    const tables = (o: any[]) => ({
+      payment_session: [deleted],
+      cart_payment_collection: [{ cart_id: "cart_1" }],
+      order_cart: [{ order_id: "order_1" }],
+      order: o,
+    })
+    const p: any = await prepareOpsUnreconciled(
+      fakeQuery(tables(order("payses_2"))),
+      "payses_1",
+      env
+    )
+    expect(p.kind).toBe("ready")
+    expect(p.data).toMatchObject({
+      cart_id: "cart_1",
+      payment_session_id: "payses_1",
+    })
+    // The order's payment is this same session: reconciled.
+    expect(
+      await prepareOpsUnreconciled(
+        fakeQuery(tables(order("payses_1"))),
+        "payses_1",
+        env
+      )
+    ).toEqual({ kind: "skip", reason: "reconciled" })
+    // Hard-deleted (gone) session, order paid by another session: alerted.
+    const gone: any = await prepareOpsUnreconciled(
+      fakeQuery({
+        order_cart: [{ order_id: "order_1" }],
+        order: order("payses_2"),
+      }),
+      "payses_gone",
+      env,
+      async () => "cart_1"
+    )
+    expect(gone.kind).toBe("ready")
+    // Gone, order paid by this session: reconciled.
+    expect(
+      await prepareOpsUnreconciled(
+        fakeQuery({
+          order_cart: [{ order_id: "order_1" }],
+          order: order("payses_gone"),
+        }),
+        "payses_gone",
+        env,
+        async () => "cart_1"
+      )
+    ).toEqual({ kind: "skip", reason: "reconciled" })
   })
 
   it("skips a payment that was reconciled meanwhile (the cart now has an order)", async () => {
@@ -830,6 +915,41 @@ describe("sendCustomerMail", () => {
       sendCustomerMail(c.container, ORDER_CONFIRMATION, "order_1")
     ).resolves.toBe("busy")
     expect(c.notifications).toHaveLength(0)
+  })
+})
+
+describe("hardBouncedException (IR-W2-102 M1)", () => {
+  it("opens one exception with identifiers only, under the order's store", async () => {
+    const exceptions = new RecordingExceptionPort()
+    const c = fakeContainer({ exceptions })
+    const row = {
+      id: "ndsp_2",
+      template: ORDER_CONFIRMATION,
+      subject_id: "order_1",
+    }
+    await hardBouncedException(c.container)(row, {
+      action: "customer_message.send",
+      sales_channel_id: "sc_store",
+    })
+    await hardBouncedException(c.container)(
+      { ...row, id: "ndsp_3" },
+      { action: "customer_message.send", sales_channel_id: null }
+    )
+    expect(exceptions.opened[0]).toEqual(
+      expect.objectContaining({
+        kind: "governance_denied",
+        store_id: "store_1",
+        order_id: "order_1",
+        dedupe_key: "notification-hard-bounced:ndsp_2",
+        reason_code: "customer_message_undeliverable",
+        evidence: {
+          dispatch_id: "ndsp_2",
+          template: ORDER_CONFIRMATION,
+          action: "customer_message.send",
+        },
+      })
+    )
+    expect(exceptions.opened[1]).toMatchObject({ store_id: "global" })
   })
 })
 
