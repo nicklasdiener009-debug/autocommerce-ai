@@ -428,5 +428,76 @@ medusaIntegrationTestRunner({
         .listOrders({ id: order.id })
       expect(kept.email).toBe(email)
     })
+
+    it("G2: erasure keeps the sent reply text but removes recipient name and address; second pass changes nothing", async () => {
+      const { email } = await seedCustomer("g2")
+      const support = container.resolve<SupportModuleService>(SUPPORT_MODULE)
+      const c = await support.createCase(
+        store,
+        {
+          market: "nl",
+          language: "en",
+          channel: "email",
+          body: `Synthetic question from ${email}`,
+          sender_email: email,
+        },
+        { type: "admin", id: "user_e2e" }
+      )
+      const reply = `Hello Ada,\n\nYour parcel ships on Monday. We will write to ${email} when it leaves.\n\nKind regards`
+      await pg().raw(
+        `insert into support_message (id, case_id, store_id, direction, body, language, created_by, approved_by, approved_at, created_at, updated_at)
+         values (?, ?, ?, 'outbound_approved', ?, 'en', 'user_e2e', 'user_e2e', now(), now(), now())`,
+        [`smsg_e2e_${Date.now()}`, c.id, store, reply]
+      )
+      const first = await support.eraseRequester(
+        store,
+        { case_ids: [c.id], emails: [email] },
+        { type: "system", id: "e2e" }
+      )
+      expect(first.anonymised).toBe(1)
+      const [row] = (
+        await pg().raw(
+          `select body from support_message where case_id = ? and direction = 'outbound_approved'`,
+          [c.id]
+        )
+      ).rows
+      expect(row.body).not.toContain(email)
+      expect(row.body).not.toContain("Ada")
+      expect(row.body).toContain("Your parcel ships on Monday")
+      const second = await support.eraseRequester(
+        store,
+        { case_ids: [c.id], emails: [email] },
+        { type: "system", id: "e2e" }
+      )
+      expect(second.anonymised).toBe(0)
+    })
+
+    it("G5: order e-mail is anonymised only after the fiscal period; totals and ledger stay; the job is idempotent", async () => {
+      const { email } = await seedCustomer("g5")
+      const before = await ledgerRows()
+      const orders = container.resolve(Modules.ORDER)
+      const year = new Date().getUTCFullYear()
+      // Inside the retention period (default 10 years): untouched.
+      const inside = await runRetention(
+        container,
+        new Date(Date.UTC(year + 5, 5, 1)),
+        { DATA_RETENTION: "on" }
+      )
+      expect(inside!.order_emails_anonymised).toBe(0)
+      expect((await orders.listOrders({ id: order.id }))[0].email).toBe(email)
+      // Past the period: e-mail replaced, fiscal fields kept.
+      const later = new Date(Date.UTC(year + 11, 5, 1))
+      const dry = await runRetention(container, later, { DATA_RETENTION: "dry" })
+      expect(dry!.order_emails_anonymised).toBeGreaterThan(0)
+      expect((await orders.listOrders({ id: order.id }))[0].email).toBe(email)
+      const on = await runRetention(container, later, { DATA_RETENTION: "on" })
+      expect(on!.order_emails_anonymised).toBeGreaterThan(0)
+      const [after] = await orders.listOrders({ id: order.id })
+      expect(after.email).toBe("anonymised@anonymised.invalid")
+      expect(after.currency_code).toBe("eur")
+      expect(await ledgerRows()).toEqual(before)
+      const again = await runRetention(container, later, { DATA_RETENTION: "on" })
+      expect(again!.order_emails_anonymised).toBe(0)
+    })
   },
 })
