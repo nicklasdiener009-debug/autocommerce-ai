@@ -49,7 +49,7 @@ Paths are relative to `apps/backend` unless they start with `apps/`; run command
 | supplier-sync | supplier_sync | - | index.ts,service.ts,models,migrations | - |
 | support | support | CO§5.1 | index.ts,service.ts,models,migrations | pnpm test:integration:modules -- src/modules/support |
 
-**Pure logic** `src/lib/<area>` (unit test: `pnpm test:unit -- src/lib/<area>`): ai, alerts, analytics, checkout, commerce-ceo, currency, email, finance, governance, invoicing, launch, log, marketing-channels, marketing-ops, markets, monitoring, ops, order-ops, order-status, overview, owner-digest, post-purchase, pricing, privacy, product-feed, rate-limit, ready, request-context, research, retention, self-service, seo, simulation, stock-alerts, store-pricing, store-read-cache, store-registry, supplier, supplier-orders, support, support-intake, validation
+**Pure logic** `src/lib/<area>` (unit test: `pnpm test:unit -- src/lib/<area>`): ai, alerts, analytics, checkout, commerce-ceo, currency, email, finance, governance, image-mirror, invoicing, launch, log, marketing-channels, marketing-ops, markets, monitoring, ops, order-ops, order-status, overview, owner-digest, post-purchase, pricing, privacy, product-feed, rate-limit, ready, request-context, research, retention, self-service, seo, simulation, stock-alerts, store-pricing, store-read-cache, store-registry, supplier, supplier-orders, support, support-intake, validation
 
 **Workflows** `src/workflows/<area>` (entry `flows.ts`/`workflow.ts`; unit test `pnpm test:unit -- src/workflows/<area>`): commerce-ceo, finance, hooks, marketing-ops, order-ops, post-purchase, pricing, store-registry, supplier-orders
 

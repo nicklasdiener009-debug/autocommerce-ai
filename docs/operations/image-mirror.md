@@ -45,3 +45,7 @@ Idempotent (our own URLs are skipped), rate limited to 120 requests per minute w
 ## Test
 
 `apps/storefront/e2e/no-foreign-images.spec.ts` scans the rendered pages (market chooser, catalogue, product, cart, sitemap) and the product feed for any image on a foreign host.
+
+## Re-import behaviour
+
+Stored images are our own copies, so change detection compares a fingerprint of the feed's image URLs (`metadata.ac_import.images_src`, sha256) instead. An unchanged feed is not fetched again. A product without it (imported before the mirror) is compared by URL and is mirrored on its next import. Relative paths such as `/demo/x.svg` are ours and are kept as they are. Known limit: if a download fails, the product keeps no image until the supplier changes the image URL (or the fingerprint is cleared by an operator); a retry-failed option is a follow-up.
