@@ -8,6 +8,7 @@ export type CheckoutErrorCode =
   | "invalid_email"
   | "invalid_address"
   | "unsupported_country"
+  | "market_not_purchasable"
   | "item_unavailable"
   | "no_shipping_method"
   | "below_store_price"

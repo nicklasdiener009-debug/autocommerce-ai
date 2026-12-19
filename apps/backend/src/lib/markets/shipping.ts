@@ -10,14 +10,46 @@
 export type ShippingRate = {
   amount_minor: number
   free_from_minor: number
+  /** B172-06: only an enabled rate makes the market purchasable. */
+  enabled: boolean
 }
 
 export const SHIPPING_RATES = {
-  nl: { amount_minor: 495, free_from_minor: 5000 },
-  de: { amount_minor: 595, free_from_minor: 5000 },
+  nl: { amount_minor: 495, free_from_minor: 5000, enabled: true },
+  de: { amount_minor: 595, free_from_minor: 5000, enabled: true },
 } as const satisfies Record<string, ShippingRate>
 
 export type ShippingCountry = keyof typeof SHIPPING_RATES
+
+/**
+ * B172-06: fail closed. A market is purchasable only with a configured AND
+ * enabled shipping rate. Every other country code is not (rates beyond NL and
+ * DE are still GUESS proposals, docs/operations/shipping-rates-proposal.md).
+ */
+export type MarketBlockReason = "no_shipping_rate" | "shipping_rate_disabled"
+
+export const MARKET_NOT_PURCHASABLE_CODE = "market_not_purchasable"
+
+export function marketBlockReason(
+  country: string,
+  rates: Readonly<Record<string, ShippingRate>> = SHIPPING_RATES
+): MarketBlockReason | null {
+  const rate = Object.prototype.hasOwnProperty.call(rates, country)
+    ? rates[country]
+    : undefined
+  if (!rate) return "no_shipping_rate"
+  return rate.enabled === true ? null : "shipping_rate_disabled"
+}
+
+export function isMarketPurchasable(
+  country: unknown,
+  rates: Readonly<Record<string, ShippingRate>> = SHIPPING_RATES
+): boolean {
+  return (
+    typeof country === "string" &&
+    marketBlockReason(country.trim().toLowerCase(), rates) === null
+  )
+}
 
 /** Type code of the real option; `demo-test` marks a demo option (validation). */
 export const SHIPPING_TYPE_CODE = "standard"

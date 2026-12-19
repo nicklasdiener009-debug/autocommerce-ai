@@ -14,7 +14,7 @@ describe("free-shipping threshold", () => {
   )
   const rate = (market: string) => {
     const m = new RegExp(
-      `${market}:\\s*\\{\\s*amount_minor:\\s*\\d+,\\s*free_from_minor:\\s*(\\d+)\\s*\\}`
+      `${market}:\\s*\\{\\s*amount_minor:\\s*\\d+,\\s*free_from_minor:\\s*(\\d+)`
     ).exec(backend)
     if (!m) throw new Error(`no ${market} rate in the backend file`)
     return Number(m[1])

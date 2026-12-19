@@ -1,6 +1,7 @@
 import Link from "next/link"
 import { Suspense, type ReactNode } from "react"
 import { locales, type Locale } from "@/i18n/config"
+import { purchasableLocales } from "@/lib/shipping"
 import { dictionaries, fill } from "@/i18n"
 import type { Dictionary } from "@/i18n/types"
 import { legalHref } from "@/lib/legal"
@@ -61,7 +62,7 @@ export function SiteHeader({
               current={locale}
               groupLabel={dict.nav.language}
               currentLabel={dict.nav.languageCurrent}
-              options={locales
+              options={purchasableLocales(locales)
                 .filter((other) => other !== locale)
                 .map((other) => ({
                   locale: other,

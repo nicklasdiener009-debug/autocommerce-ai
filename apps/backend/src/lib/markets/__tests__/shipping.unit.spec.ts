@@ -10,10 +10,12 @@ describe("shipping rates (D-045)", () => {
     expect(SHIPPING_RATES.nl).toEqual({
       amount_minor: 495,
       free_from_minor: 5000,
+      enabled: true,
     })
     expect(SHIPPING_RATES.de).toEqual({
       amount_minor: 595,
       free_from_minor: 5000,
+      enabled: true,
     })
   })
   it("charges below the threshold and nothing at or above it", () => {
