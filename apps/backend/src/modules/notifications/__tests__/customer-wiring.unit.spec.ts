@@ -57,7 +57,12 @@ describe("shipped", () => {
         fulfillments: [
           {
             id: "ful_1",
-            labels: [{ tracking_url: "https://track.example/abc" }],
+            labels: [
+              {
+                tracking_url:
+                  "https://jouw.postnl.nl/track-and-trace/3SABC12345",
+              },
+            ],
           },
         ],
       },
@@ -71,7 +76,7 @@ describe("shipped", () => {
       data: {
         locale: "de-DE",
         display_id: 7,
-        tracking_url: "https://track.example/abc",
+        tracking_url: "https://jouw.postnl.nl/track-and-trace/3SABC12345",
       },
       pause: { action: "customer_message.send", sales_channel_id: "sc_1" },
     })
@@ -82,6 +87,21 @@ describe("shipped", () => {
     const p: any = await prepareOrderShipped(query(t), paid, "ful_1")
     expect(p.data.tracking_url).toBeNull()
   })
+  it.each([
+    "https://jouw.postnl.nl.evil.example/track",
+    "https://track.example/abc",
+    "https://user:pw@jouw.postnl.nl/x",
+    "https://jouw.postnl.nl:8443/x",
+    "javascript:alert(1)",
+  ])(
+    "B148-03b: drops a link outside the carrier allow-list (%s)",
+    async (url) => {
+      const t = tables()
+      t.order[0].fulfillments[0].labels[0].tracking_url = url
+      const p: any = await prepareOrderShipped(query(t), paid, "ful_1")
+      expect(p.data.tracking_url).toBeNull()
+    }
+  )
   it("skips an unpaid order and an unknown fulfillment", async () => {
     expect(await prepareOrderShipped(query(tables()), unpaid, "ful_1")).toEqual(
       {

@@ -1,3 +1,4 @@
+import { allowedAnyCarrierUrl } from "../../lib/supplier-orders/carriers"
 import type { MedusaContainer } from "@medusajs/framework/types"
 import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
 import { formatLog } from "../../lib/log"
@@ -251,9 +252,8 @@ export async function prepareOrderShipped(
   const data = {
     ...base(order),
     carrier: null,
-    tracking_url: httpsBase(label?.tracking_url)
-      ? String(label.tracking_url)
-      : null,
+    // Same carrier allow-list as supplier parcels (B148-03b).
+    tracking_url: allowedAnyCarrierUrl(label?.tracking_url),
     status_url:
       (await statusLink?.(
         order.id,

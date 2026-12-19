@@ -152,6 +152,7 @@
       "resolve": "Lösen",
       "dismiss": "Verwerfen",
       "severity": "Schweregrad",
+      "runbook": "Anleitung",
       "kind": "Art",
       "subject": "Gegenstand",
       "reason": "Grund → empfohlen",
