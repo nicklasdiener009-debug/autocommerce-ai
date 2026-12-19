@@ -68,6 +68,7 @@ import {
   storesAdminRateLimit,
 } from "./admin/ac/launch/shared"
 import { requestIdMiddleware } from "../lib/request-context"
+import { refuseUnpurchasableMarket } from "./guards/market-purchasable"
 import { refuseStoreCartPromotion } from "./guards/promotion-price-floor"
 import { clientIpKey, envInt, rateLimit } from "../lib/rate-limit"
 import { preReleaseCancelStock } from "./guards/stock-release-cancel"
@@ -690,6 +691,21 @@ export default defineMiddlewares({
       matcher: "/store/carts/:id/*",
       middlewares: [hideCompletedCart],
     },
+    // B172-06: a market without an enabled shipping rate is not purchasable.
+    {
+      method: ["POST"],
+      matcher: "/store/carts",
+      middlewares: [refuseUnpurchasableMarket],
+    },
+    ...[
+      "/store/carts/:id",
+      "/store/carts/:id/line-items",
+      "/store/carts/:id/shipping-methods",
+    ].map((matcher) => ({
+      method: ["POST" as const],
+      matcher,
+      middlewares: [refuseUnpurchasableMarket],
+    })),
     // Promotions are blocked on store carts (owner decision 2026-12-12)
     // before Medusa applies them (AG-007-20b).
     {

@@ -1,11 +1,14 @@
 import { locales, type Locale } from "@/i18n/config"
 import { dictionaries } from "@/i18n"
+import { purchasableLocales } from "@/lib/shipping"
 import styles from "./MarketChooser.module.css"
 
+const offered = purchasableLocales(locales)
+
 export function MarketChooser({ suggested }: { suggested: Locale | null }) {
-  const ordered = suggested
-    ? [suggested, ...locales.filter((locale) => locale !== suggested)]
-    : [...locales]
+  const ordered = suggested && offered.includes(suggested)
+    ? [suggested, ...offered.filter((locale) => locale !== suggested)]
+    : [...offered]
   return (
     <div className={styles.chooser} data-testid="market-chooser">
       <p className={styles.banner} role="note">
