@@ -28,6 +28,10 @@ const NON_ADMIN: Record<string, AuthClass> = {
   "store/ac/self-service/privacy-request/route.ts": "public-token",
   "store/ac/self-service/return-request/route.ts": "public-token",
   "store/ac/support/contact/route.ts": "public-rate-limited",
+  // B132-08: HMAC-signed provider webhook, rate limited per IP before the check.
+  "hooks/email-events/route.ts": "public-rate-limited",
+  // B127-07: public catalogue read (publishable key channel, opted-in rows only).
+  "store/ac/product-redirect/route.ts": "public-probe",
 }
 
 function routes(dir: string, out: string[] = []): string[] {
