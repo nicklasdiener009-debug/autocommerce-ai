@@ -68,12 +68,14 @@ Paths are relative to `apps/backend` unless they start with `apps/`; run command
 | group | route files | HTTP spec (`pnpm test:integration:http -- integration-tests/http/<spec>.spec.ts`) |
 |---|---|---|
 | alerts | 1 | alerts, supplier-stock-alerts |
-| approvals | 2 | - |
+| api-keys | 1 | - |
+| approvals | 3 | - |
 | catalogue-import | 3 | catalogue-import |
 | commerce-ceo | 11 | commerce-ceo |
 | exceptions | 5 | finance-exceptions |
 | finance | 5 | finance-exceptions, finance-ledger-producers |
-| governance | 14 | governance, order-ops-governance, supplier-orders-governance |
+| governance | 16 | governance, order-ops-governance, supplier-orders-governance |
+| invites | 2 | - |
 | invoices | 3 | invoices |
 | launch | 10 | launch-candidates, store-launch |
 | lifecycle | 1 | lifecycle, money-lifecycle, return-lifecycle |
