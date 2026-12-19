@@ -24,7 +24,7 @@ Everything durable lives in **one Postgres database**. Medusa core and every Aut
 Not in Postgres:
 - **Secrets** (`JWT_SECRET`, `COOKIE_SECRET`, `STRIPE_*`, `REDIS` and database passwords, `RESTIC_PASSWORD`): never in a backup. They live in the owner's password manager and are re-typed on a new server ([staging runbook](staging-runbook.md) section 4.4). Losing `RESTIC_PASSWORD` makes every backup unreadable.
 - **Code and release config**: Git (GitHub) is the backup. The release tag that matches a snapshot must be known (section 4).
-- **Assets**: product images are stored as URLs only today (catalogue import never downloads them), so there is no file store to back up. GUESS: this changes once media uploads exist; that work must add a file backup.
+- **Assets**: supplier product images are mirrored into the `mirror-data` volume (B169-01); the files are rebuildable from the import and are not in the nightly backup. Decision, size budget and restore check: [image-mirror.md](image-mirror.md). GUESS: media uploads, once they exist, need a file backup.
 
 ### Redis: what is safe to lose
 Redis carries Medusa's event bus (BullMQ queue), the Redis workflow engine, distributed locks and the shared rate-limit counters ([medusa-config.ts](../../apps/backend/medusa-config.ts), [rate-limit](../../apps/backend/src/lib/rate-limit/index.ts)). It is **not backed up** (staging runbook section 9) and that is safe because:

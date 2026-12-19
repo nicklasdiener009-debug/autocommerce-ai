@@ -39,6 +39,9 @@ x-backend: &backend
   image: ${BACKEND_IMAGE:-autocommerce-backend:staging}
   env_file: ./staging.env
   restart: unless-stopped
+  # Image mirror (B169-11): the import writes here, Caddy serves it.
+  volumes:
+    - mirror-data:/app/static/mirror
   depends_on:
     postgres: { condition: service_healthy }
     redis: { condition: service_healthy }
@@ -61,6 +64,8 @@ services:
     user: "65534:65534"
     volumes:
       - ./Caddyfile.staging:/etc/caddy/Caddyfile:ro
+      # Mirrored supplier images, read-only (B169-11); URL /static/mirror/* maps to /srv/static/mirror.
+      - mirror-data:/srv/static/mirror:ro
     depends_on:
       backend: { condition: service_healthy }
       storefront: { condition: service_healthy }
@@ -239,3 +244,4 @@ networks:
 volumes:
   postgres-data:
   redis-data:
+  mirror-data:
