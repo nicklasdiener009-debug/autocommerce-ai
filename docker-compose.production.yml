@@ -1,0 +1,264 @@
+# PRODUCTION STACK (B174-01). NOT DEPLOYED: nothing here is bought or started
+# until the owner chooses a host (docs/operations/deploy.md) and approves go-live.
+# Derived from docker-compose.staging.yml; differences: public TLS Caddy,
+# one-shot preflight gate, backup job, mirrored-image volume, no mail catcher
+# or Stripe CLI forwarder (Stripe posts live webhooks to https://API_DOMAIN/hooks/...).
+#
+# Files next to this file on the host, chmod 600, never committed (templates in
+# docs/operations/production/): ./.env (compose.env.example: domains, image
+# names), ./production.env (backend + worker; generate with
+# scripts/ops/gen_secrets.py), ./storefront.env, ./secrets/postgres_password,
+# ./secrets/redis_password. DATABASE_URL must end in ?sslmode=disable (internal
+# Postgres without TLS); REDIS_URL carries the Redis password.
+# Start order: `docker compose up -d` runs `preflight` first; backend and worker
+# only start when it exits 0 (a BLOCK stops everything).
+# Migrations are a separate step: `docker compose run --rm migrate`.
+# Images are pinned by multi-arch index digest (linux/amd64 + linux/arm64).
+name: autocommerce-production
+
+x-logging: &logging
+  driver: json-file
+  options: { max-size: "10m", max-file: "5" }
+
+x-hardened: &hardened
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: [ALL]
+  pids_limit: 512
+
+x-readonly-node: &readonly-node
+  read_only: true
+  init: true
+  stop_grace_period: 30s
+
+x-backend: &backend
+  <<: [*hardened, *readonly-node]
+  image: ${BACKEND_IMAGE:-autocommerce-backend:production}
+  env_file: ./production.env
+  restart: unless-stopped
+  depends_on:
+    postgres: { condition: service_healthy }
+    redis: { condition: service_healthy }
+    preflight: { condition: service_completed_successfully }
+  networks: [data, app, egress]
+  logging: *logging
+
+services:
+  # Gate: scripts/ops/preflight.py checks every secret and switch in
+  # production.env and exits 1 on any BLOCK. Read-only mounts, no network.
+  preflight:
+    image: python:3.13-alpine@sha256:2dafa4c95926379dcc636436837cce19e084c7c42cf65f141e011529febca06e
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    user: "65534:65534"
+    entrypoint:
+      ["python3", "-I", "/preflight/preflight.py", "/preflight/production.env"]
+    volumes:
+      - ./scripts/ops/preflight.py:/preflight/preflight.py:ro
+      - ./production.env:/preflight/production.env:ro
+    network_mode: none
+    read_only: true
+    restart: "no"
+    mem_limit: 128m
+
+  caddy:
+    image: caddy:2-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    restart: unless-stopped
+    # The only published ports. 80 is the ACME challenge and HTTP->HTTPS redirect.
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      SHOP_DOMAIN: ${SHOP_DOMAIN:?set SHOP_DOMAIN in .env}
+      API_DOMAIN: ${API_DOMAIN:?set API_DOMAIN in .env}
+      ACME_EMAIL: ${ACME_EMAIL:?set ACME_EMAIL in .env}
+      ADMIN_ALLOW_CIDRS: ${ADMIN_ALLOW_CIDRS:-127.0.0.1/32}
+    volumes:
+      - ./Caddyfile.production:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      backend: { condition: service_healthy }
+      storefront: { condition: service_healthy }
+    networks: [app, egress]
+    # Binding 80/443 needs this one capability; everything else is dropped.
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    read_only: true
+    pids_limit: 128
+    tmpfs: ["/tmp"]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:80/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    mem_limit: 256m
+    logging: *logging
+
+  backend:
+    <<: *backend
+    environment:
+      MEDUSA_WORKER_MODE: server
+    tmpfs:
+      - /tmp:size=256m
+      - /home/node:uid=1000,gid=1000,mode=0700,size=64m
+      - /app/static:uid=1000,gid=1000,mode=0700,size=256m
+    volumes:
+      # Mirrored supplier images (IMAGE_MIRROR_DIR default static/mirror), read-only here.
+      - catalogue-images:/app/static/mirror:ro
+    mem_limit: 2g
+
+  worker:
+    <<: *backend
+    environment:
+      MEDUSA_WORKER_MODE: worker
+      DISABLE_MEDUSA_ADMIN: "true"
+    tmpfs:
+      - /tmp:size=256m
+      - /home/node:uid=1000,gid=1000,mode=0700,size=64m
+      - /app/static:uid=1000,gid=1000,mode=0700,size=256m
+    volumes:
+      # The worker's jobs write the mirrored images.
+      - catalogue-images:/app/static/mirror
+    networks: [data, egress]
+    mem_limit: 1536m
+
+  # One-off: docker compose --profile tools run --rm migrate
+  migrate:
+    <<: *backend
+    profiles: [tools]
+    restart: "no"
+    command: ["npx", "--no-install", "medusa", "db:migrate"]
+    environment:
+      MEDUSA_WORKER_MODE: shared
+    tmpfs:
+      - /tmp:size=256m
+      - /home/node:uid=1000,gid=1000,mode=0700,size=64m
+    networks: [data]
+    mem_limit: 1g
+
+  storefront:
+    <<: [*hardened, *readonly-node]
+    tmpfs:
+      - /tmp:size=128m
+      - /app/.next/cache:uid=1000,gid=1000,mode=0700,size=256m
+    image: ${STOREFRONT_IMAGE:-autocommerce-storefront:production}
+    env_file: ./storefront.env
+    restart: unless-stopped
+    depends_on:
+      backend: { condition: service_healthy }
+    networks: [app]
+    mem_limit: 1g
+    logging: *logging
+
+  postgres:
+    image: postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: autocommerce
+      POSTGRES_DB: autocommerce
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+    command:
+      ["postgres", "-c", "shared_buffers=512MB", "-c", "max_connections=50"]
+    secrets: [postgres_password]
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U autocommerce -d autocommerce"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks: [data]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 256
+    stop_grace_period: 60s
+    mem_limit: 2g
+    shm_size: 256m
+    logging: *logging
+
+  redis:
+    image: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+    restart: unless-stopped
+    entrypoint: ["sh", "-c"]
+    command:
+      - >-
+        umask 077 &&
+        printf 'requirepass %s\n' "$$(cat /run/secrets/redis_password)"
+        > /tmp/redis-auth.conf &&
+        chown redis:redis /tmp/redis-auth.conf &&
+        exec docker-entrypoint.sh redis-server /tmp/redis-auth.conf
+        --appendonly yes --maxmemory 384mb --maxmemory-policy noeviction
+    secrets: [redis_password]
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          'REDISCLI_AUTH="$$(cat /run/secrets/redis_password)" redis-cli ping | grep -q PONG',
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks: [data]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 128
+    stop_grace_period: 30s
+    mem_limit: 512m
+    logging: *logging
+
+  # Local nightly dump (profile "backup"): `docker compose --profile backup run --rm backup`
+  # from a systemd timer or cron (docs/operations/staging/autocommerce-backup.timer is the
+  # model). Keeps 14 dumps in the backups volume; a dump is kept only when pg_restore can
+  # list it. The off-site encrypted copy and the restore drill follow
+  # docs/operations/backup-restore.md.
+  backup:
+    profiles: [backup]
+    image: postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
+    restart: "no"
+    environment:
+      PGHOST: postgres
+      PGUSER: autocommerce
+      PGDATABASE: autocommerce
+      PGPASSFILE: /tmp/pgpass
+    secrets: [postgres_password]
+    entrypoint: ["sh", "-ec"]
+    command:
+      - |
+        umask 077
+        printf 'postgres:5432:autocommerce:autocommerce:%s\n' "$$(cat /run/secrets/postgres_password)" > /tmp/pgpass
+        f=/backups/autocommerce-$$(date -u +%Y%m%dT%H%M%SZ).dump
+        pg_dump -Fc -f "$$f.part"
+        pg_restore --list "$$f.part" > /dev/null
+        mv "$$f.part" "$$f"
+        find /backups -name 'autocommerce-*.dump' -mtime +14 -delete
+        echo "backup ok: $$f"
+    volumes:
+      - backups:/backups
+    depends_on:
+      postgres: { condition: service_healthy }
+    networks: [data]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    tmpfs: ["/tmp"]
+    mem_limit: 512m
+
+secrets:
+  postgres_password:
+    file: ./secrets/postgres_password
+  redis_password:
+    file: ./secrets/redis_password
+
+networks:
+  data: { internal: true }
+  app: { internal: true }
+  egress: {}
+
+volumes:
+  postgres-data:
+  redis-data:
+  caddy-data:
+  caddy-config:
+  catalogue-images:
+  backups:

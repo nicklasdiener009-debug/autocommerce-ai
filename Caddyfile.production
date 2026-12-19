@@ -1,0 +1,87 @@
+# Caddy config for the PRODUCTION stack (docker-compose.production.yml, B174-01).
+# NOT DEPLOYED: needs the owner's domain and hosting decision (docs/operations/deploy.md).
+# Public TLS via Let's Encrypt (free). Hostnames come from the environment:
+#   SHOP_DOMAIN (storefront), API_DOMAIN (Medusa API, admin, Stripe webhook),
+#   ACME_EMAIL, ADMIN_ALLOW_CIDRS (who may open /app, default loopback only).
+# HSTS: max-age only, no subdomain pinning (owner decision, 12 Dec).
+{
+	# No admin API on the wire.
+	admin off
+	email {$ACME_EMAIL}
+	log {
+		output stdout
+		format filter {
+			wrap json
+			# AG-015-05: no raw IP, port or user agent in access logs.
+			fields {
+				request>remote_ip ip_mask {
+					ipv4 24
+					ipv6 48
+				}
+				request>client_ip ip_mask {
+					ipv4 24
+					ipv6 48
+				}
+				request>remote_port delete
+				request>headers>User-Agent delete
+				request>headers>X-Forwarded-For delete
+				request>headers>X-Real-Ip delete
+				request>headers>Forwarded delete
+				request>headers>Referer delete
+				request>headers>Cookie delete
+				request>headers>Authorization delete
+				# AG-016-05: order-status and newsletter links carry a secret in the query.
+				request>uri query {
+					replace k REDACTED
+					replace token REDACTED
+				}
+			}
+		}
+	}
+}
+
+(common) {
+	encode zstd gzip
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+		Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()"
+		Cross-Origin-Opener-Policy same-origin-allow-popups
+		-Server
+	}
+}
+
+# Never cached by browsers or shared caches, except the public catalogue reads
+# (the backend read cache sets its own Cache-Control there, AG-015-46).
+(uncached-except-catalogue) {
+	@notcatalogue not {
+		method GET HEAD
+		path /store/products /store/products/*
+	}
+	header @notcatalogue >Cache-Control "no-store"
+}
+
+# Storefront. Next.js sets the CSP and frame headers itself (next.config.ts).
+{$SHOP_DOMAIN} {
+	import common
+	@hashed path /_next/static/*
+	header @hashed >Cache-Control "public, max-age=31536000, immutable"
+	header ?Cache-Control "no-cache"
+	reverse_proxy storefront:8000
+}
+
+# Medusa API, Stripe webhook and admin (/app). The admin SPA is reachable only
+# from ADMIN_ALLOW_CIDRS (default: nowhere public) and still needs a Medusa login.
+{$API_DOMAIN} {
+	import common
+	import uncached-except-catalogue
+	header Content-Security-Policy "frame-ancestors 'self'"
+	# Regex on the decoded path: case and repeated slashes cannot slip past the guard.
+	@admin_denied {
+		path_regexp ^/+(?i:app)(/.*)?$
+		not remote_ip {$ADMIN_ALLOW_CIDRS:127.0.0.1/32}
+	}
+	respond @admin_denied "Forbidden" 403
+	reverse_proxy backend:9000
+}
