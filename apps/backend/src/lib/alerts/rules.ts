@@ -113,6 +113,77 @@ const governancePause: AlertRule = {
   },
 }
 
+export const OSS_WARN_BP = 8000
+export const BACKUP_MAX_HOURS = 26
+const RB = "docs/operations/incidents/"
+
+const count = (
+  id: AlertRule["id"],
+  pick: (s: Signals) => number | undefined,
+  severity: AlertCondition["severity"],
+  summary: string,
+  file: string
+): AlertRule => ({
+  id,
+  evaluate(s) {
+    const n = pick(s) ?? 0
+    return n > 0
+      ? [
+          {
+            rule: id,
+            severity,
+            key: "open",
+            summary: `${summary} Runbook: ${RB}${file}`,
+            details: { open: n, runbook: RB + file },
+          },
+        ]
+      : []
+  },
+})
+
+const disputeOpened = count("dispute_opened", (s) => s.open_disputes, "SEV1", "Stripe dispute open: answer before the deadline.", "dispute.md")
+const shipmentAfterCancel = count("shipment_after_cancel", (s) => s.open_shipment_after_cancel, "SEV1", "Supplier shipped a cancelled order.", "shipment-after-cancel.md")
+const oversell = count("oversell", (s) => s.open_oversell, "SEV2", "Oversell detected.", "oversell.md")
+
+const ossThreshold: AlertRule = {
+  id: "oss_threshold",
+  evaluate(s) {
+    const bp = s.oss_threshold_bp
+    if (bp === undefined || bp < OSS_WARN_BP) return []
+    return [
+      {
+        rule: "oss_threshold",
+        severity: bp >= 10000 ? "SEV2" : "SEV3",
+        key: bp >= 10000 ? "over" : "near",
+        summary: `EU OSS threshold at ${Math.floor(bp / 100)} %. Runbook: ${RB}oss-threshold.md`,
+        details: { threshold_bp: bp, runbook: RB + "oss-threshold.md" },
+      },
+    ]
+  },
+}
+
+const backupStale: AlertRule = {
+  id: "backup_stale",
+  evaluate(s) {
+    const age = s.backup_age_hours
+    if (!s.backup_failed_marker && !(age !== undefined && age > BACKUP_MAX_HOURS))
+      return []
+    return [
+      {
+        rule: "backup_stale",
+        severity: "SEV2",
+        key: "backup",
+        summary: `Backup failed or older than ${BACKUP_MAX_HOURS} h. Runbook: ${RB}backup-stale.md`,
+        details: {
+          age_hours: age ?? -1,
+          failed: s.backup_failed_marker ? 1 : 0,
+          runbook: RB + "backup-stale.md",
+        },
+      },
+    ]
+  },
+}
+
 export const DEFAULT_RULES: AlertRule[] = [
   backendDown,
   jobFailures,
@@ -120,4 +191,9 @@ export const DEFAULT_RULES: AlertRule[] = [
   reconciliation,
   supportBacklog,
   governancePause,
+  disputeOpened,
+  shipmentAfterCancel,
+  oversell,
+  ossThreshold,
+  backupStale,
 ]

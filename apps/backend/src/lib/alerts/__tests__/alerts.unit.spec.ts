@@ -202,3 +202,30 @@ describe("sinks", () => {
     ).toEqual(["banner", "owner_email", "webhook"])
   })
 })
+
+describe("B167-01 runbook rules", () => {
+  it("count rules fire once with a runbook link and stay quiet at zero", () => {
+    for (const [sig, id, file] of [
+      ["open_disputes", "dispute_opened", "dispute.md"],
+      ["open_shipment_after_cancel", "shipment_after_cancel", "shipment-after-cancel.md"],
+      ["open_oversell", "oversell", "oversell.md"],
+    ] as const) {
+      expect(rules({ [sig]: 0 } as Signals, id)).toEqual([])
+      const [c] = rules({ [sig]: 2 } as Signals, id)
+      expect(c.details.open).toBe(2)
+      expect(c.summary).toContain(`docs/operations/incidents/${file}`)
+    }
+  })
+  it("oss_threshold warns at 80 % and escalates at 100 %", () => {
+    expect(rules({}, "oss_threshold")).toEqual([])
+    expect(rules({ oss_threshold_bp: 7999 }, "oss_threshold")).toEqual([])
+    expect(rules({ oss_threshold_bp: 8000 }, "oss_threshold")[0].severity).toBe("SEV3")
+    expect(rules({ oss_threshold_bp: 10000 }, "oss_threshold")[0].severity).toBe("SEV2")
+  })
+  it("backup_stale fires on age over 26 h or a failure marker, not when unknown", () => {
+    expect(rules({}, "backup_stale")).toEqual([])
+    expect(rules({ backup_age_hours: 26 }, "backup_stale")).toEqual([])
+    expect(rules({ backup_age_hours: 27 }, "backup_stale")).toHaveLength(1)
+    expect(rules({ backup_failed_marker: true }, "backup_stale")).toHaveLength(1)
+  })
+})

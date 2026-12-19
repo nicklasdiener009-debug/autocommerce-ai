@@ -12,6 +12,11 @@ const RUNBOOK: Record<string, string> = {
   reconciliation_mismatch: "ledger-drift.md",
   support_backlog: "support-backlog.md",
   governance_pause: "governance-pause.md",
+  dispute_opened: "dispute.md",
+  shipment_after_cancel: "shipment-after-cancel.md",
+  oversell: "oversell.md",
+  oss_threshold: "oss-threshold.md",
+  backup_stale: "backup-stale.md",
 }
 
 /** Signals that are not rule ids yet but have a runbook. */
@@ -19,11 +24,6 @@ const EXTRA = [
   "stock-mass-zero.md",
   "supplier-errors.md",
   "webhook-failures.md",
-  "dispute.md",
-  "shipment-after-cancel.md",
-  "oversell.md",
-  "backup-stale.md",
-  "oss-threshold.md",
 ]
 
 const ruleIds = (): string[] => {

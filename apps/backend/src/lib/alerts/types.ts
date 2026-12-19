@@ -13,6 +13,11 @@ export type AlertRuleId =
   | "reconciliation_mismatch"
   | "support_backlog"
   | "governance_pause"
+  | "dispute_opened"
+  | "shipment_after_cancel"
+  | "oversell"
+  | "oss_threshold"
+  | "backup_stale"
 
 /** Snapshot of facts collected by the caller (probe, job). Missing = unknown. */
 export type Signals = {
@@ -30,6 +35,17 @@ export type Signals = {
   support_oldest_minutes?: number
   /** Active governance pauses (scope names). */
   active_pauses?: string[]
+  /** Open Stripe disputes (chargebacks) not yet answered. */
+  open_disputes?: number
+  /** Open cancellation_conflict exceptions (supplier shipped a cancelled order). */
+  open_shipment_after_cancel?: number
+  /** Open inventory_shortage exceptions (sold more than the supplier has). */
+  open_oversell?: number
+  /** EU distance sales this year as basis points of the OSS threshold (10000 = 100 %). */
+  oss_threshold_bp?: number
+  /** Hours since the last successful backup; unknown when not collected. */
+  backup_age_hours?: number
+  backup_failed_marker?: boolean
 }
 
 export type AlertCondition = {

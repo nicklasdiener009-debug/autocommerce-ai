@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto"
+import { existsSync, statSync } from "node:fs"
 import type { MedusaContainer } from "@medusajs/framework/types"
 import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
 import { formatLog } from "../log"
@@ -128,6 +129,23 @@ export async function recordJobFailure(c: MedusaContainer, job: string) {
   }
 }
 
+/** Optional: BACKUP_STATUS_FILE (mtime = last success) and BACKUP_FAILED_FILE (marker). Unset = unknown. */
+export function backupSignals(
+  env: Record<string, string | undefined> = process.env
+): Pick<Signals, "backup_age_hours" | "backup_failed_marker"> {
+  const out: Pick<Signals, "backup_age_hours" | "backup_failed_marker"> = {}
+  try {
+    if (env.BACKUP_STATUS_FILE)
+      out.backup_age_hours = Math.floor(
+        (Date.now() - statSync(env.BACKUP_STATUS_FILE).mtimeMs) / 3_600_000
+      )
+  } catch {
+    out.backup_age_hours = Number.MAX_SAFE_INTEGER
+  }
+  if (env.BACKUP_FAILED_FILE) out.backup_failed_marker = existsSync(env.BACKUP_FAILED_FILE)
+  return out
+}
+
 const CASE_OPEN = ["new", "open", "escalated", "waiting_internal"] as const
 
 export async function collectSignals(
@@ -158,6 +176,8 @@ export async function collectSignals(
   let payment = 0
   let refund = 0
   let recon = 0
+  let oversell = 0
+  let afterCancel = 0
   let supportOpen = 0
   let oldest = 0
   for (const st of stores) {
@@ -167,6 +187,8 @@ export async function collectSignals(
     payment += await count("payment_uncertain")
     refund += await count("refund_failed")
     recon += await count("reconciliation_discrepancy")
+    oversell += await count("inventory_shortage")
+    afterCancel += await count("cancellation_conflict")
     for (const status of CASE_OPEN) {
       const r = await support.listCases(st.id, { status }, { limit: 1 })
       supportOpen += r.count
@@ -185,6 +207,9 @@ export async function collectSignals(
   s.open_payment_exceptions = payment
   s.open_refund_exceptions = refund
   s.reconciliation_discrepancies = recon
+  s.open_oversell = oversell
+  s.open_shipment_after_cancel = afterCancel
+  Object.assign(s, backupSignals())
   s.support_open = supportOpen
   s.support_oldest_minutes = Math.floor(oldest)
 

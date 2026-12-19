@@ -18,10 +18,10 @@ A unit test (`apps/backend/src/lib/alerts/__tests__/runbooks.unit.spec.ts`) fail
 | Supplier stock feed held (mass zero) | log `supplier_stock_mass_zero_held` | [stock-mass-zero.md](stock-mass-zero.md) |
 | Supplier sync or HTTP errors | log `supplier_sync.*` | [supplier-errors.md](supplier-errors.md) |
 | Stripe webhook failures | log `webhook.*`, `payment.*` | [webhook-failures.md](webhook-failures.md) |
-| Dispute opened | exception / webhook `dispute` | [dispute.md](dispute.md) |
-| Supplier shipped after cancel | planned | [shipment-after-cancel.md](shipment-after-cancel.md) |
-| Oversell | planned | [oversell.md](oversell.md) |
-| Backup stale or failed | probe rule | [backup-stale.md](backup-stale.md) |
-| OSS threshold near | planned | [oss-threshold.md](oss-threshold.md) |
+| Dispute opened | `dispute_opened` | [dispute.md](dispute.md) |
+| Supplier shipped after cancel | `shipment_after_cancel` | [shipment-after-cancel.md](shipment-after-cancel.md) |
+| Oversell | `oversell` | [oversell.md](oversell.md) |
+| Backup stale or failed | `backup_stale` | [backup-stale.md](backup-stale.md) |
+| OSS threshold near | `oss_threshold` | [oss-threshold.md](oss-threshold.md) |
 
-"planned" means the alert signal is not a rule in `main` yet; the page says what to do when the signal appears or when you notice the condition by hand.
+Rules whose signal source is not wired yet (`open_disputes`, `oss_threshold_bp`) stay quiet until it is; backup age needs `BACKUP_STATUS_FILE` and `BACKUP_FAILED_FILE` set.
