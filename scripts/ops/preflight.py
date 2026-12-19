@@ -34,6 +34,9 @@ import re
 import sys
 from pathlib import Path
 
+# python3 -I drops the script folder from sys.path: legal_seller_check lives next to this file
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
 MIN_SECRET_LEN = 32
 LIVE_KEY_RE = re.compile(r"(?:sk|rk)_live_")
 PK_LIVE_RE = re.compile(r"pk_live_")

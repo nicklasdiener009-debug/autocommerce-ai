@@ -54,9 +54,12 @@ def table(head: list[str], rows: list[list[str]], empty: str) -> str:
 
 
 def ledger_open(ledger: Path) -> list[list[str]]:
+    unreadable = [["ledger", "UNREADABLE", "", "", "ledger unreadable: status of open work unknown"]]
     if not ledger.is_file():
-        return []
+        return unreadable
     r = subprocess.run([sys.executable, str(ROOT / "scripts/org/ledger.py"), "status", "--open", "--file", str(ledger)], capture_output=True, text=True)
+    if r.returncode != 0:
+        return unreadable
     rows = []
     for line in r.stdout.splitlines()[1:]:
         if line.startswith("FAIL=") or not line.strip():

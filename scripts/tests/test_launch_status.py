@@ -23,6 +23,26 @@ class LaunchStatus(unittest.TestCase):
         self.assertIn("no open pull requests", page)
         self.assertIn("nothing open", page)
 
+    def test_unreadable_ledger_is_not_nothing_open(self):
+        import tempfile
+        rows = ls.ledger_open(Path(tempfile.gettempdir()) / "no-such-ledger.jsonl")
+        self.assertEqual(rows[0][1], "UNREADABLE")
+        page = ls.render(GNG, [], rows, "now")
+        self.assertIn("ledger unreadable", page)
+        self.assertNotIn("nothing open", page)
+
+    def test_failing_ledger_command_is_unreadable(self):
+        import tempfile, os
+        with tempfile.NamedTemporaryFile("w", suffix=".jsonl", delete=False) as f:
+            f.write("not json\n")
+        try:
+            real = ls.subprocess.run
+            ls.subprocess.run = lambda *a, **k: ls.subprocess.CompletedProcess(a, 1, "", "boom")
+            self.assertEqual(ls.ledger_open(Path(f.name))[0][1], "UNREADABLE")
+        finally:
+            ls.subprocess.run = real
+            os.unlink(f.name)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -222,6 +222,30 @@ class PreflightTest(unittest.TestCase):
         for n in ("ORDER_LINK_SECRET", "LEGAL_SELLER_VAT_ID", "REDIS_URL"):
             self.assertEqual(st[n], "BLOCK")
 
+    def _run_isolated(self, env):
+        import os, subprocess
+        with tempfile.NamedTemporaryFile("w", suffix=".env", delete=False) as f:
+            f.write("".join(f"{k}={v}\n" for k, v in env.items()))
+        try:
+            return subprocess.run([sys.executable, "-I", str(ROOT / "scripts" / "ops" / "preflight.py"), f.name],
+                                  capture_output=True, text=True, cwd=tempfile.gettempdir())
+        finally:
+            os.unlink(f.name)
+
+    def test_documented_invocation_python_dash_I_does_not_crash(self):
+        # IR-W2-205 H1: -I drops the script folder from sys.path; the import must still work
+        r = self._run_isolated(good_env())
+        self.assertNotIn("failed unexpectedly", r.stderr)
+        self.assertIn(r.returncode, (0, 1), r.stdout + r.stderr)
+
+    def test_dash_I_prints_legal_hint_and_blocks_on_incomplete_seller(self):
+        env = good_env()
+        del env["LEGAL_SELLER_VAT_ID"]
+        r = self._run_isolated(env)
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("legal seller incomplete", r.stdout)
+        self.assertNotIn("failed unexpectedly", r.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()
