@@ -1,5 +1,6 @@
 import { Modules } from "@medusajs/framework/utils"
 import {
+  LINK_CHUNK,
   MedusaStorePrices,
   STORE_PRICE_GATEWAY_KEY,
   log,
@@ -234,13 +235,21 @@ describe("MedusaStorePrices.stores and listPriced (FINAL-03)", () => {
     ]
     const reg = c(rows, null) as any
     const base = reg.resolve
-    const graph = async () => ({
-      data: [
-        { id: "v1", price_set: { id: "pset_1" } },
-        { id: "v2", price_set: { id: "pset_2" } },
-        { id: "v3", price_set: null },
-      ],
-    })
+    const links = [
+      { variant_id: "v1", price_set_id: "pset_1" },
+      { variant_id: "v2", price_set_id: "pset_2" },
+      { variant_id: "v3", price_set_id: "pset_other" },
+    ]
+    const calls: any[] = []
+    // L4: only the link rows of the price sets found are read
+    const graph = async (q: any) => {
+      calls.push(q)
+      return {
+        data: links.filter((l) =>
+          q.filters.price_set_id.includes(l.price_set_id)
+        ),
+      }
+    }
     const container = {
       resolve: (k: string) =>
         k === "query"
@@ -257,8 +266,98 @@ describe("MedusaStorePrices.stores and listPriced (FINAL-03)", () => {
       { variant_id: "v1", region_id: null, amount_minor: 2500 },
       { variant_id: "v2", region_id: "reg_nl", amount_minor: 3000 },
     ])
+    expect(calls).toEqual([
+      {
+        entity: "product_variant_price_set",
+        fields: ["variant_id", "price_set_id"],
+        filters: { price_set_id: ["pset_1", "pset_2", "pset_9"] },
+      },
+    ])
     expect(await g.stores()).toEqual([
       expect.objectContaining({ id: "acstore_a", currency: "eur" }),
+    ])
+  })
+})
+
+describe("MedusaStorePrices.listPriced reads links per price set in chunks (IR-W2-273 L4)", () => {
+  const rowsFor = (n: number) =>
+    Array.from({ length: n }, (_, i) => ({
+      price_set_id: `pset_${String(i).padStart(4, "0")}`,
+      currency_code: "eur",
+      amount: 10,
+      price_rules: [],
+    }))
+  const make = (rows: any[], graph: (q: any) => Promise<{ data: any[] }>) => {
+    const base = (c(rows, null) as any).resolve
+    return new MedusaStorePrices({
+      resolve: (k: string) =>
+        k === "query"
+          ? { graph }
+          : k === "store_launch"
+            ? { getStore: async () => store, listStores: async () => [store] }
+            : base(k),
+    })
+  }
+
+  it("never scans all variants: one filtered query per chunk, every price set once", async () => {
+    const n = LINK_CHUNK * 2 + 1
+    const seen: string[] = []
+    const calls: any[] = []
+    const g = make(rowsFor(n), async (q) => {
+      calls.push(q)
+      expect(q.entity).toBe("product_variant_price_set")
+      expect(q.filters.price_set_id.length).toBeLessThanOrEqual(LINK_CHUNK)
+      seen.push(...q.filters.price_set_id)
+      return {
+        data: q.filters.price_set_id.map((id: string) => ({
+          variant_id: `v_${id}`,
+          price_set_id: id,
+        })),
+      }
+    })
+    const out = await g.listPriced("acstore_a")
+    expect(calls).toHaveLength(3)
+    expect(new Set(seen).size).toBe(n)
+    expect(seen).toHaveLength(n)
+    expect(out).toHaveLength(n)
+    expect(out[0]).toEqual({
+      variant_id: "v_pset_0000",
+      region_id: null,
+      amount_minor: 1000,
+    })
+  })
+
+  it("no store prices = no query; a failed link read propagates (fail closed, no partial list)", async () => {
+    let called = 0
+    const none = make([], async () => {
+      called++
+      return { data: [] }
+    })
+    expect(await none.listPriced("acstore_a")).toEqual([])
+    expect(called).toBe(0)
+    let n = 0
+    const failing = make(rowsFor(LINK_CHUNK + 1), async (q) => {
+      if (++n === 2) throw new Error("db down")
+      return {
+        data: q.filters.price_set_id.map((id: string) => ({
+          variant_id: `v_${id}`,
+          price_set_id: id,
+        })),
+      }
+    })
+    await expect(failing.listPriced("acstore_a")).rejects.toThrow("db down")
+  })
+
+  it("ignores link rows without a variant id or for a price set it did not ask for", async () => {
+    const g = make(rowsFor(1), async () => ({
+      data: [
+        { variant_id: null, price_set_id: "pset_0000" },
+        { variant_id: "v_x", price_set_id: "pset_unknown" },
+        { variant_id: "v_ok", price_set_id: "pset_0000" },
+      ],
+    }))
+    expect(await g.listPriced("acstore_a")).toEqual([
+      { variant_id: "v_ok", region_id: null, amount_minor: 1000 },
     ])
   })
 })

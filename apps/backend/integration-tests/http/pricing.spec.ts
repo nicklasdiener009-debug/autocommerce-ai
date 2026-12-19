@@ -1060,6 +1060,21 @@ medusaIntegrationTestRunner({
             (e: any) => e.reason_code === "cost_data_missing"
           )
         ).toBe(true)
+        // IR-W2-273 L1: unproposed variants share one store exception
+        const storeExc = exceptions.opened.filter(
+          (e: any) =>
+            e.reason_code === "cost_data_missing" &&
+            e.subject_type === "pricing_store" &&
+            e.subject_id === storeA
+        )
+        expect(storeExc).toHaveLength(1)
+        expect(
+          exceptions.opened.filter(
+            (e: any) =>
+              e.subject_type === "pricing_alert" &&
+              e.evidence?.reason === "no_proposal"
+          )
+        ).toEqual([])
         expect(
           await pricing.heldVariants(storeA, [bare, "variant_not_priced"])
         ).toEqual([bare])
@@ -1136,6 +1151,30 @@ medusaIntegrationTestRunner({
         expect(
           await pricing.refundRateStats(storeB, other.sales_channel_id, since)
         ).toMatchObject({ refunded_orders: 1 })
+        // IR-W2-273 L3: the end of the window is exclusive and lags behind
+        // now; these orders are newer than the end, so nothing is counted
+        const lagged = new Date(now.getTime() - 3_600_000)
+        expect(
+          await pricing.refundRateStats(
+            storeA,
+            store.sales_channel_id,
+            new Date(lagged.getTime() - 30 * 86_400_000),
+            lagged
+          )
+        ).toEqual({ orders: 0, refunded_orders: 0 })
+        // an end after the orders counts the same as the open window
+        expect(
+          await pricing.refundRateStats(
+            storeA,
+            store.sales_channel_id,
+            since,
+            new Date(Date.now() + 60_000)
+          )
+        ).toEqual(a)
+        // an empty or inverted window fails closed
+        await expect(
+          pricing.refundRateStats(storeA, store.sales_channel_id, since, since)
+        ).rejects.toMatchObject({ code: "invalid_request" })
         expect(o3).toBeTruthy()
 
         const line = (

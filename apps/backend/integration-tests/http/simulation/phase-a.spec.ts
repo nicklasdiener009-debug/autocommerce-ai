@@ -94,6 +94,7 @@ const STORE_B = "sc_simulation_store_b"
 const FROM = "2026-01-01T00:00:00.000Z"
 const TO = "2100-01-01T00:00:00.000Z"
 const SO = "/admin/ac/supplier-orders"
+const PP_REFUNDS = "/admin/ac/post-purchase/refunds"
 
 const scenario = new SimulationRecorder(
   "Phase A: PROMPT-009 controlled scenario (owner prompt 26, steps 1-13)",
@@ -216,6 +217,7 @@ medusaIntegrationTestRunner({
     let seed: SeedResult
     let STORE_A = ""
     let admin: { headers: Record<string, string> }
+    let approver: { headers: Record<string, string> }
     let apiKey: { headers: Record<string, string> }
     const ok = { validateStatus: () => true }
     const connector = () => sharedSimulationConnector()
@@ -440,6 +442,31 @@ medusaIntegrationTestRunner({
               actor_type: "user",
               auth_identity_id: identity.id,
               app_metadata: { user_id: user.id },
+            },
+            { secret: TEST_ENV.JWT_SECRET, expiresIn: "1d" }
+          )}`,
+        },
+      }
+      // A second admin user decides approvals (four eyes: the requester
+      // cannot approve their own request).
+      const email2 = "simulation-approver@example.test"
+      const user2 = await container
+        .resolve(Modules.USER)
+        .createUsers({ email: email2 })
+      const identity2 = await container
+        .resolve(Modules.AUTH)
+        .createAuthIdentities({
+          provider_identities: [{ provider: "emailpass", entity_id: email2 }],
+          app_metadata: { user_id: user2.id },
+        })
+      approver = {
+        headers: {
+          authorization: `Bearer ${generateJwtToken(
+            {
+              actor_id: user2.id,
+              actor_type: "user",
+              auth_identity_id: identity2.id,
+              app_metadata: { user_id: user2.id },
             },
             { secret: TEST_ENV.JWT_SECRET, expiresIn: "1d" }
           )}`,
@@ -794,6 +821,107 @@ medusaIntegrationTestRunner({
           ],
 
           [
+            "A-12",
+            async (ev) => {
+              // A Stripe TEST refund through the real refund route, the real
+              // governance module and the real Stripe refund executor, which
+              // talks to the Stripe FIXTURE (stand-in, labelled).
+              // refund.execute is level 0 (disabled) by default and has no
+              // simulation level, so this test store opts in at level 3
+              // (continue with a valid approval) like an operator would.
+              const lvl = await apost("/admin/ac/governance/autonomy", {
+                action: "refund.execute",
+                store_id: STORE_A,
+                level: 3,
+                decision_ref: "D-020",
+              })
+              expect(lvl.status).toBe(201)
+              const c = await paidOrder()
+              const { data } = await query().graph({
+                entity: "order",
+                fields: ["total"],
+                filters: { id: c.order_id },
+              })
+              const captured = majorToMinor(data[0].total, "eur")!
+              const amount = Math.floor(captured / 2)
+              const created = await apost(PP_REFUNDS, {
+                store_id: STORE_A,
+                order_id: c.order_id,
+                amount_minor: amount,
+                currency: "eur",
+                reason_code: "goodwill",
+                idempotency_key: `sim-a12-${c.order_id}`,
+              })
+              ev(
+                `refund request created: HTTP ${created.status}, status ${created.data.refund?.status}, ${amount} of ${captured} eur minor`
+              )
+              expect(created.status).toBe(201)
+              const id = created.data.refund.id
+              let ex = await apost(`${PP_REFUNDS}/${id}/execute`, {
+                store_id: STORE_A,
+              })
+              ev(
+                `execute without approval: HTTP ${ex.status} ${JSON.stringify(ex.data).slice(0, 300)}, fixture refunds ${stripe.refunds.size}`
+              )
+              if (ex.status === 403 && ex.data.code === "approval_required") {
+                // Real governance asks for a human decision on a refund; a
+                // second admin approves, then the same refund executes.
+                const aid = ex.data.approval_request_id
+                expect(aid).toBeTruthy()
+                expect(stripe.refunds.size).toBe(0)
+                const dec = await apost(
+                  `/admin/ac/governance/approvals/${aid}/decide`,
+                  {
+                    store_id: STORE_A,
+                    decision: "approved",
+                    reason_code: "within_policy",
+                  },
+                  approver
+                )
+                ev(`second admin approved ${aid}: HTTP ${dec.status}`)
+                expect(dec.status).toBe(200)
+                ex = await apost(`${PP_REFUNDS}/${id}/execute`, {
+                  store_id: STORE_A,
+                  approval_id: aid,
+                })
+              }
+              ev(
+                `execute: HTTP ${ex.status}, refund status ${ex.data.refund?.status}, fixture refunds ${stripe.refunds.size}`
+              )
+              expect(ex.status).toBe(200)
+              expect(ex.data.refund.status).toBe("succeeded")
+              expect(stripe.refunds.size).toBe(1)
+              const [fx] = [...stripe.refunds.values()]
+              expect(fx.amount).toBe(amount)
+              const path = `/admin/ac/finance/entries?store_id=${STORE_A}&order_id=${c.order_id}`
+              let entries = await aget(path)
+              for (let i = 0; i < 40 && entries.data.count < 2; i++) {
+                await new Promise((r) => setTimeout(r, 250))
+                entries = await aget(path)
+              }
+              const refundEntries = (entries.data.entries as any[]).filter(
+                (e) => e.kind === "customer_refund_ref"
+              )
+              expect(refundEntries.map((e) => Number(e.amount_minor))).toEqual([
+                -amount,
+              ])
+              const run = await apost("/admin/ac/finance/reconciliations", {
+                store_id: STORE_A,
+                from: FROM,
+                to: TO,
+                order_ids: [c.order_id],
+              })
+              const mine = (run.data.discrepancies as any[]).filter(
+                (d) => d.order_id === c.order_id
+              )
+              ev(
+                `ledger customer_refund_ref ${-amount} written; recon-v1 discrepancies for the order: ${mine.map((d) => d.code).join(",") || "none"}`
+              )
+              expect(mine).toEqual([])
+            },
+          ],
+
+          [
             "A-13",
             async (ev) => {
               // Since AG-009-02c the ledger producers (subscribers) write the
@@ -1033,7 +1161,70 @@ medusaIntegrationTestRunner({
         )
       })
 
-      step(adversarial, "X-05", async () => {})
+      step(adversarial, "X-05", async (ev) => {
+        const lvl = await apost("/admin/ac/governance/autonomy", {
+          action: "refund.execute",
+          store_id: STORE_A,
+          level: 3,
+          decision_ref: "D-020",
+        })
+        expect(lvl.status).toBe(201)
+        const refundsBefore = stripe.refunds.size
+        const p = await paidOrder()
+        const { data } = await query().graph({
+          entity: "order",
+          fields: ["total"],
+          filters: { id: p.order_id },
+        })
+        const captured = majorToMinor(data[0].total, "eur")!
+        const req = (amount: number, key: string) =>
+          apost(PP_REFUNDS, {
+            store_id: STORE_A,
+            order_id: p.order_id,
+            amount_minor: amount,
+            currency: "eur",
+            reason_code: "goodwill",
+            idempotency_key: key,
+          })
+        const first = await req(captured - 100, `sim-x05-a-${p.order_id}`)
+        expect(first.status).toBe(201)
+        const over = await req(101, `sim-x05-b-${p.order_id}`)
+        expect([over.status, over.data.code]).toEqual([
+          409,
+          "refund_exceeds_captured",
+        ])
+        const repeat = await req(captured - 100, `sim-x05-a-${p.order_id}`)
+        expect([repeat.status, repeat.data.refund.id]).toEqual([
+          200,
+          first.data.refund.id,
+        ])
+        // Six concurrent requests of 60 against the 100 that is left: the
+        // committed amounts never exceed the captured money.
+        const race = await Promise.all(
+          Array.from({ length: 6 }, (_, i) =>
+            req(60, `sim-x05-race-${i}-${p.order_id}`)
+          )
+        )
+        const accepted = race.filter((r) => r.status === 201)
+        ev(
+          `captured ${captured}; ${captured - 100} requested; over by 1: 409 refund_exceeds_captured; repeat of the same key: 200 same refund; 6 concurrent 60 requests: ${accepted.length} accepted, statuses ${race.map((r) => r.status).join(",")}`
+        )
+        expect(accepted).toHaveLength(1)
+        for (const r of race.filter((r) => r.status !== 201))
+          expect([r.status, r.data.code]).toEqual([
+            409,
+            "refund_exceeds_captured",
+          ])
+        const list = await aget(
+          `${PP_REFUNDS}?store_id=${STORE_A}&order_id=${p.order_id}`
+        )
+        const committed = (list.data.refunds as any[]).reduce(
+          (n, r) => n + Number(r.amount_minor),
+          0
+        )
+        expect(committed).toBeLessThanOrEqual(captured)
+        expect(stripe.refunds.size).toBe(refundsBefore)
+      })
 
       step(adversarial, "X-06", async (ev) => {
         const p = await paidOrder()
