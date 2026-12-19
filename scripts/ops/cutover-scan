@@ -1,0 +1,211 @@
+#!/usr/bin/env python3
+"""Cutover scan (B166-04): list seed, simulation, test-mode and fixture rows in a DB.
+
+READ ONLY. Every query runs through psql inside a read-only transaction
+(``default_transaction_read_only=on``) and only SELECTs. The script never
+deletes or updates anything; it prints the cleanup steps for a human to
+review and run. Row contents are never printed (counts and ids only; no
+e-mail addresses, no payment data).
+
+Output follows preflight.py: one line per check, ``OK`` / ``WARN`` / ``BLOCK``.
+Exit 0 if no BLOCK, 1 if any BLOCK, 2 on a usage or connection error, so a
+go-live check can call it like preflight.py. ``--env-file`` optionally also
+checks the env switches that leak test behaviour into production.
+
+Usage:
+  python3 -I scripts/ops/cutover-scan --db postgres://... [--env-file FILE] [--json]
+  (DATABASE_URL is used when --db is missing; the value is never printed.)
+
+Needs the ``psql`` client. Python 3.11+ standard library only.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+# (id, level, title, count SQL, ids SQL or None, cleanup steps)
+# level BLOCK: must be gone/changed before the first real order; WARN: review.
+CHECKS = [
+    ("budget-seed-limits", "BLOCK",
+     "seeded governance budget limits (set_by system:seed, EUR 10,000 per category)",
+     "select count(*) from budget_limit where set_by = 'system:seed' and deleted_at is null",
+     "select id from budget_limit where set_by = 'system:seed' and deleted_at is null order by id limit 20",
+     "Owner sets real limits through the governance admin screen (new budget_limit version with set_by = the owner and a decision_ref). Never edit the seed row; a higher version wins. Keep the simulation accounts for dry runs."),
+    ("budget-real-missing", "BLOCK",
+     "no real-mode budget account has a non-seed limit",
+     "select case when exists (select 1 from budget_account a join budget_limit l on l.account_id = a.id and l.deleted_at is null where a.mode = 'real' and a.deleted_at is null and l.set_by <> 'system:seed') then 0 else 1 end",
+     None,
+     "Create real budget accounts and limits for the categories you enable (default is fail closed: no limit means no spend)."),
+    ("sim-approvals-pending", "WARN",
+     "pending governance approvals created in simulation mode",
+     "select count(*) from action_approval where effect_mode = 'simulation' and decision = 'pending' and deleted_at is null",
+     "select id from action_approval where effect_mode = 'simulation' and decision = 'pending' and deleted_at is null order by id limit 20",
+     "Reject them in the admin approvals screen so nobody approves a simulated action by mistake."),
+    ("supplier-sim-orders", "BLOCK",
+     "supplier orders with connector_kind = simulation",
+     "select count(*) from supplier_order where connector_kind = 'simulation' and deleted_at is null",
+     "select id from supplier_order where connector_kind = 'simulation' and deleted_at is null order by id limit 20",
+     "Export them for the audit trail first (reports), then archive or cancel through the order-ops flow. Do not hard-delete orders that touched the ledger. Make sure the real supplier connector is configured so new orders are not simulated."),
+    ("supplier-sim-shipments", "BLOCK",
+     "shipments with connector_kind = simulation",
+     "select count(*) from shipment where connector_kind = 'simulation' and deleted_at is null",
+     "select id from shipment where connector_kind = 'simulation' and deleted_at is null order by id limit 20",
+     "Same as supplier orders: keep for audit, exclude from customer tracking, never send as real tracking."),
+    ("suppliers-fixture", "WARN",
+     "supplier rows that look like fixtures (id or name contains sim/demo/test/fixture/sample)",
+     "select count(*) from supplier where deleted_at is null and (id ~* '(sim|demo|test|fixture|sample)' or name ~* '(sim|demo|test|fixture|sample)')",
+     "select id from supplier where deleted_at is null and (id ~* '(sim|demo|test|fixture|sample)' or name ~* '(sim|demo|test|fixture|sample)') order by id limit 20",
+     "Set status to inactive in the supplier admin, delete their offers via the supplier-catalogue flow, and add the real supplier."),
+    ("ledger-test-source", "BLOCK",
+     "ledger entries with source simulation or stripe_test",
+     "select count(*) from financial_entry where source in ('simulation', 'stripe_test') and deleted_at is null",
+     "select id from financial_entry where source in ('simulation', 'stripe_test') and deleted_at is null order by id limit 20",
+     "The ledger is append only: never delete. Mark the cutover date, run the accountant export with --since the cutover date, and record in the reconciliation notes that earlier entries are test data."),
+    ("marketing-sim", "WARN",
+     "marketing plans or campaigns of kind simulation",
+     "select (select count(*) from campaign where kind = 'simulation' and deleted_at is null) + (select count(*) from marketing_plan where kind = 'simulation' and deleted_at is null)",
+     None,
+     "Archive them in the marketing admin. Real campaigns need kind real and an approved advertising budget."),
+    ("demo-products", "BLOCK",
+     "demo catalogue products (handle demo-*, metadata demo=true)",
+     "select count(*) from product where deleted_at is null and (handle like 'demo-%' or metadata->>'demo' = 'true')",
+     "select id from product where deleted_at is null and (handle like 'demo-%' or metadata->>'demo' = 'true') order by id limit 20",
+     "Unpublish (status draft) and remove from the sales channel, or soft-delete with the Medusa admin. Orders for them stay for audit."),
+    ("demo-sales-channels", "WARN",
+     "sales channels with metadata demo or test_configuration",
+     "select count(*) from sales_channel where deleted_at is null and (metadata->>'demo' = 'true' or metadata->>'test_configuration' = 'true')",
+     "select id from sales_channel where deleted_at is null and (metadata->>'demo' = 'true' or metadata->>'test_configuration' = 'true') order by id limit 20",
+     "Create the real store through store-launch setup; retire the demo channel and revoke its publishable API key."),
+    ("demo-api-keys", "WARN",
+     "publishable API keys not revoked (re-run after cutover; rotate the demo key)",
+     "select count(*) from api_key where deleted_at is null and revoked_at is null and type = 'publishable' and title ~* '(demo|test|staging)'",
+     "select id from api_key where deleted_at is null and revoked_at is null and type = 'publishable' and title ~* '(demo|test|staging)' order by id limit 20",
+     "Revoke in the Medusa admin (Settings, Publishable API keys) and put the new key into the storefront env."),
+    ("shipping-zero-demo", "WARN",
+     "shipping options priced EUR 0 from the demo seed",
+     "select count(*) from shipping_option where deleted_at is null and (name ~* 'demo' or metadata->>'demo' = 'true')",
+     None,
+     "Replace with the real shipping option prices (market-and-checkout-rules.md) before the first order."),
+    ("test-admin-users", "BLOCK",
+     "admin users with a reserved or test e-mail domain (example.*, .test, localhost, mailinator)",
+     "select count(*) from \"user\" where deleted_at is null and email ~* '(@example\\.|\\.test$|\\.invalid$|\\.local$|localhost|mailinator|@test\\.)'",
+     "select id from \"user\" where deleted_at is null and email ~* '(@example\\.|\\.test$|\\.invalid$|\\.local$|localhost|mailinator|@test\\.)' order by id limit 20",
+     "Create the real admin with MFA first, then remove test users in Medusa admin (Settings, Users) and delete their emailpass auth identities. Never keep a user with a known password."),
+    ("test-customers-orders", "WARN",
+     "orders placed with reserved or test e-mail domains",
+     "select count(*) from \"order\" where deleted_at is null and email ~* '(@example\\.|\\.test$|\\.invalid$|mailinator|@test\\.)'",
+     "select id from \"order\" where deleted_at is null and email ~* '(@example\\.|\\.test$|\\.invalid$|mailinator|@test\\.)' order by id limit 20",
+     "Keep for audit but cancel or archive; exclude from revenue reports (accountant export uses the cutover date). Never send customer mail to them."),
+    ("stripe-test-refs", "BLOCK",
+     "payment sessions holding Stripe test references (cs_test_, pi_test, whsec_test)",
+     "select count(*) from payment_session where deleted_at is null and data::text ~ '(cs_test_|pi_test|whsec_test)'",
+     "select id from payment_session where deleted_at is null and data::text ~ '(cs_test_|pi_test|whsec_test)' order by id limit 20",
+     "Cancel open sessions and keep the rows for audit. Switch the Stripe keys only with the live guard approved by the owner (STRIPE_LIVE_APPROVED path in go-live-checklist.md), and re-register the webhook with refund.failed and charge.refund.updated."),
+]
+
+# Env switches (name, test, level, text, fix)
+def env_checks(env: dict[str, str]):
+    out = []
+    def add(i, level, title, fix):
+        out.append((i, level, title, fix))
+    key = env.get("STRIPE_TEST_SECRET_KEY", "")
+    if key.startswith(("sk_test_", "rk_test_")):
+        add("env-stripe-test-key", "BLOCK", "STRIPE_TEST_SECRET_KEY is a test key",
+            "Owner approves live mode first; then use the live key per the guard in docs/operations/go-live-checklist.md.")
+    if env.get("STOREFRONT_INDEXING", "") != "1":
+        add("env-seo-noindex", "WARN", "STOREFRONT_INDEXING is not 1 (storefront stays noindex)",
+            "Set STOREFRONT_INDEXING=1 only at the real launch (SEO tags behind the env switch, default off).")
+    if env.get("AC_ENVIRONMENT", "").lower() in ("staging", "dev", "development", "test", ""):
+        add("env-label", "WARN", "AC_ENVIRONMENT is not production",
+            "Set AC_ENVIRONMENT=production.")
+    if env.get("NODE_ENV", "") != "production":
+        add("env-node-env", "BLOCK", "NODE_ENV is not production", "Set NODE_ENV=production.")
+    if env.get("SEED_SECOND_STORE", "") not in ("", "0"):
+        add("env-seed-store", "WARN", "SEED_SECOND_STORE is set", "Remove it; do not run seed:demo on production.")
+    return out
+
+def parse_env(path: Path) -> dict[str, str]:
+    env: dict[str, str] = {}
+    for line in path.read_text().splitlines():
+        m = re.match(r"\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)=(.*)$", line)
+        if m and not line.lstrip().startswith("#"):
+            env[m.group(1)] = m.group(2).strip().strip("'\"")
+    return env
+
+def run_sql(db: str, sql: str) -> list[str]:
+    """One SELECT through psql in a read-only session. Returns output lines."""
+    if not re.match(r"^\s*select\b", sql, re.I):
+        raise ValueError("only SELECT statements are allowed")
+    envp = dict(os.environ)
+    envp["PGOPTIONS"] = "-c default_transaction_read_only=on -c statement_timeout=15000"
+    p = subprocess.run(["psql", "-X", "-q", "-t", "-A", "-v", "ON_ERROR_STOP=1", db, "-c", sql],
+                       capture_output=True, text=True, env=envp, timeout=60)
+    if p.returncode != 0:
+        raise RuntimeError(" ".join(p.stderr.split()) or "psql failed")
+    return [l for l in p.stdout.splitlines() if l.strip()]
+
+MISSING = re.compile(r"(does not exist|undefined (table|column))", re.I)
+
+def scan(runner, checks=CHECKS):
+    """runner(sql) -> list of lines. Returns list of result dicts."""
+    results = []
+    for cid, level, title, count_sql, ids_sql, fix in checks:
+        try:
+            n = int(runner(count_sql)[0])
+        except RuntimeError as e:
+            if MISSING.search(str(e)):
+                results.append({"id": cid, "status": "SKIP", "title": title, "count": None,
+                                "ids": [], "fix": fix, "note": "table or column missing in this schema"})
+                continue
+            raise
+        ids: list[str] = []
+        if n and ids_sql:
+            ids = runner(ids_sql)
+        status = "OK" if n == 0 else level
+        results.append({"id": cid, "status": status, "title": title, "count": n,
+                        "ids": ids, "fix": fix, "note": ""})
+    return results
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--db", help="Postgres URL (default: $DATABASE_URL); never printed")
+    ap.add_argument("--env-file", help="also check env switches in this file")
+    ap.add_argument("--json", action="store_true", help="machine readable output")
+    a = ap.parse_args(argv)
+    db = a.db or os.environ.get("DATABASE_URL", "")
+    if not db:
+        print("usage error: give --db or set DATABASE_URL", file=sys.stderr)
+        return 2
+    try:
+        results = scan(lambda sql: run_sql(db, sql))
+    except (RuntimeError, ValueError, OSError, subprocess.TimeoutExpired) as e:
+        print(f"connection or query error: {e}", file=sys.stderr)
+        return 2
+    for i, level, title, fix in (env_checks(parse_env(Path(a.env_file))) if a.env_file else []):
+        results.append({"id": i, "status": level, "title": title, "count": None,
+                        "ids": [], "fix": fix, "note": ""})
+    if a.json:
+        print(json.dumps(results, indent=2))
+    else:
+        for r in results:
+            c = "" if r["count"] is None else f" ({r['count']})"
+            print(f"{r['status']:5} {r['id']}: {r['title']}{c}")
+            if r["note"]:
+                print(f"      note: {r['note']}")
+            if r["ids"]:
+                print(f"      ids: {', '.join(r['ids'])}")
+        todo = [r for r in results if r["status"] in ("BLOCK", "WARN")]
+        if todo:
+            print("\nCleanup steps (nothing was changed; review, then do each step by hand):")
+            for n, r in enumerate(todo, 1):
+                print(f"{n}. [{r['status']}] {r['id']}: {r['fix']}")
+    return 1 if any(r["status"] == "BLOCK" for r in results) else 0
+
+if __name__ == "__main__":
+    sys.exit(main())
