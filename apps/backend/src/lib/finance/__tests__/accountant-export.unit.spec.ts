@@ -225,6 +225,27 @@ describe("accountant export", () => {
     ])
     expect(files["manifest.txt"]).toContain("documents=3")
     expect(files["manifest.txt"]).not.toContain("placeholder")
+    expect(files["manifest.txt"]).toContain("vat_scheme=undecided")
+    // B162-05: the OSS column follows the owner's recorded VAT scheme.
+    const vatRows = (vat_scheme: "oss_union" | "none") =>
+      buildAccountantExport({
+        store_id: "sc_a",
+        month: "2026-11",
+        entries: [],
+        documents: [doc({}), de, credit, outside],
+        vat_scheme,
+      })
+        .files["vat-by-country.csv"].trim()
+        .split("\r\n")
+        .slice(1)
+    expect(vatRows("oss_union")).toEqual([
+      "DE,1900,EUR,10000,1900,11900,yes,DE",
+      "NL,2100,EUR,5000,1050,6050,no,",
+    ])
+    expect(vatRows("none")).toEqual([
+      "DE,1900,EUR,10000,1900,11900,not_registered,DE",
+      "NL,2100,EUR,5000,1050,6050,no,",
+    ])
   })
 
   it("zip: valid structure and crc", () => {

@@ -6,6 +6,7 @@ import {
   monthRange,
   zipStored,
 } from "../../../../../lib/finance/accountant-export"
+import { vatSchemeFromEnv } from "../../../../../lib/invoicing/vat-scheme"
 import { INVOICING_MODULE } from "../../../../../modules/invoicing"
 import type InvoicingModuleService from "../../../../../modules/invoicing/service"
 import { parse } from "../../lifecycle/shared"
@@ -33,7 +34,12 @@ export async function GET(req: MedusaRequest, res: MedusaResponse) {
     const documents = await req.scope
       .resolve<InvoicingModuleService>(INVOICING_MODULE)
       .listForPeriod(q.store_id, from, to)
-    const { files } = buildAccountantExport({ ...q, entries, documents })
+    const { files } = buildAccountantExport({
+      ...q,
+      entries,
+      documents,
+      vat_scheme: vatSchemeFromEnv(),
+    })
     res.setHeader("Content-Type", "application/zip")
     res.setHeader(
       "Content-Disposition",

@@ -1,5 +1,5 @@
 import PDFDocument from "pdfkit"
-import { exponentOf } from "./calc"
+import { exponentOf, splitGross } from "./calc"
 import type { InvoiceDocument, InvoiceLocale } from "./document"
 
 /** What the PDF needs besides the frozen document: the stored identity. */
@@ -23,6 +23,8 @@ type Copy = {
   description: string
   qty: string
   unit: string
+  /** Unit price exclusive of VAT (EU VAT Directive art. 226(8), B162-05). */
+  unitNet: string
   rate: string
   amount: string
   net: string
@@ -57,6 +59,7 @@ export const COPY: Record<InvoiceLocale, Copy> = {
     description: "Omschrijving",
     qty: "Aantal",
     unit: "Prijs incl. btw",
+    unitNet: "Prijs excl. btw",
     rate: "btw %",
     amount: "Bedrag incl. btw",
     net: "Netto",
@@ -73,7 +76,10 @@ export const COPY: Record<InvoiceLocale, Copy> = {
   },
   "de-DE": {
     invoice: "Rechnung",
-    creditNote: "Gutschrift",
+    // Not "Gutschrift": in German VAT law that word means self-billing by the
+    // buyer (§14 Abs. 2 S. 2 UStG); BMF 25.10.2013 calls a seller's correction
+    // a "kaufmännische Gutschrift". The clearer heading is used (B162-05).
+    creditNote: "Rechnungskorrektur",
     draft: DRAFT_DE,
     number: "Rechnungsnummer",
     date: "Rechnungsdatum",
@@ -86,6 +92,7 @@ export const COPY: Record<InvoiceLocale, Copy> = {
     description: "Beschreibung",
     qty: "Menge",
     unit: "Preis inkl. MwSt.",
+    unitNet: "Preis netto",
     rate: "MwSt. %",
     amount: "Betrag inkl. MwSt.",
     net: "Netto",
@@ -169,12 +176,13 @@ export function layoutOf(
       ...d.buyer.address_lines,
       d.buyer.country_code.toUpperCase(),
     ].filter(Boolean),
-    head: [c.description, c.qty, c.unit, c.rate, c.amount],
+    head: [c.description, c.qty, c.unitNet, c.unit, c.rate, c.amount],
     lines: d.lines.map((l) => [
       l.kind === "credit"
         ? `${c.refund} (${ratePct(l.rate_bp, d.locale)})`
         : l.description,
       String(l.quantity),
+      m(splitGross(l.unit_gross_minor, l.rate_bp).net_minor),
       m(l.unit_gross_minor),
       ratePct(l.rate_bp, d.locale),
       m(l.gross_minor),
@@ -242,8 +250,15 @@ export async function renderPdf(
     .text(lay.buyer.join("\n"), left + 270, topParties + 13, { width: 230 })
   y = topParties + 13 + Math.max(lay.seller.length, lay.buyer.length) * 12 + 20
 
-  const cols = [left, left + 230, left + 275, left + 365, left + 410]
-  const widths = [225, 40, 85, 40, right - (left + 410)]
+  const cols = [
+    left,
+    left + 185,
+    left + 222,
+    left + 297,
+    left + 372,
+    left + 412,
+  ]
+  const widths = [180, 32, 72, 72, 38, right - (left + 412)]
   const row = (cells: string[], bold = false) => {
     doc.font(bold ? "Helvetica-Bold" : "Helvetica").fontSize(9)
     const h0 = Math.max(
