@@ -43,6 +43,7 @@ Every environment variable read by the backend and storefront source. A test (`s
 | `NODE_ENV` | `apps/backend/src/lib/ai/index.ts` | see source and go-live checklist |
 | `NOTIFY_OPERATOR_EMAIL` | `apps/backend/src/modules/notifications/container.ts` | see source and go-live checklist |
 | `ORDER_LINK_SECRET` | `apps/backend/src/lib/order-link.ts` | 32+ chars; signs order-status links |
+| `ORDER_LINK_SECRET_PREVIOUS` | `apps/backend/src/lib/order-link.ts` | optional; 32+ chars; verify-only old secret during rotation (B128-02) |
 | `OWNER_ALERT_EMAIL` | `apps/backend/src/jobs/owner-digest.ts` | see source and go-live checklist |
 | `OWNER_DIGEST_EMAIL` | `apps/backend/src/jobs/owner-digest.ts` | see source and go-live checklist |
 | `PAYMENT_UNRECONCILED_MINUTES` | `apps/backend/src/api/store/ac/orders/[order_ref]/status/route.ts` | see source and go-live checklist |
