@@ -170,7 +170,7 @@ async function stockWorld() {
     stock("B", { quantity: 10 }),
     stock("C", { stock_state: "out_of_stock", quantity: 0 }),
   ])
-  return { store, inventory, sync, apply }
+  return { store, links, inventory, sync, apply }
 }
 
 describe("degraded stock", () => {
@@ -219,6 +219,50 @@ describe("degraded stock", () => {
       "ssrun_3"
     )
     expect(w.inventory.level("var_B")).toBe(4)
+  })
+
+  /** Runs `between` once, after the degrade read the levels and before it writes. */
+  function between(w: Awaited<ReturnType<typeof stockWorld>>, fn: () => void) {
+    const load = w.inventory.loadVariants.bind(w.inventory)
+    let done = false
+    w.inventory.loadVariants = async (ids: string[]) => {
+      const r = await load(ids)
+      if (!done) {
+        done = true
+        fn()
+      }
+      return r
+    }
+  }
+  const tight = { stock_mode: "margin" as const, margin_pct: 90 } // B: 10 -> 1
+
+  it("an order fulfilled between the degrade's read and write leaves no more than the target available (IR-W2-217 L2)", async () => {
+    const w = await stockWorld()
+    w.inventory.reserved.set("item_var_B", 5) // read: level 10, reserved 5 -> floor 5
+    between(w, () => {
+      // Medusa fulfils the 5 reserved units: level and reservation both drop
+      w.inventory.levels.set("item_var_B", 5)
+      w.inventory.reserved.set("item_var_B", 0)
+    })
+    await w.sync.degradeForOutage(SUP, tight)
+    const available =
+      w.inventory.level("var_B")! - (w.inventory.reserved.get("item_var_B") ?? 0)
+    expect(available).toBeLessThanOrEqual(1)
+    expect(w.inventory.level("var_B")).toBe(1)
+  })
+
+  it("a reservation made between the degrade's read and write is kept (IR-W2-217 L2)", async () => {
+    const w = await stockWorld()
+    between(w, () => w.inventory.reserved.set("item_var_B", 4))
+    await w.sync.degradeForOutage(SUP, tight)
+    expect(w.inventory.level("var_B")).toBe(4) // never below the reservation
+  })
+
+  it("never raises a level that dropped below the target meanwhile", async () => {
+    const w = await stockWorld()
+    between(w, () => w.inventory.levels.set("item_var_B", 0))
+    await w.sync.degradeForOutage(SUP, tight)
+    expect(w.inventory.level("var_B")).toBe(0)
   })
 
   it("a failed level write leaves the offer unflagged for the next pass", async () => {
@@ -293,7 +337,8 @@ describe("supplier outage scenarios", () => {
           listSuppliers: () => h.registry.listSuppliers(),
           getSupplier: (id) => h.registry.getSupplier(id),
           lock: h.lock, // the lock executeRun holds
-          degradeStock: (_id, p) => w.sync.degradeForOutage(SUP, p),
+          degradeStock: (_id, p, guard) =>
+            w.sync.degradeForOutage(SUP, p, guard),
         },
         exc,
         DEFAULT_OUTAGE_POLICY,
@@ -429,7 +474,8 @@ describe("outage watch and the stock run lock", () => {
           listSuppliers: async () => [{ id: SUP, ...FAILING }],
           getSupplier: async () => ({ id: SUP, ...fresh }),
           lock,
-          degradeStock: (_id, p) => w.sync.degradeForOutage(SUP, p),
+          degradeStock: (_id, p, guard) =>
+            w.sync.degradeForOutage(SUP, p, guard),
         },
         null,
         DEFAULT_OUTAGE_POLICY,
@@ -476,6 +522,42 @@ describe("outage watch and the stock run lock", () => {
     expect((await x.watch()).degraded_offers).toBe(2)
     expect(x.w.inventory.level("var_A")).toBe(2)
     expect(x.lock.held.size).toBe(0)
+  })
+
+  it("a lost lease stops the degrade before it writes (IR-W2-217 L1)", async () => {
+    const x = await world()
+    const load = x.w.inventory.loadVariants.bind(x.w.inventory)
+    x.w.inventory.loadVariants = async (ids: string[]) => {
+      const r = await load(ids)
+      x.lock.failRenewal = true // the 300 s lease ran out and was taken
+      return r
+    }
+    expect(await x.watch()).toMatchObject({ degraded_offers: 0, failed: 1 })
+    expect(x.w.inventory.level("var_A")).toBe(5)
+    expect(x.w.inventory.level("var_B")).toBe(10)
+  })
+
+  it("renews the lease before every write batch of a large catalogue (IR-W2-217 L1)", async () => {
+    const x = await world()
+    const many = Array.from({ length: 450 }, (_, i) => `M${i}`)
+    for (const v of many) {
+      x.w.links.add(v)
+      x.w.inventory.add(`var_${v}`, { level: 0 })
+    }
+    await x.w.apply(
+      many.map((v) => stock(v, { quantity: 10 })),
+      "ssrun_many"
+    )
+    const acquire = x.lock.acquire.bind(x.lock)
+    let calls = 0
+    x.lock.acquire = async (k: string, o: string, t: number) => {
+      calls++
+      return acquire(k, o, t)
+    }
+    expect((await x.watch()).degraded_offers).toBe(452)
+    // 1 initial acquire + 1 renewal per batch of 200 offers (452 -> 3 batches)
+    expect(calls).toBe(4)
+    expect(x.w.inventory.level("var_M449")).toBe(5)
   })
 
   it("re-checks the outage inside the lock: a supplier that recovered meanwhile is left alone", async () => {

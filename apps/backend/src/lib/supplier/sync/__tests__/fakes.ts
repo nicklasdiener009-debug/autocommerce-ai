@@ -1,11 +1,12 @@
 import type { CostObservation, StockObservation } from "../../contract"
-import { SyncError } from "../ports"
+import { loweredLevel, SyncError } from "../ports"
 import type {
   AckWrite,
   AlertRow,
   CostHistoryInput,
   InventoryPort,
   InventoryVariant,
+  LevelLower,
   LevelWrite,
   OfferCommit,
   OfferRow,
@@ -126,6 +127,28 @@ export class FakeInventory implements InventoryPort {
       this.levels.set(w.inventory_item_id, w.quantity)
     }
     this.writes.push(writes)
+  }
+  async lowerLevels(lowers: LevelLower[]) {
+    if (
+      this.failAll ||
+      lowers.some((w) => this.failItems.has(w.inventory_item_id))
+    ) {
+      throw new Error("inventory write failed")
+    }
+    const writes: LevelWrite[] = []
+    for (const w of lowers) {
+      // reads the current level and reservation, as the adapter does under the item lock
+      if (!this.levels.has(w.inventory_item_id)) continue
+      const q = loweredLevel(
+        this.levels.get(w.inventory_item_id)!,
+        this.reserved.get(w.inventory_item_id) ?? 0,
+        w.target
+      )
+      if (q === null) continue
+      this.levels.set(w.inventory_item_id, q)
+      writes.push({ inventory_item_id: w.inventory_item_id, quantity: q, create: false })
+    }
+    if (writes.length) this.writes.push(writes)
   }
 }
 
