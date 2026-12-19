@@ -131,6 +131,10 @@ const NOT_SWEPT: Record<string, string> = {
   // are user decisions; this one records a request and decides nothing.
   "POST /admin/ac/privacy-requests":
     "records a request received by e-mail or letter (opens a support case)",
+  // Launch readiness (B139-04): forces DATA_RETENTION=dry, so it deletes
+  // nothing and returns counts only.
+  "POST /admin/ac/retention-report":
+    "forced dry run of the retention sweep: deletes nothing, returns counts only",
 }
 /** Route groups whose store scope comes from the `x-ac-store-id` header. */
 const HEADER_SCOPED = /^\/admin\/ac\/(marketing|privacy-requests)(?:\/|$)/
