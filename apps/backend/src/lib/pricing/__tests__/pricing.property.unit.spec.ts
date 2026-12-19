@@ -8,6 +8,7 @@ import {
   type PriceEvidence,
   type PricingRuleSet,
 } from ".."
+import { mulMinor } from "../int"
 import { costModel, evidence, rules } from "./fixtures"
 
 /** Independent margin check through contribution-v1 (BigInt). */
@@ -152,6 +153,49 @@ function setup(s: Scenario) {
     BigInt(s.current) * BigInt(s.max_change)
   return { model, r, ev, okAt, inBounds, withinStep }
 }
+
+describe("mulMinor", () => {
+  const max = Number.MAX_SAFE_INTEGER
+
+  it("matches the exact signed product in either order or rejects overflow", () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: -max, max }),
+        fc.integer({ min: -10, max: 10 }),
+        (a, b) => {
+          const product = BigInt(a) * BigInt(b)
+          for (const [x, y] of [
+            [a, b],
+            [b, a],
+          ]) {
+            if (product < -BigInt(max) || product > BigInt(max)) {
+              expect(() => mulMinor(x, y)).toThrow(/invalid_money/)
+            } else {
+              expect(mulMinor(x, y)).toBe(Number(product))
+            }
+          }
+        }
+      ),
+      {
+        seed: 1202,
+        examples: [
+          [max, 1],
+          [-max, -1],
+          [max, 0],
+          [max, -2],
+          [-max, -2],
+        ],
+      }
+    )
+  })
+
+  it("rejects invalid factors even when multiplied by zero", () => {
+    for (const x of [max + 1, -max - 1, 0.5, Infinity, NaN]) {
+      expect(() => mulMinor(x, 0)).toThrow(/invalid_money/)
+      expect(() => mulMinor(0, x)).toThrow(/invalid_money/)
+    }
+  })
+})
 
 describe("recommendPrice properties", () => {
   it("every proposal satisfies every rule; every refusal is true", () => {

@@ -153,6 +153,44 @@ describe("profitability formulas", () => {
     expect(grossSales([])).toBe(0)
     expect(lineGross(lines[1])).toBe(1000)
   })
+  it("keeps a safe discounted gross exact with either large factor", () => {
+    const quantity = 3_002_399_751_580_330 // three times this is MAX_SAFE_INTEGER - 1
+    const bulk = {
+      ...lines[0],
+      unit_price_minor: 3,
+      quantity,
+      discount_minor: 999,
+    }
+    const swapped = { ...bulk, unit_price_minor: quantity, quantity: 3 }
+    expect(lineGross(swapped)).toBe(Number.MAX_SAFE_INTEGER - 1000)
+    expect(lineGross(bulk)).toBe(lineGross(swapped))
+    expect(grossSales([bulk, lines[1]])).toBe(Number.MAX_SAFE_INTEGER)
+  })
+  it("accepts zero-cost units up to the largest valid quantity", () => {
+    const free = {
+      ...lines[0],
+      unit_price_minor: 0,
+      quantity: Number.MAX_SAFE_INTEGER,
+    }
+    expect(lineGross(free)).toBe(0)
+    expect(grossSales([free, lines[1]])).toBe(1000)
+  })
+  it("rejects unsafe quantities, products and sales totals", () => {
+    const max = {
+      ...lines[0],
+      unit_price_minor: Number.MAX_SAFE_INTEGER,
+      quantity: 1,
+    }
+    expect(() =>
+      lineGross({
+        ...max,
+        unit_price_minor: 0,
+        quantity: Number.MAX_SAFE_INTEGER + 1,
+      })
+    ).toThrow("invalid_quantity")
+    expect(() => lineGross({ ...max, quantity: 2 })).toThrow("invalid_money")
+    expect(() => grossSales([max, lines[1]])).toThrow("invalid_money")
+  })
   it("rejects invalid lines and refunds", () => {
     expect(() => grossSales([{ ...lines[0], quantity: -1 }])).toThrow(
       "invalid_quantity"

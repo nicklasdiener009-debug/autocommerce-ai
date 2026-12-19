@@ -18,9 +18,10 @@ export type Rounding = "half_up" | "trunc" | "ceil" | "floor"
 
 const E8 = 100_000_000
 
-/** `a * b`, exact. `|b|` must stay below 9 * 10^11 (b * 10^4 is a safe integer). */
+/** Scale the smaller magnitude so every safe product has a safe intermediate. */
 export function mulMinor(a: number, b: number): number {
-  return applyBp(a, applyBp(b, E8, "trunc"), "trunc")
+  const [small, large] = Math.abs(a) <= Math.abs(b) ? [a, b] : [b, a]
+  return applyBp(large, applyBp(small, E8, "trunc"), "trunc")
 }
 
 /** `n / d` with the given rounding. */

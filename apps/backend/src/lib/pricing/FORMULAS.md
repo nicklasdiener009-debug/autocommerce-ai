@@ -8,7 +8,7 @@ Every formula the code in `src/lib/pricing/` and `src/lib/currency/` computes, w
 ## 0. Arithmetic
 
 - Money is a safe integer of minor units plus a lowercase ISO 4217 currency. Rates are basis points (`_bp`, 10000 = 100 %) or `rate_ppm`.
-- All arithmetic goes through `src/lib/ops/money.ts` (`applyBp`, `divRoundHalfUp`, `divTrunc`, `divCeil`, `divFloor`, `sumMinor`). `money.ts` has no multiplication, so `int.ts` derives it exactly: `applyBp(b, 10^8, trunc) = b * 10^4` and `applyBp(a, b * 10^4, trunc) = a * b`, both computed in BigInt with no remainder. Limit: `|b| < 9 * 10^11` for the second factor. Every result is checked to be a safe integer; an overflow throws `invalid_money` instead of losing precision.
+- All arithmetic goes through `src/lib/ops/money.ts` (`applyBp`, `divRoundHalfUp`, `divTrunc`, `divCeil`, `divFloor`, `sumMinor`). `money.ts` has no multiplication, so `int.ts` derives it exactly: `applyBp(b, 10^8, trunc) = b * 10^4` and `applyBp(a, b * 10^4, trunc) = a * b`, both computed in BigInt with no remainder. For multiplication, `b` is the factor with smaller absolute value. If the product is safe, `|b|² ≤ |a * b| ≤ Number.MAX_SAFE_INTEGER`, so scaling `b` by 10000 is safe too. Every result is checked to be a safe integer; an overflow throws `invalid_money` instead of losing precision.
 - `round_half_up` means half away from zero on the magnitude (contract 1.4). `trunc` rounds toward zero, `floor` down, `ceil` up.
 - No floating-point value is ever used for an amount. The unit contribution (`contribution-v1`) is computed in BigInt by the validation code.
 
