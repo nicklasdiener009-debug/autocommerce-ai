@@ -119,6 +119,7 @@
         "orders": "Bestellungen und vereinnahmte Zahlungen (brutto)",
         "revenue": "Umsatz (vereinnahmt)",
         "salesCapped": "Bestellliste begrenzt: die Zahlen sind eine Untergrenze.",
+        "salesCappedAmounts": "Über 500 Bestellungen: die Anzahl ist exakt, die Beträge sind eine Untergrenze.",
         "salesUnreadable": "{{count}} Bestellung(en) mit unlesbarer Zahlung fehlen im Umsatz.",
         "exceptionsBySeverity": "Offene Ausnahmen",
         "approvalsPending": "Offene Freigaben",

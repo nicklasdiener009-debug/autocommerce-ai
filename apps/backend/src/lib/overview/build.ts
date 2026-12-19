@@ -32,8 +32,13 @@ export type OverviewPorts = {
   alerts(): Promise<{ rule: string; severity: string; key: string }[]>
   /** Current pause state per scope (global). */
   pauses(): Promise<{ scope: string; target: string | null; active: boolean }[]>
-  /** Orders created at or after `since`, at most `cap + 1` rows. */
+  /** Orders created at or after `since`, newest first, at most `cap + 1` rows. */
   orders(store: OverviewStore, since: Date, cap: number): Promise<OrderFact[]>
+  /**
+   * Exact number of orders created in [from, to] (B124-05). Only read when the
+   * order list was capped, so the counts stay exact at high volume.
+   */
+  orderCount?(store: OverviewStore, from: Date, to: Date): Promise<number>
   /** Modules key exceptions and support by the sales channel id (H1). */
   openExceptions(store: OverviewStore, severity: string): Promise<number>
   /** Pending approvals (either store key); `capped` when the read hit its page size. */
@@ -115,17 +120,40 @@ export type SalesWindow = {
   captured_minor: number
   /** Orders whose captured amount could not be read (not in captured_minor). */
   unreadable_orders: number
+  /**
+   * B124-05: true when every order of the window was read, so `orders` and
+   * `captured_minor` are exact. false on a capped list: `captured_minor` is a
+   * lower bound, and `orders` is exact only when `orders_exact` is true.
+   */
+  complete: boolean
+  orders_exact: boolean
 }
 
-/** Pure: today and last 7 days (incl. today), store wall clock (Europe/Amsterdam). */
-export function salesFrom(orders: readonly OrderFact[], now: Date) {
+/**
+ * Pure: today and last 7 days (incl. today), store wall clock (Europe/Amsterdam).
+ * `oldestOmitted` is the created_at of the first order NOT in `orders` (the
+ * extra row of a capped read, newest first): a window that starts after it
+ * was read completely (B124-05). Undefined = the list is complete.
+ */
+export function salesFrom(
+  orders: readonly OrderFact[],
+  now: Date,
+  oldestOmitted?: Date | string
+) {
   const today0 = startOfDay(now).getTime()
   const week0 = startOfDay(now, OVERVIEW_TZ, 6).getTime()
+  const omitted =
+    oldestOmitted === undefined ? undefined : new Date(oldestOmitted).getTime()
   const win = (from: number): SalesWindow => {
+    // An unreadable omitted date proves nothing: treat the window as partial.
+    const complete =
+      omitted === undefined || (Number.isFinite(omitted) && omitted < from)
     const w: SalesWindow = {
       orders: 0,
       captured_minor: 0,
       unreadable_orders: 0,
+      complete,
+      orders_exact: complete,
     }
     for (const o of orders) {
       const t = new Date(o.created_at).getTime()
@@ -166,11 +194,35 @@ export async function buildOverview(ports: OverviewPorts) {
         await Promise.all([
           tile(async () => {
             const rows = await ports.orders(s, week0, ORDER_CAP)
-            return {
-              ...salesFrom(rows.slice(0, ORDER_CAP), now),
-              // A capped list undercounts; the page must say so, not show it as exact.
-              capped: rows.length > ORDER_CAP,
+            const capped = rows.length > ORDER_CAP
+            const sales = salesFrom(
+              rows.slice(0, ORDER_CAP),
+              now,
+              capped ? rows[ORDER_CAP].created_at : undefined
+            )
+            // B124-05: at high volume the counts come from a count read; the
+            // amounts stay a lower bound (the page says so). A failed count
+            // keeps the lower bound rather than failing the tile.
+            if (capped && ports.orderCount) {
+              const windows = [
+                [sales.today, startOfDay(now)],
+                [sales.last_7_days, week0],
+              ] as const
+              for (const [w, from] of windows) {
+                if (w.complete) continue
+                try {
+                  const n = await ports.orderCount(s, from, now)
+                  if (Number.isSafeInteger(n) && n >= w.orders) {
+                    w.orders = n
+                    w.orders_exact = true
+                  }
+                } catch {
+                  // keep the lower bound
+                }
+              }
             }
+            // A capped list undercounts; the page must say so, not show it as exact.
+            return { ...sales, capped }
           }),
           tile(async () => {
             const counts = await Promise.all(

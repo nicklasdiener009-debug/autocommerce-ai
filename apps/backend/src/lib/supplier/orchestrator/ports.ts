@@ -206,6 +206,32 @@ export interface OfferPort {
     decision: "accept" | "reject",
     actor: string
   ): Promise<PriceAlertView | null>
+  /** Held stock feeds (B130-08 `stock_mass_zero`), newest first. */
+  listStockHolds(filter: {
+    status?: StockHoldView["status"]
+    supplier_id?: SupplierId
+    take: number
+  }): Promise<StockHoldView[]>
+  /** Acknowledges an open hold; the next identical stock feed then applies. */
+  acknowledgeStockHold(id: string, actor: string): Promise<StockHoldView | null>
+}
+
+/** A held stock feed: counts and ids only, no feed content. */
+export type StockHoldView = {
+  id: string
+  supplier_id: SupplierId
+  type: "stock_mass_zero"
+  status: "open" | "acknowledged" | "closed"
+  resolution: string | null
+  run_id: string
+  previously_in_stock: number
+  would_zero: number
+  threshold_bp: number
+  min_skus: number
+  acknowledged_at: string | null
+  acknowledged_by: string | null
+  closed_run_id: string | null
+  created_at?: string
 }
 
 /** Medusa product facts used by the quality score (read only). */

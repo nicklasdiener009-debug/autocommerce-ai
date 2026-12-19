@@ -35,8 +35,10 @@ import {
   type OfferPatch,
   type OfferRow,
   ownedBySupplier,
+  type StockHoldRow,
   type StockSyncDeps,
 } from "./ports"
+import { massZeroGate, wasInStock } from "./stock-guard"
 
 /**
  * Stock-only synchronisation (supplier-pipeline.md section 8). Writes only
@@ -265,6 +267,7 @@ export function createStockSync(deps: StockSyncDeps): StockSync & {
     observations: StockObservation[],
     opts: StockApplyOptions
   ): Promise<ApplyResult[]>
+  acknowledgeHold(id: string, actor: string): Promise<StockHoldRow>
 } {
   const now = deps.now ?? (() => new Date())
 
@@ -484,6 +487,41 @@ export function createStockSync(deps: StockSyncDeps): StockSync & {
       decisions.push({ plan, writes, patch, clamped })
     }
 
+    // 5b. stock_mass_zero guard (B130-08): a feed that would zero most of
+    //     the supplier's in-stock SKUs writes nothing until an admin
+    //     acknowledges it (a repeat never applies by itself).
+    const zeroIds = decisions
+      .filter(
+        (d) =>
+          d.plan.level &&
+          wasInStock(d.plan.offer) &&
+          targetLevel(
+            d.plan.level.obs.v.state,
+            d.plan.level.obs.v.quantity,
+            1
+          ) === 0
+      )
+      .map((d) => d.plan.offer.external_variant_id)
+    const gate = await massZeroGate(deps, supplier, zeroIds, {
+      run_id: opts.run_id,
+      full,
+    })
+    if (gate.hold) {
+      observations.forEach((obs, index) => {
+        if (!results[index])
+          setResult(
+            results,
+            index,
+            typeof obs?.external_variant_id === "string"
+              ? obs.external_variant_id
+              : "",
+            "pending_review",
+            "stock_mass_zero"
+          )
+      })
+      return results
+    }
+
     // 6. Medusa first, then the offer: a failed offer write is re-applied
     //    idempotently by the next run; a failed level write leaves no trace.
     const failedLevels = await writeLevelsIsolated(deps, decisions)
@@ -603,6 +641,28 @@ export function createStockSync(deps: StockSyncDeps): StockSync & {
         )
       )
     }
+    if (gate.close) {
+      // The feed is applied; a failed close only leaves the hold active (a
+      // later complete snapshot supersedes it), so it never fails the run.
+      try {
+        await deps.holds.closeHold(
+          gate.close.id,
+          gate.close.resolution,
+          opts.run_id
+        )
+      } catch {
+        deps.logger?.warn("supplier_stock_hold_close_failed", {
+          run: opts.run_id,
+          hold: gate.close.id,
+        })
+      }
+      deps.logger?.info("supplier_stock_mass_zero_applied", {
+        supplier: supplierId,
+        run: opts.run_id,
+        hold: gate.close.id,
+        resolution: gate.close.resolution,
+      })
+    }
     deps.logger?.info("supplier_stock_applied", {
       observations: observations.length,
       run: opts.run_id,
@@ -632,7 +692,12 @@ export function createStockSync(deps: StockSyncDeps): StockSync & {
     return stale.length - failed.size
   }
 
-  return { applyStock, markStale }
+  /** Admin acknowledgement of a held feed: the next identical feed applies. */
+  async function acknowledgeHold(id: string, actor: string) {
+    return deps.holds.acknowledgeHold(id, actor, now().toISOString())
+  }
+
+  return { applyStock, markStale, acknowledgeHold }
 }
 
 /** Fresh evidence: newer observed time, stale flag cleared. */

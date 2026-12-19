@@ -44,9 +44,11 @@ RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
 
 # 2. Minimal runtime image, non-root.
 FROM ${NODE_IMAGE} AS runtime
+# TZ=UTC: job cron schedules (src/jobs) are written in UTC (B120-03).
 ENV NODE_ENV=production \
     MEDUSA_DISABLE_TELEMETRY=true \
-    PORT=9000
+    PORT=9000 \
+    TZ=UTC
 WORKDIR /app
 # B131-04: the code stays root-owned (read-only for the runtime user), so a
 # compromised process cannot rewrite it. Only static/ (Medusa's local file

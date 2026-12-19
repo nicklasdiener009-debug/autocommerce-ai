@@ -9,6 +9,11 @@ import { assertPiiHashSecret } from "./src/lib/support/sender"
 
 loadEnv(process.env.NODE_ENV || "development", process.cwd())
 
+// Cron schedules are written in UTC (IR-W2-108 L1). The Docker image pins
+// TZ=UTC; this covers medusa develop/start on a host in another time zone.
+// Set before any Date use; an explicit TZ in the environment still wins.
+process.env.TZ ??= "UTC"
+
 // Live-key guard (first-shopping-journey.md sections 1.4 and 9): Stripe TEST
 // mode only (D-020). A live key anywhere in the environment stops startup.
 assertNoLiveStripeKeys(process.env)

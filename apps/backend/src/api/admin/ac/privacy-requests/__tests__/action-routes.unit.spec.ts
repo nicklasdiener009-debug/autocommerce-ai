@@ -514,7 +514,7 @@ describe("export", () => {
   })
 
   const contacts = [{ case_id: "c1" }, { case_id: "c1" }, { case_id: "c2" }]
-  it("returns only inbound messages of linked cases, once per case, and skips cases that vanished", async () => {
+  it("returns inbound and sent (approved) messages of linked cases, never drafts or notes, once per case, and skips cases that vanished", async () => {
     privacy.exportContacts.mockResolvedValue({
       request: { id: "pr_1", export_generated_at: "t", order_id: "o_1" },
       contacts,
@@ -531,6 +531,11 @@ describe("export", () => {
         messages: [
           { direction: "inbound", created_at: "t1", body: "my words" },
           { direction: "outbound_draft", created_at: "t2", body: "draft text" },
+          {
+            direction: "outbound_approved",
+            created_at: "t4",
+            body: "sent reply",
+          },
           { direction: "internal_note", created_at: "t3", body: "staff note" },
         ],
       }
@@ -547,6 +552,7 @@ describe("export", () => {
         language: "nl",
         status: "open",
         inbound_messages: [{ created_at: "t1", body: "my words" }],
+        outbound_messages: [{ created_at: "t4", body: "sent reply" }],
       },
     ])
     expect(JSON.stringify(e)).not.toMatch(

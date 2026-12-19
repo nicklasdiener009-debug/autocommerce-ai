@@ -350,7 +350,7 @@ medusaIntegrationTestRunner({
         }
       })
 
-      it("an interrupted run is partial with a checkpoint; recovery resumes from it", async () => {
+      it("an interrupted stock run is partial; recovery refetches the whole feed and completes it", async () => {
         connector.feeds.stock = {
           pages: [
             [rec(1, { id: "P2-V", qty: 1, at: "2026-11-27T11:00:00Z" })],
@@ -368,7 +368,12 @@ medusaIntegrationTestRunner({
         })
         connector.feeds.stock.failAt = undefined
         connector.calls = []
-        const r2 = await sync({ kind: "recovery", domain: "stock" })
+        // The run row is final a moment before its lock is released.
+        let r2 = await sync({ kind: "recovery", domain: "stock" })
+        for (let i = 0; i < 40 && r2.data?.code === "sync_in_progress"; i++) {
+          await new Promise((res) => setTimeout(res, 50))
+          r2 = await sync({ kind: "recovery", domain: "stock" })
+        }
         expect(r2.data.run).toMatchObject({
           kind: "recovery",
           effective_kind: "stock_only",
@@ -376,7 +381,9 @@ medusaIntegrationTestRunner({
           attempt: 2,
           recovers_run_id: r1.data.run.id,
         })
-        expect(connector.calls.map((c) => c.cursor)).toEqual(["1"])
+        // A stock run applies once after all pages (IR-W2-130 H1) and
+        // stores no mid-run checkpoint: recovery refetches from the start.
+        expect(connector.calls.map((c) => c.cursor)).toEqual([undefined, "1"])
         expect(stock.levels.get("P3-V")!.qty).toBe(4)
 
         // Metrics come from these stored runs and events.
