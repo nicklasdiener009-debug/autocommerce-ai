@@ -8,7 +8,7 @@ Files: [docker-compose.production.yml](../../docker-compose.production.yml), [Ca
 ## What the stack does
 
 - Only Caddy publishes ports (80, 443). Postgres and Redis sit on an internal network with no published port. Caddy gets a free Let's Encrypt certificate per hostname.
-- HSTS is `max-age=31536000` only, with no `includeSubDomains`. The admin (`/app`) answers 403 unless the client IP is in `ADMIN_ALLOW_CIDRS`.
+- HSTS is `max-age=31536000` only, with no `includeSubDomains`. The admin SPA (`/app`), admin API (`/admin`) and admin login (`/auth/user`) answer 403 unless the client IP is in `ADMIN_ALLOW_CIDRS`. The allowlist sees the direct peer IP, so it works only on a VPS with Caddy's ports published directly, not behind a provider load balancer.
 - `preflight` runs `scripts/ops/preflight.py` on `production.env` first. Backend, worker and migration start only if it exits 0, so a BLOCK (weak secret, live Stripe key without approval) stops the stack.
 - App containers: non-root, read-only root file system, all capabilities dropped, `no-new-privileges`, restart `unless-stopped`, health checks. Secrets only in env files and Compose secrets, never in images or the compose file.
 - Mirrored supplier images live in the `catalogue-images` volume (`IMAGE_MIRROR_DIR`, default `static/mirror`): the worker writes, the API reads.

@@ -26,7 +26,7 @@ def rendered():
         for n in ("production.env", "storefront.env", "secrets/postgres_password", "secrets/redis_password"):
             (dp / n).write_text("")
         (dp / "docker-compose.production.yml").write_text(COMPOSE)
-        env = dict(os.environ, SHOP_DOMAIN="shop.example", API_DOMAIN="api.example", ACME_EMAIL="o@example.com")
+        env = dict(os.environ, SHOP_DOMAIN="shop.example", API_DOMAIN="api.example", ACME_EMAIL="o@example.com", DEPLOY_UID="1000", DEPLOY_GID="1000")
         r = subprocess.run(["docker", "compose", "-f", "docker-compose.production.yml", "--profile", "tools",
                             "--profile", "backup", "config", "--format", "json"],
                            cwd=d, env=env, capture_output=True, text=True)
@@ -98,6 +98,9 @@ class ProductionCaddy(unittest.TestCase):
         self.assertIn("not remote_ip {$ADMIN_ALLOW_CIDRS:127.0.0.1/32}", CADDY)
         self.assertIn("respond @admin_denied", CADDY)
         self.assertIn("path_regexp", CADDY)
+        self.assertIn("(?i:app|admin|auth/user)", CADDY)  # IR-W2-226 H1
+        self.assertNotIn("65534", COMPOSE.split("preflight:")[1].split("caddy:")[0])  # M1: file owner, not nobody
+        self.assertIn("DEPLOY_UID", COMPOSE)
 
     def test_log_privacy_and_hosts_from_env(self):
         for needle in ("request>headers>Cookie delete", "request>headers>Authorization delete",

@@ -71,15 +71,16 @@
 	reverse_proxy storefront:8000
 }
 
-# Medusa API, Stripe webhook and admin (/app). The admin SPA is reachable only
-# from ADMIN_ALLOW_CIDRS (default: nowhere public) and still needs a Medusa login.
+# Medusa API, Stripe webhook and admin. The admin SPA (/app), admin API (/admin) and
+# admin login (/auth/user) are reachable only from ADMIN_ALLOW_CIDRS (default: nowhere
+# public) and still need a Medusa login. Customer auth (/auth/customer) and /hooks stay public.
 {$API_DOMAIN} {
 	import common
 	import uncached-except-catalogue
 	header Content-Security-Policy "frame-ancestors 'self'"
 	# Regex on the decoded path: case and repeated slashes cannot slip past the guard.
 	@admin_denied {
-		path_regexp ^/+(?i:app)(/.*)?$
+		path_regexp ^/+(?i:app|admin|auth/user)(/.*)?$
 		not remote_ip {$ADMIN_ALLOW_CIDRS:127.0.0.1/32}
 	}
 	respond @admin_denied "Forbidden" 403

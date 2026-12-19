@@ -49,7 +49,8 @@ services:
     image: python:3.13-alpine@sha256:2dafa4c95926379dcc636436837cce19e084c7c42cf65f141e011529febca06e
     security_opt: ["no-new-privileges:true"]
     cap_drop: [ALL]
-    user: "65534:65534"
+    # Runs as the owner of the chmod-600 production.env (uid 65534 could not read it).
+    user: "${DEPLOY_UID:?set DEPLOY_UID in .env (id -u)}:${DEPLOY_GID:?set DEPLOY_GID in .env (id -g)}"
     entrypoint:
       ["python3", "-I", "/preflight/preflight.py", "/preflight/production.env"]
     volumes:
@@ -230,6 +231,7 @@ services:
         printf 'postgres:5432:autocommerce:autocommerce:%s\n' "$$(cat /run/secrets/postgres_password)" > /tmp/pgpass
         f=/backups/autocommerce-$$(date -u +%Y%m%dT%H%M%SZ).dump
         pg_dump -Fc -f "$$f.part"
+        trap 'rm -f "$$f.part"' EXIT
         pg_restore --list "$$f.part" > /dev/null
         mv "$$f.part" "$$f"
         find /backups -name 'autocommerce-*.dump' -mtime +14 -delete
