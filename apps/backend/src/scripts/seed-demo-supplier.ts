@@ -22,6 +22,15 @@ export const SYNTHETIC_SUPPLIER_ID = "demo-synthetic"
 /** Supplier cost as a share of the demo EUR price (basis points). */
 export const SYNTHETIC_COST_BP = 4000
 export const SYNTHETIC_STOCK_QUANTITY = 100
+/**
+ * Cost share (basis points of the price) per demo handle where it differs
+ * from SYNTHETIC_COST_BP, so the product finder shows different margins:
+ * 30 % margin and 10 % margin (below the 20 % floor).
+ */
+export const SYNTHETIC_COST_BP_BY_HANDLE: Record<string, number> = {
+  "demo-cap": 7000,
+  "demo-poster": 9000,
+}
 
 export function syntheticSupplierEnabled(
   env: Record<string, string | undefined> = process.env
@@ -30,8 +39,11 @@ export function syntheticSupplierEnabled(
 }
 
 /** Supplier cost in EUR cents for a demo price in EUR (integer maths). */
-export function syntheticCostMinor(eur: number): string {
-  return String(Math.round((Math.round(eur * 100) * SYNTHETIC_COST_BP) / 10000))
+export function syntheticCostMinor(
+  eur: number,
+  bp: number = SYNTHETIC_COST_BP
+): string {
+  return String(Math.round((Math.round(eur * 100) * bp) / 10000))
 }
 
 export function syntheticSupplierConfig() {
@@ -67,7 +79,8 @@ export function syntheticSupplierConfig() {
         quantity: "qty",
       },
       decimal_separator: "." as const,
-      cost_includes_vat: false,
+      // Gross, like the demo EUR prices (research never converts VAT bases).
+      cost_includes_vat: true,
       ordering: "arrival" as const,
     },
     rate_limit: { requests_per_minute: 1, max_concurrent: 1 },
@@ -172,7 +185,10 @@ export async function seedSyntheticSupplier(
         count("synthetic_variant_link")
       }
       // 5. Offer: fresh stock, valid cost, accepted baseline (approved cost)
-      const cost = syntheticCostMinor(vDef.price)
+      const cost = syntheticCostMinor(
+        vDef.price,
+        SYNTHETIC_COST_BP_BY_HANDLE[product.handle]
+      )
       const fields = {
         variant_id: v.id,
         product_id: product.id,
@@ -185,7 +201,7 @@ export async function seedSyntheticSupplier(
         stock_stale: false,
         cost_currency: "EUR",
         cost_amount_minor: cost,
-        cost_includes_vat: false,
+        cost_includes_vat: true,
         cost_source_updated_at: now,
         cost_order_at: now,
         cost_observed_at: now,
