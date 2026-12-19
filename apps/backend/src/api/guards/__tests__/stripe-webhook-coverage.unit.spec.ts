@@ -19,8 +19,10 @@ jest.mock("../../../workflows/finance/disputes", () => ({
 }))
 
 const mockApplyRefund = jest.fn()
+const mockRecordFailure = jest.fn()
 jest.mock("../../../workflows/post-purchase/flows", () => ({
   applyStripeRefundEvent: (...a: unknown[]) => mockApplyRefund(...a),
+  handleProviderRefundFailure: (...a: unknown[]) => mockRecordFailure(...a),
 }))
 
 import { stripeWebhookGuard } from "../stripe-webhook"
@@ -166,6 +168,7 @@ async function deliver(
 beforeEach(() => {
   mockVerify.mockReset()
   mockRecordDispute.mockReset().mockResolvedValue(undefined)
+  mockRecordFailure.mockReset().mockResolvedValue({ handled: true })
   mockApplyRefund
     .mockReset()
     .mockResolvedValue({ result: "applied", refund_request_id: "pprfd_1" })
@@ -230,6 +233,32 @@ describe("events passed through to Medusa (replay: exactly one effect)", () => {
     expect(r.res.statusCode).toBe(200)
     expect(w.query.graph).not.toHaveBeenCalled()
     expect(mockApplyRefund).not.toHaveBeenCalled()
+  })
+
+  it("refund.updated with a failed status is recorded by the B134-09 recorder (200, never Medusa)", async () => {
+    const w = world()
+    const ev = refundEvent("evt_b3", "refund.updated") as any
+    ev.data.object.status = "failed"
+    const r = await deliver(w, ev)
+    expect(r.next).not.toHaveBeenCalled()
+    expect(r.res.statusCode).toBe(200)
+    expect(mockRecordFailure).toHaveBeenCalledTimes(1)
+    expect(mockApplyRefund).not.toHaveBeenCalled()
+  })
+
+  it("a refund booked succeeded that Stripe reports failed: B183-09 escalates and the B134-09 recorder reverses it; a recorder error answers 500", async () => {
+    const w = world()
+    mockApplyRefund.mockResolvedValue({
+      result: "failed_after_succeeded",
+      refund_request_id: "pprfd_1",
+    })
+    const ok = await deliver(w, refundEvent("evt_b4", "refund.failed"))
+    expect(ok.res.statusCode).toBe(200)
+    expect(mockApplyRefund).toHaveBeenCalledTimes(1)
+    expect(mockRecordFailure).toHaveBeenCalledTimes(1)
+    mockRecordFailure.mockRejectedValue(new Error("db down"))
+    const bad = await deliver(w, refundEvent("evt_b5", "refund.failed"))
+    expect(bad.res.statusCode).toBe(500)
   })
 
   it("payment_intent.payment_failed is never treated as a capture (no session lookup, no binding check)", async () => {

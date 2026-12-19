@@ -333,8 +333,8 @@ export function mapDisputeEvent(
 
 /**
  * Refund events handled by the webhook guard instead of waiting for the
- * reconcile sweep. Both carry a Stripe Refund object. `refund.updated` and
- * other refund events still pass through (the sweep covers them).
+ * reconcile sweep. Both carry a Stripe Refund object. `refund.updated` is
+ * recorded by the failure recorder in the guard (B134-09).
  */
 export const REFUND_EVENT_TYPES = [
   "refund.failed",
