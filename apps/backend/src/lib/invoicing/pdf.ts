@@ -1,5 +1,5 @@
 import PDFDocument from "pdfkit"
-import { exponentOf, splitGross } from "./calc"
+import { exponentOf } from "./calc"
 import type { InvoiceDocument, InvoiceLocale } from "./document"
 
 /** What the PDF needs besides the frozen document: the stored identity. */
