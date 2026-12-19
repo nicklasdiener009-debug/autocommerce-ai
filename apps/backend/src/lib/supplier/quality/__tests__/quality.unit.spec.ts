@@ -248,6 +248,8 @@ function wire(
     }),
     listPriceAlerts: async () => [],
     acknowledgePriceAlert: async () => null,
+    listStockHolds: async () => [],
+    acknowledgeStockHold: async () => null,
   }
   h.ports.content = {
     contentOf: async (ids) =>

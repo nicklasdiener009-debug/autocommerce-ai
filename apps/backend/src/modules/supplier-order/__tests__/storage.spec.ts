@@ -960,6 +960,142 @@ moduleIntegrationTestRunner<SupplierOrderModuleService>({
         })
       })
 
+      describe("dead-letter visibility (B127-03)", () => {
+        const awaiting = {
+          kind: "supplier_submission_uncertain",
+          reason_code: "awaiting_reconciliation",
+        }
+
+        it("a supplier timeout after accept asks for an owner exception and is never sent again", async () => {
+          const so = await one()
+          const conn = new SimulationSupplierOrderConnector({
+            defaultScenario: "timeout_after_accept",
+          })
+          const r = await attempt(so.id, conn)
+          expect(r.order.status).toBe("submission_uncertain")
+          expect(r.exceptions).toEqual([
+            expect.objectContaining({ ...awaiting, supplier_order_id: so.id }),
+          ])
+          expect(
+            await failure(claim(so.id, "store_a", "worker_2"))
+          ).toMatchObject({ code: "invalid_state" })
+          expect(conn.sendCount(so.idempotency_key)).toBe(1)
+        })
+
+        it("a crash after `sent` swept by the job asks for an owner exception", async () => {
+          const so = await one()
+          const c = await claim(so.id)
+          await service.markSent({
+            submission_id: c.submission.id,
+            store_id: "store_a",
+            authorization: ALLOW,
+            send_lease_ms: 60_000,
+          })
+          await expireLeases(so.id)
+          const swept = await service.sweepExpiredSubmissions({})
+          expect(swept.swept).toEqual([so.id])
+          expect(swept.exceptions).toEqual([
+            expect.objectContaining({ ...awaiting, supplier_order_id: so.id }),
+          ])
+        })
+
+        it("a crash swept by the next claim asks for an owner exception", async () => {
+          const so = await one()
+          await claim(so.id)
+          await expireLeases(so.id)
+          const e = await failure(claim(so.id, "store_a", "worker_2"))
+          expect(e).toMatchObject({ code: "submission_uncertain" })
+          expect(e.exceptions).toEqual([
+            expect.objectContaining({ ...awaiting, supplier_order_id: so.id }),
+          ])
+        })
+
+        it("a crash swept before reconciliation asks for an owner exception", async () => {
+          const so = await one()
+          await claim(so.id)
+          await expireLeases(so.id)
+          const r = await service.sweepSupplierOrder({
+            supplier_order_id: so.id,
+            store_id: "store_a",
+          })
+          expect(r.swept).toBe(true)
+          expect(r.exceptions).toEqual([
+            expect.objectContaining({ ...awaiting, supplier_order_id: so.id }),
+          ])
+        })
+
+        it("an accepted ack that can no longer be applied is not dropped silently", async () => {
+          const so = await one()
+          const c = await claim(so.id)
+          await service.markSent({
+            submission_id: c.submission.id,
+            store_id: "store_a",
+            authorization: ALLOW,
+            send_lease_ms: 60_000,
+          })
+          await expireLeases(so.id)
+          await service.sweepExpiredSubmissions({})
+          // Reconciliation answered before the ack came back: absent → rejected.
+          await service.recordReconciliation({
+            supplier_order_id: so.id,
+            store_id: "store_a",
+            actor: ADMIN,
+            result: { kind: "absent" },
+            settle_ms: 0,
+          })
+          const late = await service.recordSubmissionOutcome({
+            submission_id: c.submission.id,
+            store_id: "store_a",
+            outcome: {
+              kind: "accepted",
+              ack: {
+                external_order_ref: "LATE-2",
+                status: "accepted",
+                confirmed_cost_minor: 1300,
+                currency: "eur",
+                accepted_at: "2026-12-11T00:00:00Z",
+              },
+            },
+          })
+          expect(late.applied).toBe(false)
+          expect(late.order.status).toBe("rejected")
+          expect(late.exceptions).toEqual([
+            expect.objectContaining({
+              kind: "supplier_submission_uncertain",
+              reason_code: "late_ack_not_applied",
+              supplier_order_id: so.id,
+            }),
+          ])
+        })
+
+        it("a repeated record of the same accepted outcome asks for nothing", async () => {
+          const so = await one()
+          const c = await claim(so.id)
+          await service.markSent({
+            submission_id: c.submission.id,
+            store_id: "store_a",
+            authorization: ALLOW,
+            send_lease_ms: 60_000,
+          })
+          const ack = {
+            external_order_ref: "R-SAME",
+            status: "accepted" as const,
+            confirmed_cost_minor: 1300,
+            currency: "eur",
+            accepted_at: "2026-12-11T00:00:00Z",
+          }
+          const rec = () =>
+            service.recordSubmissionOutcome({
+              submission_id: c.submission.id,
+              store_id: "store_a",
+              outcome: { kind: "accepted", ack },
+            })
+          expect((await rec()).applied).toBe(true)
+          const again = await rec()
+          expect(again).toMatchObject({ applied: false, exceptions: [] })
+        })
+      })
+
       describe("reconciliation", () => {
         const uncertain = async () => {
           const so = await one()

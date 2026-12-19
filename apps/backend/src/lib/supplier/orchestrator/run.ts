@@ -595,7 +595,11 @@ async function execute(
   const fullSnapshot =
     (domain === "stock" && supplier.capabilities.stock_full_snapshot) ||
     (domain === "cost" && supplier.capabilities.prices_full_snapshot)
-  const collectAll = domain === "catalogue" || fullSnapshot
+  // Stock is always collected and applied once per run (IR-W2-130 H1): the
+  // stock_mass_zero guard must see the whole run's zeroing set, never one
+  // page at a time (pages could zero most SKUs below the threshold each).
+  const collectAll =
+    domain === "catalogue" || domain === "stock" || fullSnapshot
 
   const applyObservations = async (
     batch: (StockObservation | CostObservation)[],

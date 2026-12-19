@@ -44,9 +44,11 @@ RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
 
 # 2. Minimal runtime image, non-root.
 FROM ${NODE_IMAGE} AS runtime
+# TZ=UTC: job cron schedules (src/jobs) are written in UTC (B120-03).
 ENV NODE_ENV=production \
     MEDUSA_DISABLE_TELEMETRY=true \
-    PORT=9000
+    PORT=9000 \
+    TZ=UTC
 WORKDIR /app
 COPY --from=build --chown=node:node /prod/backend /app
 USER node

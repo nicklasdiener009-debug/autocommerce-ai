@@ -30,6 +30,8 @@ import { storeSetup } from "../../src/modules/store-launch/setup"
  */
 
 applyTestEnv()
+// The report poll below can exceed the default 60 requests a minute in CI.
+process.env.MEASUREMENT_ADMIN_RATE_LIMIT = "10000"
 jest.setTimeout(240 * 1000)
 
 const SKU = "DEMO-MUG-STD"

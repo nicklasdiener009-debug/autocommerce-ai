@@ -933,6 +933,22 @@
           "enumItems": [],
           "mappedType": "integer"
         },
+        "order_emails_anonymised": {
+          "name": "order_emails_anonymised",
+          "type": "integer",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": false,
+          "nullable": false,
+          "unique": false,
+          "length": null,
+          "precision": null,
+          "scale": null,
+          "default": "0",
+          "comment": null,
+          "enumItems": [],
+          "mappedType": "integer"
+        },
         "failed_steps": {
           "name": "failed_steps",
           "type": "integer",
