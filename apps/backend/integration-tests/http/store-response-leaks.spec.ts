@@ -110,6 +110,21 @@ medusaIntegrationTestRunner({
       expect(JSON.stringify(r.data)).not.toMatch(LEAK)
     })
 
+    // IR-W2-211 High: the read cache stored the unfiltered body and replayed
+    // it, so a repeat anonymous read leaked supplier ids.
+    it("the same product read repeatedly, through the cache, never carries supplier data", async () => {
+      const url = `/store/products?handle=${seed.product_handles[0]}&${region()}`
+      const seen: string[] = []
+      for (let i = 0; i < 3; i++) {
+        const r = await get(url)
+        expect(r.status).toBe(200)
+        expect(JSON.stringify(r.data)).not.toMatch(LEAK)
+        seen.push(String(r.headers["x-ac-cache"]))
+      }
+      // the later reads must really come from the cache, or this proves nothing
+      expect(seen.slice(1)).toContain("hit")
+    })
+
     it.each([
       ["upper case", (q: string) => `/STORE/products/${productId}?${q}`],
       ["mixed case", (q: string) => `/Store/Products/${productId}?${q}`],
