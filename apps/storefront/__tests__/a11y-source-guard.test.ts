@@ -21,7 +21,9 @@ const css = files.filter((f) => f.endsWith(".css"))
 
 describe("keyboard and focus guards", () => {
   it("never uses a positive tabIndex (DOM order is tab order)", () => {
-    const bad = tsx.filter((f) => /tabIndex=\{?\s*[1-9]/.test(readFileSync(f, "utf8")))
+    const bad = tsx.filter((f) =>
+      /tabIndex=\{?\s*[1-9]/.test(readFileSync(f, "utf8"))
+    )
     expect(bad).toEqual([])
   })
 
@@ -29,7 +31,9 @@ describe("keyboard and focus guards", () => {
     const offenders: string[] = []
     for (const f of css) {
       const src = readFileSync(f, "utf8")
-      for (const m of src.matchAll(/([^{}]+)\{[^}]*outline:\s*(none|0)\b[^}]*\}/g)) {
+      for (const m of src.matchAll(
+        /([^{}]+)\{[^}]*outline:\s*(none|0)\b[^}]*\}/g
+      )) {
         if (m[1].trim() !== "main:focus") offenders.push(`${f}: ${m[1].trim()}`)
       }
     }
@@ -50,7 +54,11 @@ describe("keyboard and focus guards", () => {
   })
 
   it("buttons in cart and checkout components declare a type", () => {
-    for (const f of ["CartContents.tsx", "CheckoutForm.tsx", "QuantitySelect.tsx"]) {
+    for (const f of [
+      "CartContents.tsx",
+      "CheckoutForm.tsx",
+      "QuantitySelect.tsx",
+    ]) {
       const src = readFileSync(join(root, "components", f), "utf8")
       for (const m of src.matchAll(/<button\b[^>]*>/g)) {
         expect(m[0], `${f}: ${m[0]}`).toMatch(/\btype=/)
