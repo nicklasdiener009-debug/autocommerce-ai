@@ -83,7 +83,7 @@ cd /srv/autocommerce && git checkout <release-tag-or-sha>
 ### 4.2 Environment files (names only; templates in [`docs/operations/staging/`](staging/))
 | File | Consumer | Variables |
 |---|---|---|
-| `staging.env` | backend, worker | `DATABASE_URL` (must end `?sslmode=disable`), `REDIS_URL` (`redis://:<pw>@redis:6379`), `STORE_CORS`, `ADMIN_CORS`, `AUTH_CORS`, `JWT_SECRET`, `COOKIE_SECRET`, `AUTH_MFA_ENCRYPTION_KEY`, `PII_HASH_SECRET` (random, at least 16 characters; the backend refuses to start in production without it), `MEDUSA_DISABLE_TELEMETRY`, `STRIPE_TEST_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STOREFRONT_URL`, `TRUSTED_PROXY_HOPS=1` (Caddy is one proxy hop); optional `STATUS_RATE_LIMIT`, `START_RATE_LIMIT`, `PAYMENT_UNRECONCILED_MINUTES`; email: `MAIL_TRANSPORT`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_REQUIRE_TLS`, `SMTP_USER`, `SMTP_PASSWORD`, `MAIL_FROM`, `MAIL_ENV_LABEL`, `MAIL_SUPPORT_CONTACT`, `NOTIFY_OPERATOR_EMAIL`, `ORDER_LINK_SECRET` (>= 32 chars; signs the order-status link in mails) (template points SMTP at `mailpit:1025`; guest-email workstream AG-003-03) |
+| `staging.env` | backend, worker | `DATABASE_URL` (must end `?sslmode=disable`), `REDIS_URL` (`redis://:<pw>@redis:6379`), `STORE_CORS`, `ADMIN_CORS`, `AUTH_CORS`, `JWT_SECRET`, `COOKIE_SECRET`, `AUTH_MFA_ENCRYPTION_KEY`, `PII_HASH_SECRET` (random, at least 16 characters; the backend refuses to start in production without it), `MEDUSA_DISABLE_TELEMETRY`, `STRIPE_TEST_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STOREFRONT_URL`, `TRUSTED_PROXY_HOPS=1` (Caddy is one proxy hop); optional `STATUS_RATE_LIMIT`, `START_RATE_LIMIT`, `PAYMENT_UNRECONCILED_MINUTES`; email: `MAIL_TRANSPORT`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_REQUIRE_TLS`, `SMTP_USER`, `SMTP_PASSWORD`, `MAIL_FROM`, `MAIL_ENV_LABEL`, `MAIL_SUPPORT_CONTACT`, `NOTIFY_OPERATOR_EMAIL`, `CHECKOUT_RETURN_SECRET`, `LOG_HASH_SECRET`, `SUPPORT_EMAIL_HASH_KEY`, `MARKETING_CONSENT_HASH_KEY` (random; the backend does not migrate or boot without them), `ORDER_LINK_SECRET` (>= 32 chars; signs the order-status link in mails) (template points SMTP at `mailpit:1025`; guest-email workstream AG-003-03) |
 | `storefront.env` | storefront | `NEXT_PUBLIC_MEDUSA_BACKEND_URL` (`http://backend:9000`), `NEXT_PUBLIC_MEDUSA_PUBLISHABLE_KEY`, `NEXT_TELEMETRY_DISABLED`, `TRUSTED_PROXY_HOPS=1` |
 | `stripe-cli.env` | Stripe forwarder | `STRIPE_API_KEY` (TEST key only; the service refuses others) |
 | `backup.env` | backup job | `RESTIC_REPOSITORY`, `RESTIC_PASSWORD`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` |
@@ -100,7 +100,7 @@ openssl rand -hex 24 | tr -d '\n' > secrets/redis_password
 sed -e "s/REPLACE_POSTGRES_PASSWORD/$(cat secrets/postgres_password)/" \
     -e "s/REPLACE_REDIS_PASSWORD/$(cat secrets/redis_password)/" \
     docs/operations/staging/staging.env.example > staging.env
-for v in JWT_SECRET COOKIE_SECRET AUTH_MFA_ENCRYPTION_KEY; do
+for v in JWT_SECRET COOKIE_SECRET AUTH_MFA_ENCRYPTION_KEY PII_HASH_SECRET ORDER_LINK_SECRET CHECKOUT_RETURN_SECRET LOG_HASH_SECRET SUPPORT_EMAIL_HASH_KEY MARKETING_CONSENT_HASH_KEY; do
   sed -i "s/^$v=.*/$v=$(openssl rand -hex 32)/" staging.env; done
 sed -i '/^STRIPE_TEST_SECRET_KEY=/d; /^STRIPE_WEBHOOK_SECRET=/d' staging.env
 cp docs/operations/staging/storefront.env.example storefront.env
