@@ -58,5 +58,8 @@ describe("supplier shipment release subscriber (B157-03)", () => {
     const line = String(s.logger.error.mock.calls[0][0])
     expect(line).toContain("reservation.consume_failed")
     expect(line).not.toContain("example.test")
+    release.mockRejectedValueOnce(undefined)
+    await expect(s.run(ev)).rejects.toBeUndefined()
+    expect(String(s.logger.error.mock.calls[1][0])).toContain("code=error")
   })
 })
