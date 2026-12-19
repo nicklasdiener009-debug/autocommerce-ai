@@ -465,6 +465,22 @@
           "comment": null,
           "enumItems": [],
           "mappedType": "datetime"
+        },
+        "design": {
+          "name": "design",
+          "type": "jsonb",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": false,
+          "nullable": false,
+          "unique": false,
+          "length": null,
+          "precision": null,
+          "scale": null,
+          "default": "'{}'",
+          "comment": null,
+          "enumItems": [],
+          "mappedType": "json"
         }
       },
       "name": "price_experiment",
@@ -1404,7 +1420,9 @@
           "enumItems": [
             "margin_below_minimum",
             "cost_data_missing",
-            "exchange_rate_stale"
+            "exchange_rate_stale",
+            "refund_rate_high",
+            "shipping_cost_changed"
           ],
           "mappedType": "enum"
         },
