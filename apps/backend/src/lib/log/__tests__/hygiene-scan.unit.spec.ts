@@ -41,7 +41,7 @@ describe("5xx responses leak nothing internal", () => {
   const calls: { where: string; arg: string }[] = []
   for (const { rel, src } of ALL) {
     const re = /\.status\((5\d\d)\)\s*\.json\(/g
-    for (let m; (m = re.exec(src)); ) {
+    for (let m; (m = re.exec(src));) {
       calls.push({ where: `${rel} ${m[1]}`, arg: balanced(src, re.lastIndex) })
     }
   }
@@ -75,7 +75,8 @@ describe("5xx responses leak nothing internal", () => {
 describe("log calls never interpolate personal data or secrets", () => {
   const SENSITIVE =
     /\b(e?mail|phone|tel|mobile|address|street|postcode|zip|card|iban|secret|token|password|passwd|authorization|cookie|api_?key|first_?name|last_?name|recipient)\b/i
-  const LOG = /\b(?:logger|log|console|deps\.logger)\.(?:info|warn|error|debug|log)\(/g
+  const LOG =
+    /\b(?:logger|log|console|deps\.logger)\.(?:info|warn|error|debug|log)\(/g
 
   it("finds the log calls (guards against the scan going blind)", () => {
     const n = ALL.reduce((a, f) => a + (f.src.match(LOG)?.length ?? 0), 0)
@@ -86,7 +87,7 @@ describe("log calls never interpolate personal data or secrets", () => {
     const hits: string[] = []
     for (const { rel, src } of ALL) {
       if (rel.startsWith("scripts/")) continue // dev CLI output, not runtime logs
-      for (let m; (m = LOG.exec(src)); ) {
+      for (let m; (m = LOG.exec(src));) {
         const arg = balanced(src, LOG.lastIndex)
         const exprs = [...arg.matchAll(/\$\{([^}]*)\}/g)].map((x) => x[1])
         // `"..." + expr` concatenation
