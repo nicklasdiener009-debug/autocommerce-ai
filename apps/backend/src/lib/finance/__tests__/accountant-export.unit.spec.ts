@@ -133,6 +133,100 @@ describe("accountant export", () => {
     )
   })
 
+  it("fills invoices, credit notes and VAT by country from issued documents", () => {
+    const doc = (over: Record<string, unknown>) => ({
+      series: "invoice" as const,
+      number_text: "INV-000001",
+      order_id: "o1",
+      issued_at: "2026-11-10T09:00:00Z",
+      currency: "EUR",
+      gross_minor: 12100,
+      document: {
+        net_minor: 10000,
+        vat_minor: 2100,
+        gross_minor: 12100,
+        vat: [
+          {
+            rate_bp: 2100,
+            net_minor: 10000,
+            vat_minor: 2100,
+            gross_minor: 12100,
+          },
+        ],
+        buyer: { country_code: "NL" },
+        seller: { country: "NL" },
+      },
+      ...over,
+    })
+    const de = doc({
+      number_text: "INV-000002",
+      order_id: "o2",
+      gross_minor: 11900,
+      document: {
+        net_minor: 10000,
+        vat_minor: 1900,
+        gross_minor: 11900,
+        vat: [
+          {
+            rate_bp: 1900,
+            net_minor: 10000,
+            vat_minor: 1900,
+            gross_minor: 11900,
+          },
+        ],
+        buyer: { country_code: "DE" },
+        seller: { country: "NL" },
+      },
+    })
+    const credit = doc({
+      series: "credit_note",
+      number_text: "CN-000001",
+      issued_at: "2026-11-12T09:00:00Z",
+      gross_minor: -6050,
+      document: {
+        net_minor: -5000,
+        vat_minor: -1050,
+        gross_minor: -6050,
+        vat: [
+          {
+            rate_bp: 2100,
+            net_minor: -5000,
+            vat_minor: -1050,
+            gross_minor: -6050,
+          },
+        ],
+        buyer: { country_code: "NL" },
+        seller: { country: "NL" },
+        original: { number_text: "INV-000001" },
+      },
+    })
+    const outside = doc({
+      number_text: "INV-000003",
+      issued_at: "2026-12-01T00:00:00Z",
+    })
+    const { files } = buildAccountantExport({
+      store_id: "sc_a",
+      month: "2026-11",
+      entries: [],
+      documents: [doc({}), de, credit, outside],
+    })
+    expect(files["invoices.csv"].trim().split("\r\n")).toEqual([
+      "invoice_number,order_id,issued_at,currency,net_minor,vat_minor,gross_minor",
+      "INV-000001,o1,2026-11-10T09:00:00.000Z,EUR,10000,2100,12100",
+      "INV-000002,o2,2026-11-10T09:00:00.000Z,EUR,10000,1900,11900",
+    ])
+    expect(files["credit-notes.csv"].trim().split("\r\n")[1]).toBe(
+      "CN-000001,INV-000001,o1,2026-11-12T09:00:00.000Z,EUR,-5000,-1050,-6050"
+    )
+    expect(files["vat-by-country.csv"].trim().split("\r\n")).toEqual([
+      "country,rate_bp,currency,net_minor,vat_minor,gross_minor,oss,oss_member_state",
+      "DE,1900,EUR,10000,1900,11900,review,DE",
+      "NL,2100,EUR,5000,1050,6050,no,",
+    ])
+    expect(files["manifest.txt"]).toContain("documents=3")
+    expect(files["manifest.txt"]).not.toContain("placeholder")
+  })
+
   it("zip: valid structure and crc", () => {
     expect(crc32(Buffer.from("123456789"))).toBe(0xcbf43926)
     const z = zipStored({ "a.csv": "x\r\n", "b.csv": "y" })

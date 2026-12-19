@@ -11,8 +11,9 @@ jest.mock("../../../modules/stripe-checkout/signature", () => ({
 const mapped = jest.fn()
 jest.mock("../../../modules/stripe-checkout/webhook", () => ({
   mapStripeEvent: (...a: unknown[]) => mapped(...a),
-  // B157-02 made the guard ask this first; these specs send checkout events only.
+  // Dispute events are routed before mapStripeEvent (B157-02); none in this spec.
   isDisputeEventType: () => false,
+  mapDisputeEvent: jest.fn(),
 }))
 
 import { stripeWebhookGuard } from "../../../api/guards/stripe-webhook"
