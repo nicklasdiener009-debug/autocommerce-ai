@@ -1184,6 +1184,44 @@ class PostPurchaseModuleService extends MedusaService({
     return int(rows[0]?.total ?? 0)
   }
 
+  /**
+   * IR-263: our succeeded refunds of the order in that currency, each with the
+   * lines of the return it belongs to (null without a return), for the
+   * supplier gate to tell which lines a refund covers. Store-agnostic by
+   * order_id like succeededRefundMinor; a read error propagates (fail closed).
+   */
+  @InjectManager()
+  async succeededRefundsForGate(
+    order_id: string,
+    currency: string,
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<
+    {
+      amount_minor: number
+      reason_code: string
+      return_lines: { order_line_id: string; quantity: number }[] | null
+    }[]
+  > {
+    const sql = sharedContext.manager as unknown as Sql
+    const rows = await sql.execute(
+      `select r."amount_minor", r."reason_code", r."return_request_id", rr."lines" as "return_lines" from "refund_request" r left join "return_request" rr on rr."id" = r."return_request_id" and rr."deleted_at" is null where r."order_id" = ? and lower(r."currency") = lower(?) and r."status" = 'succeeded' and r."deleted_at" is null order by r."created_at", r."id"`,
+      [requireId(order_id, "order_id"), String(currency ?? "")]
+    )
+    return rows.map((r: Record<string, unknown>) => {
+      let lines: unknown = r.return_lines ?? null
+      if (typeof lines === "string") lines = JSON.parse(lines)
+      // A refund naming a return we cannot read: not null (that would read as
+      // "no line link"), but a malformed link the gate holds for review.
+      if (r.return_request_id && lines === null) lines = "unreadable"
+      return {
+        amount_minor: int(r.amount_minor),
+        reason_code: String(r.reason_code),
+        return_lines: lines as
+          { order_line_id: string; quantity: number }[] | null,
+      }
+    })
+  }
+
   @InjectManager()
   async getRefund(
     refund_request_id: string,
