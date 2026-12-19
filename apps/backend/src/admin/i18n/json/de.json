@@ -22,6 +22,7 @@
       "commerceCeo": "Commerce-CEO",
       "chargebacks": "Rückbuchungen und Erstattungen",
       "audit": "Audit-Protokoll",
+      "finder": "Produktfinder",
       "launch": "Produkt-Launch"
     },
     "intro": {
@@ -42,6 +43,7 @@
       "chargebacks": "Rückbuchungen pro Shop, Abstimmungs-Flags, Bestellungen nicht gezählter Zahlungsanbieter und die MwSt.-Aufteilung von Erstattungen.",
       "audit": "Schreibgeschütztes Protokoll von Pausen, Autorisierungsentscheidungen und Freigaben für den gewählten Shop. Nachweise bleiben geschwärzt.",
       "selfService": "Rückgabe- und Stornoanfragen von Kunden, die auf eine Entscheidung warten. Von hier wird nichts an Kunden gesendet.",
+      "finder": "Produkte, die die Recherche aus Lieferantendaten vorschlägt: Score, Kosten, Preis und Marge. Eines zur Validierung schicken; Freigabe und Veröffentlichung bleiben auf der Seite Produkt-Launch.",
       "launch": "Wähle einen Shop, sieh den Launch-Stand jedes Produkts und bring es weiter: validieren, Preisprüfung, Freigabe, veröffentlichen oder zurückziehen."
     },
     "store": {
@@ -535,6 +537,41 @@
       },
       "acknowledge": "Bestätigen",
       "acknowledgedBy": "Bestätigt von {{actor}} am {{at}}"
+    },
+    "finder": {
+      "store": "Shop für die Validierung",
+      "table": "Vorgeschlagene Produkte",
+      "note": "Scores sind Recherche-Scores, keine Nachfrageprognosen. Kosten, Preis und Marge sind die mit jedem Score gespeicherten Werte. Das Senden zur Validierung startet nur den bestehenden Validierungslauf: Margenuntergrenze, Inhaltsprüfung und Vier-Augen-Freigaben gelten weiter auf der Launch-Seite.",
+      "product": "Produkt",
+      "supplier": "Lieferant",
+      "score": "Score",
+      "cost": "Einkaufspreis",
+      "price": "Preis",
+      "margin": "Marge",
+      "state": "Stufe",
+      "validation": "Validierung",
+      "action": "Aktion",
+      "send": "Zur Validierung senden",
+      "noScore": "Noch nicht bewertet",
+      "disqualified": "Ausgeschlossen: {{codes}}",
+      "unknown": "unbekannt",
+      "noRun": "Kein Lauf",
+      "openLaunch": "Launch-Seite öffnen",
+      "needStore": "Wähle einen Shop, um ein Produkt zur Validierung zu senden.",
+      "empty": "Noch keine vorgeschlagenen Produkte.",
+      "confidence": "{{level}} Sicherheit",
+      "next": "Weiter",
+      "prev": "Zurück",
+      "refused": "Validierung abgelehnt ({{status}}).",
+      "stage": {
+        "2": "Normalisiert",
+        "3": "Kandidat",
+        "4": "Bewertet",
+        "5": "Validiert",
+        "6": "Freigegeben",
+        "7": "Veröffentlicht",
+        "8": "Gemessen"
+      }
     },
     "launch": {
       "store": "Shop",
