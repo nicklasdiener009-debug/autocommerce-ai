@@ -3,7 +3,7 @@ name: payments_stripe
 description: Stripe payment provider (TEST mode only), webhook, refunds.
 ---
 # Capsule: payments_stripe
-Last verified: dc361513 + B180-04 (branch task/PR-payments). Paths are under apps/backend/ unless they start with apps/.
+Last verified: task/PR-payments (dc361513 + B180-04) merged with main incl. B171-01 (f1bb792, PR 161). Paths are under apps/backend/ unless they start with apps/.
 
 ## Entry points and key files
 - src/modules/stripe-checkout/{service,guard,refund,webhook,signature,money,client,return-url}.ts
@@ -28,6 +28,8 @@ Last verified: dc361513 + B180-04 (branch task/PR-payments). Paths are under app
 
 ## Gotchas
 - Webhook route uses a fixed raw-body path; changing middleware order breaks signature checks.
+- Medusa hard-deletes replaced payment sessions and delays webhook jobs 5 s (webhook_delay). A paid event for a gone session is found by order_ref and raises payment_uncertain + operator alert (B171-01); never let it end in a log line only.
+- Tests: one Redis, many DBs. applyTestEnv sets AC_EVENTS_QUEUE per process; fixture markPaid refuses expired sessions (pass slipThroughExpired only for defence-in-depth tests).
 
 ## Update rule
 - Whoever changes this module updates this file and bumps Last verified to their head sha.
