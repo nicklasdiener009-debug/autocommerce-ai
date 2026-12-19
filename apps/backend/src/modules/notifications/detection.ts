@@ -115,6 +115,11 @@ export async function detectUnreconciledPayments(
         provider_id: STRIPE_CHECKOUT_PROVIDER_ID,
         created_at: { $gte: since },
       },
+      // B171-01: a session deleted after Stripe took the payment (a reprice
+      // or refresh raced the webhook) is the worst case, paid with no order:
+      // it must stay visible here. Deleted sessions Stripe shows expired
+      // cost one lookup and are then final.
+      withDeleted: true,
       pagination: {
         skip: page * DETECTION_PAGE,
         take: DETECTION_PAGE,
