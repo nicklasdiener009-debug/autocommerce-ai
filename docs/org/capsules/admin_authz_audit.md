@@ -3,14 +3,14 @@ name: admin_authz_audit
 description: Admin route auth, actor recording, audit trail, governance.
 ---
 # Capsule: admin_authz_audit
-Last verified: B168-04b (task/B168-04-admin-hardening). Paths are under apps/backend/ unless they start with apps/.
+Last verified: B168-04b + IR-W2-221 fix (task/B168-04-admin-hardening). Paths are under apps/backend/ unless they start with apps/.
 
 ## Entry points and key files
 - src/api/middlewares.ts (single wiring place for guards and body limits; ADMIN_AC_PATH authenticate)
 - src/api/admin/ac/live-actor.ts (actorOf + existing-user check)
 - src/api/admin/ac/governance/{shared.ts,audit/route.ts}
 - src/modules/governance/
-- src/lib/governance/self-confirm.ts (single-owner rules: cooling-off, 15-min delay, phrases) and src/api/admin/ac/self-confirm.ts (step-up, SELF_CONFIRM audit rows)
+- src/lib/governance/self-confirm.ts (single-owner rules: cooling-off, 15-min delay, phrases) and src/api/admin/ac/self-confirm.ts (step-up behind the login limiters auth_ip + auth_fail_identifier[_ip] from api/guards/public-abuse.ts, SELF_CONFIRM audit rows incl. step_up_failed)
 
 ## Invariants
 - Every /admin/ac route requires authentication; new routes must be covered by a middlewares.ts matcher.

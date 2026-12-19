@@ -30,8 +30,14 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
   const scope = requireStore(b, res)
   if (!scope) return
   try {
-    await governance(req).getApproval(id, scope)
-    if (!(await stepUp(req, res, user.id, b.password))) return
+    const found = await governance(req).getApproval(id, scope)
+    const subject = {
+      user_id: user.id,
+      kind: "critical_change" as const,
+      subject_id: id,
+      store_id: (found as { store_id?: string | null }).store_id ?? null,
+    }
+    if (!(await stepUp(req, res, subject, b.password))) return
     const { change, result } = await governance(req).confirmCriticalChange(
       id,
       { phrase: b.phrase },

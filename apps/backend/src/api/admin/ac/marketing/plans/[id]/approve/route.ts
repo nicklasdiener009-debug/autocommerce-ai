@@ -3,8 +3,8 @@ import { z } from "@medusajs/framework/zod"
 import { MarketingOpsError } from "../../../../../../../modules/marketing-ops/errors"
 import {
   recordSelfConfirm,
+  checkStepUp,
   stepUpPassword,
-  verifyStepUp,
 } from "../../../../self-confirm"
 import { marketing, pathId, run } from "../../../shared"
 
@@ -20,12 +20,28 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
   if (!id) return
   await run(req, res, { user: true, body: approveBody }, async (ctx, b) => {
     const self = b.password !== undefined
-    if (self && !(await verifyStepUp(req.scope, ctx.actor.id, b.password!)))
-      throw new MarketingOpsError(
-        "step_up_failed",
-        401,
-        "the password check failed"
+    if (self) {
+      const r = await checkStepUp(
+        req,
+        {
+          user_id: ctx.actor.id,
+          kind: "marketing_plan",
+          subject_id: id,
+          store_id: ctx.store_id,
+        },
+        b.password!
       )
+      if (!r.ok && r.status === 429) {
+        res.setHeader("Retry-After", String(Math.max(1, r.retryAfterSeconds)))
+        throw new MarketingOpsError("rate_limited", 429, "Too many requests")
+      }
+      if (!r.ok)
+        throw new MarketingOpsError(
+          "step_up_failed",
+          401,
+          "the password check failed"
+        )
+    }
     const plan = await marketing(req).decidePlan(
       ctx.store_id,
       id,

@@ -37,7 +37,20 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
   if (!b) return
   try {
     // A password means the caller asks to self-confirm their own draft.
-    if (b.password !== undefined && !(await stepUp(req, res, user, b.password)))
+    if (
+      b.password !== undefined &&
+      !(await stepUp(
+        req,
+        res,
+        {
+          user_id: user,
+          kind: "support_draft",
+          subject_id: message_id,
+          store_id: store,
+        },
+        b.password
+      ))
+    )
       return
     const message = await support(req).approveDraft(
       store,

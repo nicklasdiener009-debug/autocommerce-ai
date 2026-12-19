@@ -590,7 +590,10 @@ medusaIntegrationTestRunner({
           409,
           "cooling_off_active",
         ])
-        expect(await selfConfirmAudit(a.id)).toEqual([])
+        // IR-W2-221: each failed step-up is audited (no password stored).
+        expect(await selfConfirmAudit(a.id)).toEqual([
+          `${userId}:self_confirmed.approval.step_up_failed`,
+        ])
         await backdate(a.id, 11)
         const done = await post(url, {
           store_id: "store_a",
@@ -605,6 +608,7 @@ medusaIntegrationTestRunner({
         expect(await selfConfirmAudit(a.id)).toEqual([
           `${userId}:self_confirmed.approval.confirmed`,
           `${userId}:self_confirmed.approval.step_up`,
+          `${userId}:self_confirmed.approval.step_up_failed`,
         ])
       })
 

@@ -29,8 +29,14 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
   if (!scope) return
   try {
     // Another store's record is 404 before any password check.
-    await governance(req).getApproval(id, scope)
-    if (!(await stepUp(req, res, user.id, b.password))) return
+    const found = await governance(req).getApproval(id, scope)
+    const subject = {
+      user_id: user.id,
+      kind: "approval" as const,
+      subject_id: id,
+      store_id: (found as { store_id?: string | null }).store_id ?? null,
+    }
+    if (!(await stepUp(req, res, subject, b.password))) return
     const approval = await governance(req).selfConfirmApproval(id, user, scope)
     await recordSelfConfirm(req, {
       kind: "approval",

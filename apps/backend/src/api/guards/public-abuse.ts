@@ -176,21 +176,39 @@ export async function capCartLines(
   next()
 }
 
+const authIpLimit = () => envInt("AUTH_IP_RATE_LIMIT", 30)
+
 /** Login, register and password reset attempts per client IP. */
 export const authIpRateLimit = rateLimit({
   name: "auth_ip",
-  limit: () => envInt("AUTH_IP_RATE_LIMIT", 30),
+  limit: authIpLimit,
   failMode: "closed",
   // POST /auth/token/refresh shares the matcher; a refresh is not a guess.
   key: (req) => (req.params?.actor_type === "token" ? null : clientIpKey(req)),
 })
 
+/**
+ * The same `auth_ip` counter as `authIpRateLimit` (counters are keyed by
+ * limiter name), for password checks outside /auth/* such as the admin
+ * step-up (IR-W2-221 H1): one budget per IP for login and step-up together.
+ */
+export const authIpLimiter = createLimiter(() => ({
+  name: "auth_ip",
+  limit: authIpLimit(),
+  windowSeconds: windowSeconds(),
+  failMode: "closed",
+}))
+
+/** Key of the login failure counters: `<actor_type>:<email, lower-cased>`. */
+export function loginIdentifier(actor: string, raw: string): string {
+  return `${actor}:${raw.trim().toLowerCase()}`
+}
+
 function authIdentifier(req: MedusaRequest): string | null {
   const body = (req.body ?? {}) as Record<string, unknown>
   const raw = body.email ?? body.identifier
   if (typeof raw !== "string" || !raw.trim()) return null
-  const actor = String(req.params?.actor_type ?? "")
-  return `${actor}:${raw.trim().toLowerCase()}`
+  return loginIdentifier(String(req.params?.actor_type ?? ""), raw)
 }
 
 /** Failed attempts per account identifier from one client IP. */
