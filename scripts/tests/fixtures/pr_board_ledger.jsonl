@@ -1,0 +1,4 @@
+{"ev": "REV", "id": "B900-01", "sha": "aaaaaaaa", "ir": "1", "v": "ACCEPT"}
+{"ev": "REV", "id": "B900-02", "sha": "00000000", "ir": "2", "v": "ACCEPT"}
+{"ev": "REV", "id": "B900-05", "sha": "eeeeeeee", "ir": "5", "v": "ACCEPT-WITH-FIXES"}
+not json
