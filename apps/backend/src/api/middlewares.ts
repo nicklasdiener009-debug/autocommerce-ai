@@ -19,6 +19,7 @@ import {
 import {
   blockStorePaymentCreation,
   hideCompletedCart,
+  hideForeignCartRef,
   rejectMetadata,
   requireOwnOrder,
   validateLineQuantity,
@@ -724,7 +725,8 @@ export default defineMiddlewares({
       matcher: "/store/carts/:id/*",
       middlewares: [rejectMetadata],
     },
-    // A completed cart is gone for store clients (it holds guest PII).
+    // A completed cart is gone for store clients (it holds guest PII), and
+    // a cart is never read or changed with another store's key (B184-01).
     {
       method: ["GET", "POST", "DELETE"],
       matcher: "/store/carts/:id",
@@ -734,6 +736,16 @@ export default defineMiddlewares({
       method: ["GET", "POST", "DELETE"],
       matcher: "/store/carts/:id/*",
       middlewares: [hideCompletedCart],
+    },
+    {
+      method: ["GET"],
+      matcher: "/store/shipping-options",
+      middlewares: [hideForeignCartRef],
+    },
+    {
+      method: ["POST"],
+      matcher: "/store/shipping-options/:id/calculate",
+      middlewares: [hideForeignCartRef],
     },
     // Promotions are blocked on store carts (owner decision 2026-12-12)
     // before Medusa applies them (AG-007-20b).
