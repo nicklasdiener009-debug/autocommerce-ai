@@ -48,14 +48,25 @@ describe("control centre strings (nl, de, en)", () => {
 
   it("nl and de are translated, not copied from en (allowlist = same word in the language)", () => {
     const same = new Set([
-      "acControl.pages.marketing", "acControl.filters.status", "acControl.common.id",
-      "acControl.common.label", "acControl.overview.ownerOverview.openDetails",
-      "acControl.budgets.categories.ai", "acControl.pauses.scopes.agent",
-      "acControl.finance.code", "acControl.enums.open", "acControl.selfService.status",
-      "acControl.pricing.variant", "acControl.launch.live", "acControl.overview.budgets",
+      "acControl.pages.marketing",
+      "acControl.filters.status",
+      "acControl.common.id",
+      "acControl.common.label",
+      "acControl.overview.ownerOverview.openDetails",
+      "acControl.budgets.categories.ai",
+      "acControl.pauses.scopes.agent",
+      "acControl.finance.code",
+      "acControl.enums.open",
+      "acControl.selfService.status",
+      "acControl.pricing.variant",
+      "acControl.launch.live",
+      "acControl.overview.budgets",
       "acControl.budgets.limit",
     ])
-    for (const [lang, t] of [["nl", N], ["de", D]] as const) {
+    for (const [lang, t] of [
+      ["nl", N],
+      ["de", D],
+    ] as const) {
       const copied = Object.keys(E).filter((k) => t[k] === E[k] && !same.has(k))
       expect({ lang, copied }).toEqual({ lang, copied: [] })
     }

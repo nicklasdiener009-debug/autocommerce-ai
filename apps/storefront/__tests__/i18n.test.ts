@@ -30,7 +30,9 @@ describe("dictionaries", () => {
 
   it("nl and de differ per key (no copied text); only shared words allowed", () => {
     const same = Object.keys(flatNl).filter(
-      (k) => flatNl[k] === flatDe[k] && !/^(\{\w+\}|Land|Cookies|AutoCommerce[\w ]*)$/.test(flatNl[k])
+      (k) =>
+        flatNl[k] === flatDe[k] &&
+        !/^(\{\w+\}|Land|Cookies|AutoCommerce[\w ]*)$/.test(flatNl[k])
     )
     expect(same).toEqual([])
   })
