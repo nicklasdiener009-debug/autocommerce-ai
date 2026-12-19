@@ -195,6 +195,20 @@ describe("own image paths (B169-11)", () => {
     expect(isOwnImagePath("//cdn.example/a.jpg")).toBe(false)
     expect(isOwnImagePath("https://cdn.example/a.jpg")).toBe(false)
     expect(isOwnImagePath("/static/../etc/x")).toBe(false)
+    expect(isOwnImagePath("/demo/x.svg")).toBe(true)
+    for (const bad of [
+      "/\\evil.example/a.jpg",
+      "/\\\\evil",
+      "/%5Cevil",
+      "/%5cevil",
+      "/\t/evil",
+      "/ /evil",
+      "/\u0000x",
+      "/%2e%2e/x",
+      "",
+    ]) {
+      expect(isOwnImagePath(bad)).toBe(false)
+    }
   })
   it("the import mirror keeps own paths and drops an unreachable supplier URL", async () => {
     const mirror = imageMirrorFor(

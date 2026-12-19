@@ -254,5 +254,9 @@ export function imageMirrorFor(
 
 /** A site-relative path (not protocol-relative): served by us, not a supplier. */
 export function isOwnImagePath(url: string): boolean {
-  return url.startsWith("/") && !url.startsWith("//") && !url.includes("..")
+  // Allow-list: a single leading "/", then a safe first char (no "/", "\\", whitespace,
+  // control chars), then URL-safe chars only. Encoded backslash/dot-dot are rejected too.
+  if (!/^\/[A-Za-z0-9._~%-][A-Za-z0-9._~%/+@:,=&?#-]*$/.test(url)) return false
+  if (url.includes("//") || url.includes("..")) return false
+  return !/%(5c|2e|2f)/i.test(url)
 }
