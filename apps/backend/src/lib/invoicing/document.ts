@@ -7,6 +7,7 @@ import {
   type VatGroup,
 } from "./calc"
 import type { Seller } from "./seller"
+import type { SupplyDate, SupplyDateKind } from "./supply-date"
 
 /** Everything a stored invoice shows, frozen at issue time (the snapshot). */
 export type InvoiceLocale = "nl-NL" | "de-DE"
@@ -25,8 +26,14 @@ export type InvoiceDocument = {
   seller: Seller
   buyer: Party
   order_display_id: string
-  /** Date of supply (order date), YYYY-MM-DD. */
+  /** Date of supply or of payment (see supply_date_kind), YYYY-MM-DD. */
   supply_date: string
+  /**
+   * B165-03: "delivery" = the order had shipped when issued, "payment" = paid
+   * before shipping (VAT Directive art. 65, 226(7)). Absent on invoices issued
+   * before B165-03 (order date under the old label); never rewritten.
+   */
+  supply_date_kind?: SupplyDateKind
   lines: InvoiceLine[]
   vat: VatGroup[]
   net_minor: number
@@ -55,6 +62,8 @@ export type OrderFacts = {
     rate_bp: number
   }[]
   shipping: { name: string; gross_minor: number; rate_bp: number }[]
+  /** B165-03: ship or payment date; absent = order date (legacy). */
+  supply?: SupplyDate
 }
 
 export class InvoiceError extends Error {
@@ -112,7 +121,8 @@ export function buildInvoiceDocument(
     seller,
     buyer: f.buyer,
     order_display_id: String(f.display_id),
-    supply_date: day(f.created_at),
+    supply_date: f.supply?.date ?? day(f.created_at),
+    ...(f.supply ? { supply_date_kind: f.supply.kind } : {}),
     lines,
     vat,
     ...t,

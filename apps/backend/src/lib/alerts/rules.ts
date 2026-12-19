@@ -113,6 +113,30 @@ const governancePause: AlertRule = {
   },
 }
 
+/**
+ * B126-02 (decision F1): a paid order ran over a promotion's usage limit and
+ * was honoured at the paid price; the limit was raised to fit it. The owner
+ * checks the promotion (end it, or accept the extra use). Fires while any
+ * overrun is in the 24 h window.
+ */
+const promotionOverrun: AlertRule = {
+  id: "promotion_overrun",
+  evaluate(s) {
+    const n = s.promotion_overruns ?? 0
+    return n > 0
+      ? [
+          {
+            rule: "promotion_overrun",
+            severity: "SEV2",
+            key: "usage_limit",
+            summary: "Paid orders went over a promotion usage limit",
+            details: { overruns: n },
+          },
+        ]
+      : []
+  },
+}
+
 export const DEFAULT_RULES: AlertRule[] = [
   backendDown,
   jobFailures,
@@ -120,4 +144,5 @@ export const DEFAULT_RULES: AlertRule[] = [
   reconciliation,
   supportBacklog,
   governancePause,
+  promotionOverrun,
 ]
