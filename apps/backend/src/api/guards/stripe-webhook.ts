@@ -236,6 +236,7 @@ export async function stripeWebhookGuard(
   // event types (refund.updated) reach the B134-09 failure recorder below.
   // B183-09: refund.failed and charge.refund.updated update the refund
   // request now instead of waiting for the reconcile sweep. Never re-sends.
+  let refundAlsoRecordFailure = false
   if (isRefundEventType(event.type)) {
     const refund = mapRefundEvent(event)
     log("info", "webhook.accepted", {
@@ -257,6 +258,10 @@ export async function stripeWebhookGuard(
         refund_request_id: out.refund_request_id,
         result: out.result,
       })
+      // A refund booked succeeded that Stripe now reports failed: B183-09 has
+      // opened the critical exception; the B134-09 recorder below also
+      // reverses the booked refund (ledger stays honest).
+      refundAlsoRecordFailure = out.result === "failed_after_succeeded"
     } catch (err) {
       if (err instanceof PostPurchaseError) {
         // A definite refusal (bad id, state): a retry gives the same answer.
@@ -277,8 +282,10 @@ export async function stripeWebhookGuard(
       res.status(500).json({ code: "unavailable", message: "Try again later" })
       return
     }
-    res.status(200).json({ received: true })
-    return
+    if (!refundAlsoRecordFailure) {
+      res.status(200).json({ received: true })
+      return
+    }
   }
 
   // B134-09: refund events are ours alone (Medusa's route does not handle
