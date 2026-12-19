@@ -152,7 +152,10 @@ Findings of this run, fixed in the same change:
 - Definitions are compared normalised (casts, parentheses and whitespace removed before hashing); 944 index and 505 constraint definitions matched.
 - Not proven: ledger tables hold only synthetic data; real Stripe/supplier rows, Redis, restic/B2 and Postgres 17 are untested (unchanged from above).
 
+**Re-run of 2026-12-19** (B160-04; `main` with 250 tables, Postgres 16, synthetic seed, 997 rows, dump 753 KB): `RESTORE DRILL OK`, `compare` identical. New step `ledger_balance`: the entry count and the sum of `amount_minor` per currency and status of `financial_entry` must be equal before and after (EUR confirmed, 200 entries, sum 943700 minor units). Timing: dump 0.25 s, `pg_restore` 2.06 s, whole drill about 5 s. This supports the RTO proposal (the restore itself is minutes at most on a small database; the 4 h is server, secrets and checks) but not a statement about production size. RPO stays the proposed 24 h with a manual dump before each release, GUESS until the owner confirms. Local Postgres only; nothing live.
+
 ## Change log
 - 2026-12-12 AG-015-29: drill re-run on the wave-2c schema; seed covers all append-only tables; probe handles `_no_change` and the privacy wording; new `pause_state` step.
 - 2026-12-11 PROMPT-015 AG-015-03a: created; recovery targets, data inventory, Redis loss rules, restore after an older snapshot, controlled restore test with evidence.
 - 2026-12-11 AG-015-03a review fixes (IR-W2-04): restore re-activates the pause before the worker starts (H1); trigger count and comparison source, staging fingerprint via `docker compose exec`, row counts in `backup.sh` (M1, M2); stricter sandbox guard (M3); TRUNCATE probe and error-text match (L3); grouping limit (L2); re-run on `main` 4076b02 and which values change between runs (L4, L5).
+- 2026-12-19 B160-04: drill gets a `ledger_balance` step and a re-run on current `main`.

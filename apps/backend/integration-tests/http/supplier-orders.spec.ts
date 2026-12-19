@@ -853,7 +853,7 @@ medusaIntegrationTestRunner({
           expect.arrayContaining([
             expect.objectContaining({
               kind: "cancellation_conflict",
-              reason_code: "supplier_cancelled_after_shipment",
+              reason_code: "shipment_after_cancel",
             }),
           ])
         )
@@ -905,7 +905,8 @@ medusaIntegrationTestRunner({
             severity: "high",
           }),
         ])
-        // A locally cancelled (never bought) order is not escalated.
+        // B136-03 DEC M1: B133-06 holds refunds, never fewer: a recorded parcel
+        // on a locally cancelled (never bought) order is escalated too.
         exceptions.opened.length = 0
         const local = await created("order_cx11")
         await post(`/${local.id}/cancel`, { store_id: STORE_A })
@@ -916,7 +917,13 @@ medusaIntegrationTestRunner({
           idempotency_key: "parcel-cx11",
           items: [{ supplier_order_item_id: localItems[0].id, quantity: 1 }],
         })
-        expect(exceptions.opened).toEqual([])
+        expect(exceptions.opened).toEqual([
+          expect.objectContaining({
+            kind: "cancellation_conflict",
+            reason_code: "shipment_after_cancel",
+            severity: "high",
+          }),
+        ])
       })
 
       it("a cancelled answer after the request was resolved as refused escalates instead of a bare 409 (IR-W2-99 L2)", async () => {
