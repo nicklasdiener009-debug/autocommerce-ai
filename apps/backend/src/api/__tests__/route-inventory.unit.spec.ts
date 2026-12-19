@@ -27,6 +27,7 @@ const NON_ADMIN: Record<string, AuthClass> = {
   "store/ac/self-service/order-lines/route.ts": "public-token",
   "store/ac/self-service/privacy-request/route.ts": "public-token",
   "store/ac/self-service/return-request/route.ts": "public-token",
+  "store/ac/self-service/withdrawal-request/route.ts": "public-token",
   "store/ac/support/contact/route.ts": "public-rate-limited",
 }
 
