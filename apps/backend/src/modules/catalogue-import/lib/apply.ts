@@ -278,7 +278,7 @@ export async function applyUpdate(
             ...(!upd.set
               ? {}
               : {
-                  thumbnail: upd.images[0],
+                  thumbnail: upd.thumbnail,
                   images: imagesWithAlt(upd.images, base.title),
                 }),
             ...(ctx.supplier && !p.category

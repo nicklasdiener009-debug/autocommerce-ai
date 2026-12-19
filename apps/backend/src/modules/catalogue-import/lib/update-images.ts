@@ -6,8 +6,10 @@
 export async function resolveUpdateImages(
   ctx: { supplier?: boolean; mirror?: (urls: string[]) => Promise<string[]> },
   urls: string[]
-): Promise<{ set: boolean; images: string[] }> {
-  if (ctx.supplier && !urls.length) return { set: false, images: [] }
+): Promise<{ set: boolean; images: string[]; thumbnail: string | null }> {
+  if (ctx.supplier && !urls.length)
+    return { set: false, images: [], thumbnail: null }
   const images = ctx.mirror ? await ctx.mirror(urls) : urls
-  return { set: true, images }
+  // null, not undefined: Medusa ignores undefined and would keep the old (supplier) thumbnail
+  return { set: true, images, thumbnail: images[0] ?? null }
 }
