@@ -56,9 +56,23 @@ The private repo on GitHub Free has about 2,000 Linux minutes a month ([ci-cd](.
 
 Run 45879860157 used 7 + 3 + 1 = 11 billed minutes. A push that touches `apps/**` also starts CI and Stack CI (together about 3 to 4 billed minutes), so it costs about 14 minutes in all. That allows about 140 such pushes a month inside the quota, before the minutes other workflows use.
 
+## Core Web Vitals (B172-04)
+Measured with real Chrome (Playwright, `/usr/bin/google-chrome`) on a cloud container (2026-12-19), production build (`next build` + `next start`), against a mock backend with a synthetic catalogue (`perf/cwv-mock-backend.mjs`), no network throttling. Medians of 5 runs; `perf/measure-cwv.mjs` reproduces them. TBT is long tasks over 50 ms after first contentful paint. Transfer size is the response bytes of the page load. **Not production numbers:** the mock answers in under 1 ms and the catalogue images are the local `/demo` SVGs, not mirrored photos (B169-01 was not merged when measured). There is no category page; "home" is the catalogue list (`/nl`).
+
+| Page (mobile 412x915) | LCP ms | CLS before | CLS after | TBT ms | Transfer KB |
+|---|---|---|---|---|---|
+| Home `/nl` | 140 | 0 to 0.47 (cold start) | 0 | 0 | 290 |
+| Product | 84 | 0.389 | 0 | 0 | 247 |
+| Cart | 84 | 0 | 0 | 0 | 278 |
+
+Desktop (1350x940), after: CLS 0 on all three pages (median), cart up to 0.068 in single runs (good is under 0.1); LCP 104 to 112 ms; TBT 0.
+
+Finding and fix: the Suspense fallback (`LoadingState`) was a one-line spinner, so the tall footer was visible under it and was pushed out of view when the catalogue, product or cart streamed in (CLS 0.39). The fallback now reserves `min-height: 70svh` (`components/StatusMessage.module.css`, test `__tests__/loading-reserve.test.ts`). Image dimensions and font loading were not changed: LCP is already low and no image or font shift showed up in the shift sources. Still to measure with real mirrored photos once B169-01 is merged, and on a throttled mobile profile.
+
 ## When to re-measure
 Whenever a PR changes Medusa, Next.js, the seed or the checkout path. A p95 regression above 50 % against this table gets a task (not a CI failure: shared runners vary too much for hard thresholds).
 
 ## Change log
 - 2026-11-26 T-002-03 (AG-002-03): created; method and pending table.
 - 2026-11-26 T-002-03 (AG-002-03): first measured values and Actions minutes from E2E run 45880990616.
+- 2026-12-19 B172-04: Core Web Vitals section (LCP, CLS, TBT, transfer) and the CLS fix.
