@@ -14,27 +14,55 @@ jest.mock("react-i18next", () => ({
 jest.mock("@medusajs/ui", () => {
   const { createElement: c } = require("react")
   const el = (tag: string) => (p: Record<string, unknown>) => {
-    const { children, size: _s, variant: _v, color: _c, level: _l, open: _o, onOpenChange: _oo, ...rest } = p
+    const {
+      children,
+      size: _s,
+      variant: _v,
+      color: _c,
+      level: _l,
+      open: _o,
+      onOpenChange: _oo,
+      ...rest
+    } = p
     return c(tag, rest, children)
   }
   const Prompt = Object.assign(
     (p: { children?: unknown }) => c("div", null, p.children),
     {
-      Content: el("div"), Header: el("div"), Title: el("h2"),
-      Description: el("p"), Footer: el("div"), Cancel: el("button"), Action: el("button"),
+      Content: el("div"),
+      Header: el("div"),
+      Title: el("h2"),
+      Description: el("p"),
+      Footer: el("div"),
+      Cancel: el("button"),
+      Action: el("button"),
     }
   )
   const Table = Object.assign(el("table"), {
-    Header: el("thead"), Body: el("tbody"), Row: el("tr"), HeaderCell: el("th"), Cell: el("td"),
+    Header: el("thead"),
+    Body: el("tbody"),
+    Row: el("tr"),
+    HeaderCell: el("th"),
+    Cell: el("td"),
   })
   return {
-    Badge: el("span"), Button: el("button"), Container: el("div"),
-    Heading: el("h1"), Text: el("p"), Prompt, Table,
+    Badge: el("span"),
+    Button: el("button"),
+    Container: el("div"),
+    Heading: el("h1"),
+    Text: el("p"),
+    Prompt,
+    Table,
     toast: { success: jest.fn(), error: jest.fn() },
   }
 })
 const hooks = {
-  query: { data: undefined as unknown, isLoading: false, error: null as unknown, dataUpdatedAt: 0 },
+  query: {
+    data: undefined as unknown,
+    isLoading: false,
+    error: null as unknown,
+    dataUpdatedAt: 0,
+  },
   store: "store_1" as string | null,
 }
 jest.mock("../../../lib/ac-hooks", () => ({
@@ -44,7 +72,8 @@ jest.mock("../../../lib/ac-hooks", () => ({
   useCapability: () => ({ data: undefined, isLoading: false }),
 }))
 jest.mock("react-router-dom", () => ({
-  Link: (p: { to: string; children?: unknown }) => h("a", { href: p.to }, p.children as never),
+  Link: (p: { to: string; children?: unknown }) =>
+    h("a", { href: p.to }, p.children as never),
   useLocation: () => ({ pathname: "/control-centre" }),
 }))
 
@@ -52,8 +81,7 @@ import ApprovalsPage from "../approvals/page"
 import ExceptionsPage from "../exceptions/page"
 import { OwnerOverview } from "../components/owner-overview"
 
-const render = (c: () => unknown) =>
-  renderToStaticMarkup(h(c as never))
+const render = (c: () => unknown) => renderToStaticMarkup(h(c as never))
 
 const approval = (i: number) => ({
   id: `apr_${i}`,
@@ -95,7 +123,12 @@ const pages = [
 describe.each(pages)("%s screen", (_n, Page, key, make) => {
   beforeEach(() => {
     hooks.store = "store_1"
-    hooks.query = { data: undefined, isLoading: false, error: null, dataUpdatedAt: 0 }
+    hooks.query = {
+      data: undefined,
+      isLoading: false,
+      error: null,
+      dataUpdatedAt: 0,
+    }
   })
   it("loading: busy status, no rows", () => {
     hooks.query.isLoading = true
@@ -140,21 +173,38 @@ describe("owner overview", () => {
   const un = { state: "unavailable", reason: "read_failed" }
   const ok = (value: unknown) => ({ state: "ok", value })
   const store = (i: number, tiles: Record<string, unknown> = {}) => ({
-    store_id: `store_${i}`, market: "nl", currency: "eur",
-    sales: un, exceptions: ok({ high: 0 }), approvals: ok({ pending: 0, capped: false }),
-    support: ok({ escalated_now: 0, cases_7d: 0, escalated_7d: 0, auto_handled_7d: 0 }),
-    supplier_stock: ok({ stock_stale: 2, cost_stale: 1 }), ...tiles,
+    store_id: `store_${i}`,
+    market: "nl",
+    currency: "eur",
+    sales: un,
+    exceptions: ok({ high: 0 }),
+    approvals: ok({ pending: 0, capped: false }),
+    support: ok({
+      escalated_now: 0,
+      cases_7d: 0,
+      escalated_7d: 0,
+      auto_handled_7d: 0,
+    }),
+    supplier_stock: ok({ stock_stale: 2, cost_stale: 1 }),
+    ...tiles,
   })
   const answer = (stores: unknown[], extra: Record<string, unknown> = {}) => ({
     overview: {
-      generated_at: "2026-12-19T00:00:00Z", stores_state: "ok",
+      generated_at: "2026-12-19T00:00:00Z",
+      stores_state: "ok",
       alerts: ok({ total: 0, by_severity: {} }),
       pauses: ok({ global_paused: false, active: [] }),
-      stores, ...extra,
+      stores,
+      ...extra,
     },
   })
   beforeEach(() => {
-    hooks.query = { data: undefined, isLoading: false, error: null, dataUpdatedAt: 0 }
+    hooks.query = {
+      data: undefined,
+      isLoading: false,
+      error: null,
+      dataUpdatedAt: 0,
+    }
   })
   it("error and loading states", () => {
     hooks.query.isLoading = true
@@ -179,7 +229,9 @@ describe("owner overview", () => {
     )
     const html = render(OwnerOverview)
     expect(html.match(/ownerOverview\.supplierTitle/g)!.length).toBe(50)
-    expect(html.match(/ownerOverview\.unavailable/g)!.length).toBeGreaterThanOrEqual(50)
+    expect(
+      html.match(/ownerOverview\.unavailable/g)!.length
+    ).toBeGreaterThanOrEqual(50)
     expect(html).toContain('href="/control-centre/supplier-orders"')
   })
 })
