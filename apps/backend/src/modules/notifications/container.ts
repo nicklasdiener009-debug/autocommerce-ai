@@ -192,6 +192,42 @@ export function pauseExpiredException(container: {
   }
 }
 
+/**
+ * Opens one exception for a mail that ended `failed` (permanent error or all
+ * retries used), so the owner sees it and can contact the customer by hand.
+ * One per dispatch row (dedupe key). Identifiers and reason code only.
+ * Throws when it cannot open it (the dispatcher logs that).
+ */
+export function mailFailedException(container: {
+  resolve: (key: string) => unknown
+}): (
+  row: { id: string; template: string; subject_id: string },
+  reason: string
+) => Promise<void> {
+  return async (row, reason) => {
+    const port = container.resolve(EXCEPTION_PORT_KEY) as ExceptionPort
+    await port.open({
+      kind: "operating_cycle_failed",
+      severity: "medium",
+      store_id: "global",
+      order_id: row.template === ORDER_CONFIRMATION ? row.subject_id : null,
+      subject_type: "notification_dispatch",
+      subject_id: row.id,
+      dedupe_key: `notification-failed:${row.id}`,
+      reason_code: "customer_mail_failed",
+      evidence: {
+        dispatch_id: row.id,
+        template: row.template,
+        reason,
+      },
+      responsible_role: "operations",
+      recommended_action: "contact_customer_manually",
+      retry_eligible: false,
+      approval_required: false,
+    })
+  }
+}
+
 const EMAIL = /^[^\s@<>"',;]+@[^\s@<>"',;]+\.[^\s@<>"',;]+$/
 const SESSION_ID = /^payses_[A-Za-z0-9]{1,60}$/
 
@@ -384,6 +420,7 @@ export function dispatchDeps(container: MedusaContainer): DispatchDeps {
     isHardBounced: hardBounceCheck(container as never),
     onHardBounced: hardBouncedException(container as never),
     onPauseExpired: pauseExpiredException(container as never),
+    onFailed: mailFailedException(container as never),
     prepare: async (template, subjectId) => {
       switch (template) {
         case ORDER_CONFIRMATION:

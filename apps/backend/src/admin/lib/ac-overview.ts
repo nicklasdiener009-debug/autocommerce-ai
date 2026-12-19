@@ -164,6 +164,24 @@ export type OvSales = {
   orders: number
   captured_minor: number
   unreadable_orders: number
+  /** B124-05: every order of the window was read (optional for older answers). */
+  complete?: boolean
+  /** B124-05: `orders` is exact even when the list was capped. */
+  orders_exact?: boolean
+}
+
+/**
+ * B124-05: the note under a capped sales tile. "counts" = order counts are
+ * exact but amounts a lower bound; "all" = counts and amounts are lower bounds.
+ */
+export function salesCapNote(v: {
+  capped: boolean
+  today: OvSales
+  last_7_days: OvSales
+}): "counts" | "all" | undefined {
+  if (!v.capped) return undefined
+  const exact = (w: OvSales) => w.complete === true || w.orders_exact === true
+  return exact(v.today) && exact(v.last_7_days) ? "counts" : "all"
 }
 
 export type OverviewAnswer = {

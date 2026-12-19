@@ -25,6 +25,7 @@ import {
   type OfferPort,
   type OfferView,
   type PriceAlertView,
+  type StockHoldView,
   type SupplierPipelinePorts,
   type SupplierRegistryPort,
 } from "./ports"
@@ -228,6 +229,33 @@ type OfferService = {
   listSupplierOffers(f: any, c?: any): Promise<any[]>
   listSupplierCostHistories(f: any, c?: any): Promise<any[]>
   listSupplierPriceAlerts(f: any, c?: any): Promise<any[]>
+  listSupplierStockHolds(f: any, c?: any): Promise<any[]>
+}
+
+const isoTime = (v: unknown): string | null =>
+  v instanceof Date
+    ? v.toISOString()
+    : typeof v === "string" && v
+      ? new Date(v).toISOString()
+      : null
+
+export function stockHoldView(row: any): StockHoldView {
+  return {
+    id: row.id,
+    supplier_id: row.supplier_id,
+    type: "stock_mass_zero",
+    status: row.status,
+    resolution: row.resolution ?? null,
+    run_id: row.run_id,
+    previously_in_stock: Number(row.previously_in_stock),
+    would_zero: Number(row.would_zero),
+    threshold_bp: Number(row.threshold_bp),
+    min_skus: Number(row.min_skus),
+    acknowledged_at: isoTime(row.acknowledged_at),
+    acknowledged_by: row.acknowledged_by ?? null,
+    closed_run_id: row.closed_run_id ?? null,
+    ...(row.created_at ? { created_at: isoTime(row.created_at)! } : {}),
+  }
 }
 
 const money = (currency: unknown, amount: unknown) =>
@@ -358,6 +386,22 @@ export function offerPort(
         }
         return view
       })
+    },
+    async listStockHolds(filter) {
+      const f: Record<string, unknown> = {}
+      if (filter.status) f.status = filter.status
+      if (filter.supplier_id) f.supplier_id = filter.supplier_id
+      const rows = await svc.listSupplierStockHolds(f, {
+        take: filter.take,
+        order: { created_at: "DESC" },
+      })
+      return rows.map(stockHoldView)
+    },
+    async acknowledgeStockHold(id, actor) {
+      const [row] = await svc.listSupplierStockHolds({ id }, { take: 1 })
+      if (!row) return null
+      const hold = await (await services()).stock.acknowledgeHold(id, actor)
+      return stockHoldView(hold)
     },
     async acknowledgePriceAlert(id, decision, actor) {
       try {

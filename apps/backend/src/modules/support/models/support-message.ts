@@ -9,7 +9,8 @@ import {
  * customer text: stored, shown to admins, never executed, logged or copied
  * into a draft. Drafts carry their template, evidence refs and tool calls;
  * the body never changes after insert (except privacy redaction of
- * inbound bodies, redactInbound); approval or rejection is recorded once.
+ * inbound bodies, redactInbound, and erasure: eraseRequester redacts drafts
+ * and anonymises approved replies); approval or rejection is recorded once.
  */
 const SupportMessage = model
   .define("support_message", {

@@ -903,6 +903,12 @@ moduleIntegrationTestRunner<SupportModuleService>({
           "smsg_t_appr",
           manual.id,
           "outbound_approved",
+          "Dear Erik de Vries,\n\nWe will call you on +31 6 8765 4321 and ship to Kalverstraat 12a, 1012 NX Amsterdam. Copy to Erase.Me@Example.test.\n\nKind regards"
+        )
+        await raw(
+          "smsg_t_appr_plain",
+          manual.id,
+          "outbound_approved",
           "approved stays"
         )
         await raw(
@@ -944,6 +950,19 @@ moduleIntegrationTestRunner<SupportModuleService>({
           if (erased) expect(m.body).toBe(REDACTED_BODY)
           else expect(m.body).not.toBe(REDACTED_BODY)
         }
+        // G2 (B124-07): the sent reply keeps its text, loses the recipient
+        // and the personal data it quotes; a reply without any is untouched.
+        expect(r.anonymised).toBe(1)
+        const [sent] = await sql(
+          `select "body" from "support_message" where "id" = 'smsg_t_appr'`
+        )
+        expect(sent.body).toBe(
+          "Dear [name removed],\n\nWe will call you on [phone removed] and ship to [address removed], [postcode removed] Amsterdam. Copy to [e-mail removed].\n\nKind regards"
+        )
+        const [plain] = await sql(
+          `select "body" from "support_message" where "id" = 'smsg_t_appr_plain'`
+        )
+        expect(plain.body).toBe("approved stays")
         const [hashes] = await sql(
           `select count(*)::int as n from "support_case" where "id" = ? and "sender_email_hash" is null`,
           [manual.id]
@@ -958,14 +977,31 @@ moduleIntegrationTestRunner<SupportModuleService>({
           (e) => e.type === "requester_erased"
         )
         expect(ev).toHaveLength(1)
+        expect(ev[0].data).toMatchObject({ replies_anonymised: 1 })
         expect(JSON.stringify(ev)).not.toContain("0687654321")
+        expect(JSON.stringify(ev)).not.toContain("Erik")
         // Idempotent: nothing left to redact, and the sender hash is gone.
         const again = await service.eraseRequester(
           A,
           { case_ids: [viaForm.id], emails: ["erase.me@example.test"] },
           admin
         )
-        expect(again).toEqual({ case_ids: [viaForm.id], redacted: 0 })
+        expect(again).toEqual({
+          case_ids: [viaForm.id],
+          redacted: 0,
+          anonymised: 0,
+        })
+        // Double run on the manual case: the scrub is stable, nothing changes.
+        const twice = await service.eraseRequester(
+          A,
+          { case_ids: [manual.id], emails: ["erase.me@example.test"] },
+          admin
+        )
+        expect(twice).toMatchObject({ redacted: 0, anonymised: 0 })
+        const [sentAgain] = await sql(
+          `select "body" from "support_message" where "id" = 'smsg_t_appr'`
+        )
+        expect(sentAgain.body).toBe(sent.body)
       })
     })
 

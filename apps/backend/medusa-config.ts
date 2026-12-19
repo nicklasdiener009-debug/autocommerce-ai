@@ -9,6 +9,11 @@ import { assertPiiHashSecret } from "./src/lib/support/sender"
 
 loadEnv(process.env.NODE_ENV || "development", process.cwd())
 
+// Cron schedules are written in UTC (IR-W2-108 L1). The Docker image pins
+// TZ=UTC; this covers medusa develop/start on a host in another time zone.
+// Set before any Date use; an explicit TZ in the environment still wins.
+process.env.TZ ??= "UTC"
+
 // Live-key guard (first-shopping-journey.md sections 1.4 and 9; B115-02):
 // Stripe TEST mode (D-020). A live key anywhere in the environment stops
 // startup unless AC_ALLOW_LIVE_PAYMENTS=true, AC_LIVE_PAYMENT_STORES is set
@@ -186,6 +191,10 @@ module.exports = defineConfig({
     {
       // Operational exception queue, ExceptionPort (commerce-operations.md 4.6)
       resolve: "./src/modules/ops-exception",
+    },
+    {
+      // Durable, insert-only admin mutation audit (B130-01)
+      resolve: "./src/modules/admin-audit",
     },
     {
       // Finance ledger and reconciliation runs (commerce-operations.md 4.7, D-041)
