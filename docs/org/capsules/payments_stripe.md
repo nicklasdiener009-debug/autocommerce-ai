@@ -3,7 +3,7 @@ name: payments_stripe
 description: Stripe payment provider (TEST mode only), webhook, refunds.
 ---
 # Capsule: payments_stripe
-Last verified: 33cb9017 (PR 120 head, branch claude/prompt-009-015-wave-2c). Paths are under apps/backend/ unless they start with apps/.
+Last verified: dc361513 + B180-04 (branch task/PR-payments). Paths are under apps/backend/ unless they start with apps/.
 
 ## Entry points and key files
 - src/modules/stripe-checkout/{service,guard,refund,webhook,signature,money,client,return-url}.ts
@@ -16,6 +16,7 @@ Last verified: 33cb9017 (PR 120 head, branch claude/prompt-009-015-wave-2c). Pat
 - Refund: only with an allow Authorization; per-attempt idempotency key; unknown outcome is reconciled by lookup, never re-sent.
 - Webhook: verify signature before any parsing of effects; unknown event types ignored.
 - Never log customer data or card data. Fake keys in tests only by string concatenation.
+- Guard log lines name env vars only in the `env_vars` field (lib/log `ENV_NAMES_FIELD`, allow-list `LOGGABLE_ENV_NAMES`); never put a value there (B180-04).
 
 ## Test commands
 - Targeted: `cd apps/backend && TEST_TYPE=unit NODE_OPTIONS=--experimental-vm-modules npx jest --runInBand src/modules/stripe-checkout` (path under apps/backend)

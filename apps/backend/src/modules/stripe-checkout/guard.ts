@@ -303,7 +303,7 @@ function loggedConfigCheck<T>(logger: BootLogger, check: () => T): T {
     if (e instanceof LiveStripeConfigError) {
       logger.error(
         formatLog("stripe-guard", "boot.live_config_refused", {
-          variables: e.variable,
+          env_vars: e.variable,
           reasons: e.reason,
         })
       )
@@ -339,7 +339,7 @@ export function assertStripeKeysForBoot(
   if (!decision.allowed) {
     logger.error(
       formatLog("stripe-guard", "boot.live_key_refused", {
-        variables: liveNames.join(":"),
+        env_vars: liveNames.join(":"),
         reasons: decision.reasons.join(":"),
       })
     )
@@ -349,7 +349,7 @@ export function assertStripeKeysForBoot(
   if (containsLiveStripeKey(env[STRIPE_TEST_KEY_ENV])) {
     logger.error(
       formatLog("stripe-guard", "boot.live_key_refused", {
-        variables: liveNames.join(":"),
+        env_vars: liveNames.join(":"),
         reasons: "live_key_in_test_variable",
       })
     )
@@ -367,7 +367,7 @@ export function assertStripeKeysForBoot(
   if (unused.length) {
     logger.warn(
       formatLog("stripe-guard", "boot.live_keys_unused", {
-        variables: unused.join(":"),
+        env_vars: unused.join(":"),
       })
     )
   }
@@ -378,7 +378,7 @@ export function assertStripeKeysForBoot(
   loggedConfigCheck(logger, () => assertLiveWebhookSecret(env))
   logger.warn(
     formatLog("stripe-guard", "boot.LIVE_PAYMENTS_ENABLED", {
-      variables: STRIPE_LIVE_KEY_ENV,
+      env_vars: STRIPE_LIVE_KEY_ENV,
       stores: [...decision.stores].join(":"),
     })
   )
