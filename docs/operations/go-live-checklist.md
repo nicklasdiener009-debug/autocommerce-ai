@@ -41,6 +41,7 @@ Generate each secret with `openssl rand -hex 32`, different per environment, sto
 | `PII_HASH_SECRET` (branch) | keyed hash of sender e-mail | same warning |
 | `SUPPORT_EMAIL_HASH_KEY`, `MARKETING_CONSENT_HASH_KEY` | support and consent hashing | consent routes answer 503 without the key |
 | `ORDER_LINK_SECRET` (AG-016-05) | signs order-status links in mails | 32+ chars; also needed in `staging.env` |
+| `ORDER_LINK_SECRET_PREVIOUS` (B128-02, optional) | verify-only old secret during a rotation | unset at go-live; see [staging-runbook.md](staging-runbook.md) section 11 |
 | `MAIL_TRANSPORT`, `MAIL_FROM`, `MAIL_SUPPORT_CONTACT` | mail | `noop` sends nothing; real mail needs `smtp` plus `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, and TLS (`SMTP_SECURE` or `SMTP_REQUIRE_TLS`) |
 | `NOTIFY_OPERATOR_EMAIL` | operator alerts | |
 

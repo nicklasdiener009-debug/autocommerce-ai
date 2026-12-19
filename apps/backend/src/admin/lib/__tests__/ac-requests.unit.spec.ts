@@ -2,6 +2,7 @@ import { existsSync } from "fs"
 import { join } from "path"
 import type { AcRequest } from "../ac-api"
 import { WAVE2_AREAS } from "../ac-capability"
+import { decisionBody as lifecycleDecisionBody } from "../../../api/admin/ac/lifecycle/shared"
 import * as R from "../ac-requests"
 import { actions, pauseTargetError, queryKey, reads } from "../ac-requests"
 // Backend schemas and lists: the control centre must send exactly what the
@@ -407,6 +408,37 @@ describe("control centre requests match the wave 1 routes", () => {
       expect(a.probe).toMatch(
         /^\/admin\/ac\/(post-purchase|order-ops|pricing|marketing|store-registry|commerce-ceo)(\/|$)/
       )
+    }
+  })
+  it("an approval decision always names its store (B125-01, follow-up of B122-04)", () => {
+    // The API accepts store_id on a lifecycle approval decision and then
+    // answers 404 for another store's approval.
+    expect(
+      lifecycleDecisionBody.safeParse({
+        decision: "approved",
+        store_id: "sc_1",
+      }).success
+    ).toBe(true)
+    const decides: AcRequest[] = []
+    for (const fn of Object.values(actions) as ((
+      ...a: string[]
+    ) => unknown)[]) {
+      let r: unknown
+      try {
+        r = fn(...Array.from({ length: fn.length }, () => "sc_1"))
+      } catch {
+        continue
+      }
+      const req = r as AcRequest
+      if (/\/approvals\/[^/]+\/(decision|decide)$/.test(req?.path ?? ""))
+        decides.push(req)
+    }
+    // Governance action approvals are decided from the control centre;
+    // lifecycle approvals (/admin/ac/approvals/:id/decision) have no screen yet.
+    expect(decides.length).toBeGreaterThan(0)
+    for (const req of decides) {
+      expect(req.method).toBe("POST")
+      expect((req.body as { store_id?: unknown }).store_id).toBe("sc_1")
     }
   })
 })

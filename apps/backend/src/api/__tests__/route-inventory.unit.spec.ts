@@ -21,6 +21,8 @@ const NON_ADMIN: Record<string, AuthClass> = {
   "store/ac/feed/route.ts": "public-rate-limited",
   // Provider webhook: per-IP rate limit first, then an HMAC signature check gates all writes (B132-08).
   "hooks/email-events/route.ts": "public-rate-limited",
+  // Read-only handle lookup scoped by the publishable key; uniform 404 (B127-07).
+  "store/ac/product-redirect/route.ts": "public-probe",
   "store/ac/checkout/[cart_id]/start/route.ts": "public-rate-limited",
   "store/ac/marketing/consent/confirm/route.ts": "public-token",
   "store/ac/marketing/consent/signup/route.ts": "public-rate-limited",

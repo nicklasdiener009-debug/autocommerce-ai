@@ -125,6 +125,19 @@ class PreflightTest(unittest.TestCase):
         out = "\n".join(pf.jobs_report(env))
         self.assertNotIn("YES", out)
 
+    def test_worker_mode_warnings_name_the_topology(self):
+        """B171-04: server needs a worker instance; shared is not the production layout."""
+        for mode, text in (("server", "separate worker"), ("shared", "one server and one worker")):
+            env = good_env()
+            env["MEDUSA_WORKER_MODE"] = mode
+            rows = [r for r in pf.check_all(env) if r[1] == "MEDUSA_WORKER_MODE"]
+            self.assertEqual(rows[0][0], "WARN")
+            self.assertIn(text, rows[0][2])
+        env = good_env()
+        env["MEDUSA_WORKER_MODE"] = "worker"
+        rows = [r for r in pf.check_all(env) if r[1] == "MEDUSA_WORKER_MODE"]
+        self.assertEqual(rows[0][0], "OK")
+
     def test_parse_quotes_and_comments(self):
         env = pf.parse_env('A="short" # c\nB=v\t# c\nC="unterminated\nD=a=b\r\nexport\tE=1\nF=1\nF=2\n')
         self.assertEqual(env["A"], "short")

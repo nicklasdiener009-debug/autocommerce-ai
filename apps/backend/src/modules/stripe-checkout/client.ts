@@ -87,6 +87,9 @@ export function stripeOptionsFromEnv(
 
 const clients = new Map<string, Stripe>()
 
+/** Per-try timeout of every Stripe call (B135-06); a call may set a shorter or longer one itself. */
+export const STRIPE_TIMEOUT_MS = 20_000
+
 export function createStripeClient(
   options: StripeCheckoutOptions
 ): Stripe | null {
@@ -99,6 +102,8 @@ export function createStripeClient(
   if (!client) {
     client = new Stripe(options.apiKey, {
       maxNetworkRetries: 2,
+      // Default is 80 s per try: a hung Stripe call would hold a checkout request for minutes.
+      timeout: STRIPE_TIMEOUT_MS,
       telemetry: false,
       appInfo: { name: "autocommerce-stripe-checkout" },
       ...(options.apiEndpoint ?? {}),

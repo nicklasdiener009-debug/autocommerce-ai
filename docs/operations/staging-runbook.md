@@ -249,6 +249,8 @@ General journeys: [troubleshooting.md](troubleshooting.md).
 ### Revoking an order-status link (AG-015-44)
 A signed order-status link (`ORDER_LINK_SECRET`, 90 days) cannot be revoked for one order: it is not stored. To invalidate a leaked link, rotate `ORDER_LINK_SECRET`; that kills every outstanding link (customers then use display id + e-mail). The link is not kept in the saved notification row after sending.
 
+Planned rotation without breaking mailed links (B128-02): move the old value to `ORDER_LINK_SECRET_PREVIOUS` (verify-only, at least 32 characters), set a new random `ORDER_LINK_SECRET`, restart backend and worker. New mails are signed with the new secret; old links verify until their own expiry. Delete `ORDER_LINK_SECRET_PREVIOUS` after 90 days. For a leak, do not set `ORDER_LINK_SECRET_PREVIOUS`, so every old link dies at once. Tokens are compared in constant time, failed lookups are rate limited per IP and per order reference (`STATUS_RATE_LIMIT` limiters), `formatLog` redacts any `l1.` token, and Caddy replaces the `k` query value with `REDACTED` in access logs.
+
 ### Maintenance mode (B133-07)
 Set `MAINTENANCE_MODE=1` on the storefront and restart it: every page answers a static nl/de 503 with `Retry-After: 600`; `/health`, `/healthz`, `/api/health` and static assets stay up. `MAINTENANCE_BYPASS_IPS=ip1,ip2` lets those client IPs through (matched on the last `X-Forwarded-For` entry set by Caddy). Unset or `0` to end it.
 
