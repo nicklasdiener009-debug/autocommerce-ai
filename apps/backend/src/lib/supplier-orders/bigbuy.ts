@@ -258,8 +258,17 @@ export class BigbuyOrderConnector implements SupplierOrderConnector {
         },
       }
     )
-    if (status >= 400)
+    // Only an explicit 400/422 means the supplier refused the order. 409
+    // (duplicate reference), 408, 425 and any other 4xx may mean it holds the
+    // order: maybe_sent, never rejected (IR-W2-227 M1).
+    if (status === 400 || status === 422)
       throw new SupplierOrderError("supplier_rejected", "rejected", false)
+    if (status >= 400)
+      throw new SupplierOrderError(
+        status === 409 ? "duplicate_reference" : "ambiguous_4xx",
+        "maybe_sent",
+        false
+      )
     const o = rec(json)
     return parseResponse(ackSchema, {
       external_order_ref: String(o.id ?? ""),
@@ -398,11 +407,15 @@ export function bigbuyConnectorFromEnv(
   const baseUrl = env.BIGBUY_API_BASE_URL
   const token = env.BIGBUY_API_TOKEN
   if (!baseUrl || !token) return null
-  return new BigbuyOrderConnector({
-    ...deps,
-    baseUrl,
-    getToken: () => token,
-    env,
-    supplierHosts: [new URL(baseUrl).hostname.toLowerCase()],
-  })
+  try {
+    return new BigbuyOrderConnector({
+      ...deps,
+      baseUrl,
+      getToken: () => token,
+      env,
+      supplierHosts: [new URL(baseUrl).hostname.toLowerCase()],
+    })
+  } catch {
+    return null
+  }
 }

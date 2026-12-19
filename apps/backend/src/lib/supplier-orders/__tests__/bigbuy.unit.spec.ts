@@ -123,6 +123,12 @@ describe("bigbuy adapter", () => {
       [503, "", "maybe_sent"],
       [429, "", "maybe_sent"],
       [401, "", "rejected"],
+      [400, "", "rejected"],
+      [422, "", "rejected"],
+      [408, "", "maybe_sent"],
+      [409, "", "maybe_sent"],
+      [425, "", "maybe_sent"],
+      [418, "", "maybe_sent"],
       [200, "<html>", "invalid_response"],
       [200, '{"id":42}', "invalid_response"],
     ]
