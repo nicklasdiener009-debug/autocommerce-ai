@@ -1,0 +1,161 @@
+# Personal-data inventory (GDPR Art. 30 support). Status: draft, self-reviewed, not by a lawyer.
+# Owner: privacy owner (see docs/legal/records-of-processing.md).
+# Enforced by apps/backend/src/lib/privacy/__tests__/data-inventory.unit.spec.ts:
+#  - every migration column whose name contains email, phone or address, or has the word name or ip
+#    as a whole "_"-separated part, needs an entry here (personal: yes or no with a reason);
+#  - every entry with source: migration must still exist in a migration.
+# Format: a flat list of records, one "- table:" per record, simple "key: value" lines only.
+# legal_basis: "UNVERIFIED" marks a self-assessed basis that needs confirmation.
+# retention: see docs/operations/data-retention.md (10 years fiscal for NL and DE until confirmed).
+
+- table: intake_contact
+  column: email
+  source: migration
+  personal: yes
+  data: contact-form reply address
+  purpose: answer the customer's support request
+  legal_basis: Art. 6(1)(b) contract or pre-contract steps; UNVERIFIED
+  retention: 365 days, kept while the support case is open or a privacy request is open
+  recipients: mail provider (SMTP, when replies are sent)
+
+- table: intake_contact
+  column: email_hash
+  source: migration
+  personal: yes
+  data: HMAC of the normalised address (pseudonym)
+  purpose: rate limit and matching a privacy request without reading the address
+  legal_basis: Art. 6(1)(f) legitimate interest (abuse prevention); UNVERIFIED
+  retention: 365 days with the contact row, nulled on erasure
+  recipients: none
+
+- table: support_case
+  column: sender_email_hash
+  source: migration
+  personal: yes
+  data: HMAC of the sender address (pseudonym)
+  purpose: link repeat contacts to one case, rate limit
+  legal_basis: Art. 6(1)(f) legitimate interest; UNVERIFIED
+  retention: kept with the case (ids and categories, no free text)
+  recipients: none
+
+- table: support_message
+  column: body
+  source: migration
+  personal: yes
+  data: customer message text and sent replies (free text, may hold names, addresses, order details)
+  purpose: handle the support request
+  legal_basis: Art. 6(1)(b) contract; UNVERIFIED
+  retention: inbound 730 days after a resolved or closed case, then replaced by [redacted]; sent replies keep text with recipient and quoted personal data anonymised on erasure (G2)
+  recipients: mail provider (sent replies, once sending exists)
+
+- table: privacy_request
+  column: details
+  source: migration
+  personal: yes
+  data: free text of an access, deletion or correction request
+  purpose: handle the data subject request and prove it was handled
+  legal_basis: Art. 6(1)(c) legal obligation (Art. 12 to 22 GDPR)
+  retention: 365 days after the decision; the request record itself is kept as proof
+  recipients: none
+
+- table: marketing_consent
+  column: subject_key
+  source: migration
+  personal: yes
+  data: store-scoped HMAC of the subscriber address (never the address)
+  purpose: proof of consent and suppression
+  legal_basis: Art. 6(1)(c) legal obligation to prove consent (Art. 7(1)); UNVERIFIED
+  retention: kept (append-only proof of consent)
+  recipients: none
+
+- table: marketing_consent
+  column: token_hash
+  source: migration
+  personal: no
+  reason: hash of a random unsubscribe or confirmation token, no link to a person without the consent row
+  data: token hash
+
+- table: ac_invoice
+  column: document
+  source: migration
+  personal: yes
+  data: issued invoice and credit note (buyer name, billing and shipping address, order lines)
+  purpose: legal bookkeeping and invoicing duty
+  legal_basis: Art. 6(1)(c) legal obligation (tax and bookkeeping law)
+  retention: 10 years per market (NL 7, DE 10, use 10), never deleted by a job
+  recipients: customer (invoice mail), tax authority on request
+
+- table: order_access
+  column: binding_hash
+  source: migration
+  personal: no
+  reason: hash binding a guest order link to its cart; no address or name inside
+  data: hash
+
+- table: shipment
+  column: tracking_number
+  source: migration
+  personal: yes
+  data: carrier tracking number (links to a recipient at the carrier)
+  purpose: show delivery status to the customer
+  legal_basis: Art. 6(1)(b) contract
+  retention: with the order (10 years)
+  recipients: supplier, carrier
+
+- table: retention_run
+  column: order_emails_anonymised
+  source: migration
+  personal: no
+  reason: counter only, no address stored
+  data: count of anonymised order e-mails
+
+- table: marketing_campaign
+  column: name
+  source: migration
+  personal: no
+  reason: internal campaign label, not a person
+  data: campaign name
+
+- table: price_experiment
+  column: name
+  source: migration
+  personal: no
+  reason: internal experiment label
+  data: experiment name
+
+- table: supplier
+  column: name
+  source: migration
+  personal: no
+  reason: business name of a supplier company; a sole trader's name would be personal, review when real suppliers are added
+  data: supplier name
+
+- table: order
+  column: email
+  source: medusa-core
+  personal: yes
+  data: order e-mail, plus shipping and billing addresses, names and phone in Medusa order_address
+  purpose: fulfil the order, invoicing, order status link
+  legal_basis: Art. 6(1)(b) contract; Art. 6(1)(c) for bookkeeping
+  retention: 10 years per market; the e-mail is replaced by anonymised@anonymised.invalid after the fiscal period (G5); addresses are not yet anonymised (open)
+  recipients: Stripe (payment), supplier (shipping address and name), mail provider (order mails)
+
+- table: customer
+  column: email
+  source: medusa-core
+  personal: yes
+  data: Medusa customer record (guest checkout only today, so normally empty)
+  purpose: none until accounts exist
+  legal_basis: not applicable until accounts exist
+  retention: not applicable
+  recipients: none
+
+- table: payment
+  column: data
+  source: medusa-core
+  personal: yes
+  data: Stripe payment references (no card data stored here)
+  purpose: payments, refunds, disputes
+  legal_basis: Art. 6(1)(b) contract; Art. 6(1)(c) bookkeeping
+  retention: 10 years per market
+  recipients: Stripe
