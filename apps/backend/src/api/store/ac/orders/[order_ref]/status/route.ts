@@ -13,10 +13,12 @@ import { flagAttention } from "../../../../../../lib/checkout/cart-binding"
 import { maskEmail } from "../../../order-status"
 import {
   customerActions,
+  presentReturns,
   presentShipments,
 } from "../../../../../../lib/order-status/view"
 import { SUPPLIER_ORDER_MODULE } from "../../../../../../modules/supplier-order"
 import { ORDER_OPS_MODULE } from "../../../../../../modules/order-ops"
+import { POST_PURCHASE_MODULE } from "../../../../../../modules/post-purchase"
 import { statusFailIpLimiter, statusFailRefLimiter } from "../../../rate-limits"
 import {
   checkLimit,
@@ -192,9 +194,25 @@ async function fulfilmentView(req: MedusaRequest, order: any, logger: any) {
       )
     }
   }
+  let returnRows: any[] = []
+  try {
+    const store = (order.sales_channel_id as string | undefined) ?? ""
+    if (store) {
+      returnRows = await (
+        req.scope.resolve(POST_PURCHASE_MODULE) as any
+      ).listReturns({ store_id: store, order_id: order.id, limit: 20 })
+    }
+  } catch (e) {
+    logger.warn(
+      formatLog("order-status", "returns_unavailable", {
+        code: (e as { code?: string })?.code ?? "unknown",
+      })
+    )
+  }
   const shipments = presentShipments(rows)
   return {
     shipments,
+    returns: presentReturns(returnRows),
     actions: known
       ? customerActions(opsStatus, shipments)
       : { can_cancel: false, can_return: false, cancellation_requested: false },

@@ -161,6 +161,23 @@ export interface OrderShipment {
   delivered_at: string | null
 }
 
+export type OrderReturnStep =
+  | "in_review"
+  | "approved"
+  | "on_the_way"
+  | "received"
+  | "completed"
+  | "rejected"
+  | "cancelled"
+
+/** Where a return stands, as the backend presents it (no internal ids). */
+export interface OrderReturn {
+  step: OrderReturnStep
+  requested_at: string | null
+  received_at: string | null
+  closed_at: string | null
+}
+
 /** Which requests the order page may offer; the backend still decides each. */
 export interface OrderActions {
   can_cancel: boolean
@@ -172,5 +189,6 @@ export interface CheckoutStatusResponse {
   state: PaymentState
   order?: OrderSummary
   shipments?: OrderShipment[]
+  returns?: OrderReturn[]
   actions?: OrderActions
 }

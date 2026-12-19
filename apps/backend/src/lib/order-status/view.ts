@@ -87,3 +87,58 @@ export function customerActions(
     cancellation_requested: opsStatus === "cancellation_requested",
   }
 }
+
+// ---------------------------------------------------------------------------
+// Returns (B168-03): the customer sees where a return stands, no internal ids.
+// ---------------------------------------------------------------------------
+
+/** Customer-facing return steps, in order. `rejected` and `cancelled` end the path. */
+export const RETURN_STEPS = [
+  "in_review",
+  "approved",
+  "on_the_way",
+  "received",
+  "completed",
+  "rejected",
+  "cancelled",
+] as const
+export type CustomerReturnStep = (typeof RETURN_STEPS)[number]
+
+/** order_ops return statuses (`RETURN_STATUSES`) mapped to what the customer reads. */
+const STEP_OF: Record<string, CustomerReturnStep> = {
+  requested: "in_review",
+  under_review: "in_review",
+  escalated: "in_review",
+  authorised: "approved",
+  in_transit: "on_the_way",
+  received: "received",
+  closed: "completed",
+  rejected: "rejected",
+  cancelled: "cancelled",
+}
+
+export type ReturnViewRow = {
+  status?: string | null
+  created_at?: Date | string | null
+  received_at?: Date | string | null
+  closed_at?: Date | string | null
+}
+
+export type CustomerReturn = {
+  step: CustomerReturnStep
+  requested_at: string | null
+  received_at: string | null
+  closed_at: string | null
+}
+
+/** Oldest first; an unknown status reads as "in review" (never as an outcome). */
+export function presentReturns(rows: ReturnViewRow[]): CustomerReturn[] {
+  return rows
+    .map((r) => ({
+      step: STEP_OF[String(r.status)] ?? "in_review",
+      requested_at: iso(r.created_at),
+      received_at: iso(r.received_at),
+      closed_at: iso(r.closed_at),
+    }))
+    .sort((a, b) => (a.requested_at ?? "").localeCompare(b.requested_at ?? ""))
+}
