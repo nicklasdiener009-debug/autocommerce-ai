@@ -27,6 +27,7 @@ Last verified: 33cb9017 (PR 120 head, branch claude/prompt-009-015-wave-2c). Pat
 - Supplier-cancel path 2ecfd92c (IR-92/99), B121-05 stack; B111-01 cancel path.
 
 ## Gotchas
+- Supplier outage (B167-04, src/lib/supplier/outage.ts): order-ops stepSubmission skips the connector while the supplier is in outage (uncounted wait `supplier_outage`); the outage watch job lowers stock and alerts.
 - Cancelled lines feed order_ops and finance (cost reversal); change all three together.
 
 ## Update rule
