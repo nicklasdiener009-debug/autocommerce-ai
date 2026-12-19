@@ -106,8 +106,16 @@ export function claimStatus(
   return "verified_paid"
 }
 
-const labelOf = (kind: "mock" | "live", live: ValueLabel): ValueLabel =>
-  kind === "mock" ? "simulated" : live
+// A total is live only when every contributing row is live. Keep the
+// existing simulated default for an empty provider aggregate.
+function labelOf(
+  rows: readonly { kind: "mock" | "live" }[],
+  live: ValueLabel
+): ValueLabel {
+  return rows.length > 0 && rows.every((row) => row.kind === "live")
+    ? live
+    : "simulated"
+}
 
 export function summariseAttribution(input: {
   store_id: string
@@ -164,14 +172,12 @@ export function summariseAttribution(input: {
       const aggs = input.aggregates.filter(
         (a) => a.campaign_id === campaign_id && a.currency === currency
       )
-      const providerKind = aggs.some((a) => a.kind === "live") ? "live" : "mock"
       const net = sumMinor(credited.get(campaign_id) ?? [])
       const spends = input.spend.filter(
         (s) => s.campaign_id === campaign_id && s.currency === currency
       )
       const spendTotal = sumMinor(spends.map((s) => s.amount_minor))
       const spendComplete = spends.length > 0 && spends.every((s) => s.complete)
-      const spendKind = spends.some((s) => s.kind === "live") ? "live" : "mock"
       let roas: number | null = null
       let reason: CampaignAttribution["verified_roas_reason"] = null
       if (!spends.length) reason = "no_spend"
@@ -186,7 +192,7 @@ export function summariseAttribution(input: {
         provider_reported: {
           conversions: aggs.reduce((n, a) => n + a.conversions, 0),
           value_minor: sumMinor(aggs.map((a) => a.value_minor)),
-          label: labelOf(providerKind, "estimated"),
+          label: labelOf(aggs, "estimated"),
           source: "provider_reported" as const,
         },
         verified: {
@@ -199,7 +205,7 @@ export function summariseAttribution(input: {
           ? {
               amount_minor: spendTotal,
               label: spendComplete
-                ? labelOf(spendKind, "actual")
+                ? labelOf(spends, "actual")
                 : ("pending" as ValueLabel),
             }
           : null,

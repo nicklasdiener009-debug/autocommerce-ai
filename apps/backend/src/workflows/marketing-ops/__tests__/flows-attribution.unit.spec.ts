@@ -121,6 +121,54 @@ describe("attributionFlow", () => {
     expect(JSON.stringify(r)).toContain("4000")
   })
 
+  it("labels mixed provider totals simulated without changing verified sales or live-only estimates", async () => {
+    const live = {
+      record_type: "aggregate",
+      kind: "live",
+      currency: "eur",
+      conversions: 2,
+      value_minor: 300,
+    }
+    const { ctx, reads } = world({
+      campaigns: [camp("c1"), camp("c2")],
+      conversions: [
+        {
+          ...live,
+          campaign_id: "c1",
+          kind: "mock",
+          conversions: 1,
+          value_minor: 100,
+        },
+        { ...live, campaign_id: "c1" },
+        { ...live, campaign_id: "c2" },
+        claim("c1", "o1"),
+      ],
+      orders: { o1: paid("o1", 750) },
+    })
+    const r = await attributionFlow(ctx, {})
+    expect(reads).toEqual([["o1"]])
+    expect(r.campaigns).toMatchObject([
+      {
+        campaign_id: "c1",
+        provider_reported: {
+          conversions: 3,
+          value_minor: 400,
+          label: "simulated",
+        },
+        verified: { orders: 1, net_sales_minor: 750, label: "actual" },
+      },
+      {
+        campaign_id: "c2",
+        provider_reported: {
+          conversions: 2,
+          value_minor: 300,
+          label: "estimated",
+        },
+        verified: { orders: 0, net_sales_minor: 0 },
+      },
+    ])
+  })
+
   it("an order claimed by two campaigns is contested and credited to neither", async () => {
     const { ctx } = world({
       campaigns: [camp("c1"), camp("c2")],

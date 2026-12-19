@@ -120,6 +120,77 @@ describe("attribution", () => {
     })
   })
 
+  it.each([false, true])(
+    "labels mixed totals independently of row order (reverse=%s)",
+    (reverse) => {
+      const live = { campaign_id: "c1", currency: "eur", kind: "live" } as const
+      const mock = { ...live, kind: "mock" } as const
+      const rows = [
+        live,
+        mock,
+        { ...live, campaign_id: "c2" },
+        { ...mock, campaign_id: "c2", currency: "usd" },
+      ]
+      if (reverse) rows.reverse()
+      const input = {
+        store_id: "sc_a",
+        currency: "eur",
+        campaign_ids: ["c1", "c2", "c3"],
+        aggregates: rows.map((row) => ({
+          ...row,
+          conversions: row.kind === "mock" ? 2 : 1,
+          value_minor: row.kind === "mock" ? 700 : 300,
+        })),
+        claims: [{ campaign_id: "c1", order_id: "o1" }],
+        orders: new Map([["o1", order("o1")]]),
+        spend: rows.map((row) => ({
+          ...row,
+          amount_minor: row.kind === "mock" ? 300 : 200,
+          complete: true,
+        })),
+      }
+      const [mixed, actual, empty] = summariseAttribution(input).campaigns
+      expect(mixed).toMatchObject({
+        provider_reported: {
+          conversions: 3,
+          value_minor: 1000,
+          label: "simulated",
+        },
+        verified: { orders: 1, net_sales_minor: 1000, label: "actual" },
+        spend: { amount_minor: 500, label: "simulated" },
+        verified_roas_bp: 20000,
+      })
+      expect(actual).toMatchObject({
+        provider_reported: {
+          conversions: 1,
+          value_minor: 300,
+          label: "estimated",
+        },
+        spend: { amount_minor: 200, label: "actual" },
+      })
+      expect(empty).toMatchObject({
+        provider_reported: {
+          conversions: 0,
+          value_minor: 0,
+          label: "simulated",
+        },
+        spend: null,
+      })
+      const pending = summariseAttribution({
+        ...input,
+        spend: input.spend.map((row) => ({
+          ...row,
+          complete: row.kind === "live",
+        })),
+      }).campaigns[0]
+      expect(pending).toMatchObject({
+        spend: { amount_minor: 500, label: "pending" },
+        verified_roas_bp: null,
+        verified_roas_reason: "spend_pending",
+      })
+    }
+  )
+
   it("reports no ROAS without spend", () => {
     const s = summariseAttribution({
       store_id: "sc_a",
