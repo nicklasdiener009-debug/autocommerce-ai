@@ -24,6 +24,7 @@ import {
  * addresses, redacts customer text of old resolved support cases and clears
  * the free text of decided privacy requests, in batches, skipping rows tied
  * to open cases or open privacy requests, and anonymises the e-mail address
+ * and the name, street, city, postal code and phone of both addresses (B161-10)
  * of orders past the fiscal retention period (G5, B124-07). Orders,
  * payments, invoices and the finance ledger are never deleted. Each step is
  * independent and idempotent.
