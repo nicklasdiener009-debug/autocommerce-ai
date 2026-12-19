@@ -9,8 +9,10 @@ names, lengths-as-verdicts and statuses.
 Statuses: OK, WARN (review), BLOCK (do not go live). Exit 0 if no BLOCK,
 1 if any BLOCK, 2 on a usage or file error.
 
-A live Stripe key (sk_live_ / rk_live_ in any variable) is a BLOCK unless the
-owner approved it and ``--owner-approved-live`` is passed (then WARN).
+A live Stripe key (sk_live_ / rk_live_ / pk_live_ in any variable) is always a
+BLOCK: the backend refuses every live key at boot while its payment paths are
+TEST-only (guard.ts LIVE_PAYMENT_PATHS_READY = false, B119-10).
+``--owner-approved-live`` is kept for later and no longer downgrades it.
 
 Usage:
   python3 -I scripts/ops/preflight.py ENV_FILE [--owner-approved-live]
@@ -35,6 +37,9 @@ import sys
 from pathlib import Path
 
 MIN_SECRET_LEN = 32
+# The backend refuses every live key at boot (B119-10); owner approval cannot
+# change that, only a code change plus a decision record (D-020).
+LIVE_REFUSED = "LIVE Stripe key: backend refuses to boot (payment paths TEST-only)"
 LIVE_KEY_RE = re.compile(r"(?:sk|rk)_live_")
 PK_LIVE_RE = re.compile(r"pk_live_")
 WEAK_WORDS = ("changeme", "change-me", "secret", "password", "example", "dummy",
@@ -57,8 +62,12 @@ SPECS = [
     ("NODE_ENV", "enum", True, ("production",), "must be production at go-live"),
     ("AC_ENVIRONMENT", "text", False, None, "label (staging/production)"),
     ("STORE_READ_CACHE_TTL_MS", "text", False, None, "optional: store read cache TTL ms (default 10000)"),
+    ("AC_ALLOW_LIVE_PAYMENTS", "livepolicy", False, None, "B115-02 live policy; code-gated off"),
+    ("AC_LIVE_PAYMENT_STORES", "livepolicy", False, None, "B115-02 live store list; code-gated off"),
     ("STRIPE_TEST_SECRET_KEY", "stripe", True, None, "Stripe secret key; mode checked"),
+    ("STRIPE_LIVE_SECRET_KEY", "livepolicy", False, None, "B132-08 live key name (only place a live key may go); code-gated off"),
     ("STRIPE_WEBHOOK_SECRET", "webhook", True, None, "Stripe webhook signing secret"),
+    ("STRIPE_LIVE_WEBHOOK_SECRET", "livepolicy", False, None, "B132-08 live webhook secret; code-gated off"),
     ("CHECKOUT_RETURN_SECRET", "secret", True, None, "branch: signs checkout return links"),
     ("CHECKOUT_RETURN_SECRET_PREVIOUS", "secret", False, None, "branch: rotation, optional"),
     ("ORDER_LINK_SECRET", "secret", True, None, "signs order-status links in mails"),
@@ -85,17 +94,25 @@ SPECS = [
     ("SUPPORT_INTAKE_SWEEP", "enum", False, ("off", "dry", "on"), "branch: support intake sweep"),
     ("FINANCE_LEDGER_BACKFILL", "enum", False, ("off", "dry", "on"), "branch: ledger backfill job"),
     ("COMMERCE_CEO_SCHEDULE", "enum", False, ("off", "on"), "gates the two commerce-ceo jobs"),
+    # B178-02 (IR-204 L3): invoices and the OSS threshold job need the seller's EU country.
+    ("LEGAL_SELLER_COUNTRY", "enum", True, ("AT", "BE", "BG", "CY", "CZ", "DE", "DK", "EE", "ES", "FI",
+     "FR", "GR", "HR", "HU", "IE", "IT", "LT", "LU", "LV", "MT", "NL", "PL", "PT", "RO", "SE", "SI", "SK"),
+     "seller's EU member state (ISO alpha-2; GR for Greece)"),
+    ("DROPSHIP_TRANSPORT_BY", "enum", False, ("seller", "supplier"),
+     "who carries dropship transport; unset = OSS column 'review' (docs/operations/vat-oss.md)"),
     ("BIGBUY_ENABLED", "enum", False, ("0", "1"), "optional: BigBuy order adapter, off unless 1 (B174-08)"),
+    ("CUSTOMER_ACCOUNTS_ENABLED", "enum", False, ("true",), "optional: customer accounts open only when exactly true; anything else (e.g. 1) keeps them closed (D-016)"),
     ("BIGBUY_API_BASE_URL", "text", False, None, "optional: BigBuy API base URL, host also in SUPPLIER_API_HOSTS"),
     ("BIGBUY_API_TOKEN", "secret", False, None, "optional: BigBuy API token (name only, never commit)"),
 ]
 
 # Names read on main that need no go-live check (tuning, fixtures, tests, import helpers).
 IGNORED = {
+    "AC_EVENTS_QUEUE", "OSS_YEAR_TIMEZONE", "SUPPLIER_DISPATCH_COUNTRIES",
     "AI_BUDGET_EUR", "AI_PROVIDER", "CATALOGUE_IMAGE_HOSTS", "CATALOGUE_IMPORT_SALES_CHANNEL",
     "CATALOGUE_IMPORT_SHIPPING_PROFILE", "CATALOGUE_IMPORT_STOCK_LOCATION", "DISABLE_MEDUSA_ADMIN",
     "FC_RUNS", "IMAGE_MIRROR_BACKFILL_APPLY", "IMAGE_MIRROR_BACKFILL_LIMIT", "IMAGE_MIRROR_BASE_URL", "MAIL_ENV_LABEL", "PAYMENT_UNRECONCILED_MINUTES", "PAYMENT_WEBHOOK_DELAY_MS",
-    "POST_PURCHASE_RETURN_POLICIES", "READY_QUEUE_MAX_WAITING", "READY_RATE_LIMIT", "POST_PURCHASE_RISK_RULES", "REFUND_RECONCILE_SETTLE_MS",
+    "POST_PURCHASE_RETURN_POLICIES", "READY_QUEUE_MAX_WAITING", "READY_RATE_LIMIT", "EMAIL_EVENTS_RATE_LIMIT", "POST_PURCHASE_RISK_RULES", "REFUND_RECONCILE_SETTLE_MS",
     "RESEARCH_RULES_JSON", "SMTP_REQUIRE_TLS", "SMTP_SECURE", "START_IP_RATE_LIMIT",
     "START_RATE_LIMIT", "STATUS_RATE_LIMIT", "STATUS_REF_RATE_LIMIT", "STRIPE_FIXTURE_API_URL",
     "SUPPLIER_API_HOSTS", "SUPPLIER_FEED_DIR", "SUPPLIER_ORDER_ALLOW_SPLIT",
@@ -187,6 +204,7 @@ def sender_problem(val: str) -> str | None:
 
 def check_all(env: dict[str, str], owner_live: bool = False) -> list[tuple[str, str, str]]:
     """Return (status, name, message) rows. Messages never contain values."""
+    # owner_live: kept for the CLI; no effect since B119-10 (live keys always BLOCK).
     rows: list[tuple[str, str, str]] = []
     add = lambda s, n, m: rows.append((s, n, m))  # noqa: E731
     smtp = env.get("MAIL_TRANSPORT", "") == "smtp"
@@ -209,10 +227,11 @@ def check_all(env: dict[str, str], owner_live: bool = False) -> list[tuple[str, 
             else:
                 add("OK", name, "set, strong enough")
             seen_secrets[name] = val
+        elif kind == "livepolicy":
+            add("WARN", name, "set but has no effect: live payments are code-gated off (B119-10)")
         elif kind == "stripe":
             if LIVE_KEY_RE.search(val):
-                add("WARN" if owner_live else "BLOCK", name,
-                    "LIVE Stripe key" + (" (owner approved)" if owner_live else " without owner approval"))
+                add("BLOCK", name, LIVE_REFUSED)
             elif val.startswith(("sk_test_", "rk_test_")):
                 add("OK", name, "test mode key")
             else:
@@ -276,9 +295,9 @@ def check_all(env: dict[str, str], owner_live: bool = False) -> list[tuple[str, 
     # any live key anywhere in the file
     for n, v in env.items():
         if n != "STRIPE_TEST_SECRET_KEY" and LIVE_KEY_RE.search(v):
-            add("WARN" if owner_live else "BLOCK", n, "contains a LIVE Stripe key")
+            add("BLOCK", n, "contains a LIVE Stripe key; " + LIVE_REFUSED)
         elif PK_LIVE_RE.search(v):
-            add("WARN" if owner_live else "BLOCK", n, "contains a LIVE Stripe publishable key")
+            add("BLOCK", n, "contains a LIVE Stripe publishable key; " + LIVE_REFUSED)
     sk = env.get("STRIPE_TEST_SECRET_KEY", "")
     if LIVE_KEY_RE.search(sk) and "STRIPE_TEST_SECRET_KEY" in env:
         pass  # already reported by the stripe check
@@ -287,6 +306,9 @@ def check_all(env: dict[str, str], owner_live: bool = False) -> list[tuple[str, 
     stripe_pair = [env.get(n, "") for n in ("STRIPE_TEST_SECRET_KEY", "STRIPE_WEBHOOK_SECRET")]
     if stripe_pair[0] and stripe_pair[0] == stripe_pair[1]:
         add("BLOCK", "STRIPE_TEST_SECRET_KEY+STRIPE_WEBHOOK_SECRET", "same value reused")
+    if env.get("SUPPLIER_DISPATCH_COUNTRIES", "").strip() and not env.get("DROPSHIP_TRANSPORT_BY"):
+        add("WARN", "DROPSHIP_TRANSPORT_BY",
+            "suppliers have dispatch countries but transport is undecided: OSS column stays 'review'")
     for n in ("DATA_RETENTION",):
         if env.get(n) == "on":
             add("WARN", n, "on: retention deletes data for real; confirm a dry run first")
@@ -344,7 +366,7 @@ def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     p.add_argument("env_file")
     p.add_argument("--owner-approved-live", action="store_true",
-                   help="owner approved live Stripe keys: downgrade that BLOCK to WARN")
+                   help="kept for later; no effect while live payments are code-gated off (D-051)")
     p.add_argument("--suppliers", default="",
                    help="comma list of launch supplier IDs expected to have SUPPLIER_<ID>__<NAME> credentials")
     a = p.parse_args(argv)
