@@ -12,6 +12,7 @@ import {
   costOverAuthorized,
   costToleranceMinor,
 } from "../../lib/supplier-orders/money-guards"
+import { outageBackoffMs } from "../../lib/supplier/outage"
 import type { OrderOpsDeps } from "./deps"
 import { recoverExpiredNotices, sendDueNotices } from "./notices"
 import {
@@ -434,9 +435,21 @@ async function stepSubmission(
   if (early) return early
   const now = deps.now().getTime()
   const refusals: string[] = []
+  // B167-04: a supplier in outage is not called; the order stays queued.
+  let submitted = 0
+  let held: number | null = null
   for (const so of sos) {
     if (!SO_SUBMITTABLE.has(so.status)) continue
     if (so.next_attempt_at && so.next_attempt_at.getTime() > now) continue
+    const since = deps.supplier.outage
+      ? await deps.supplier.outage(so.supplier_id)
+      : null
+    if (since) {
+      const ms = outageBackoffMs(since, deps.now())
+      held = held === null ? ms : Math.min(held, ms)
+      continue
+    }
+    submitted++
     try {
       await deps.supplier.submit({
         supplier_order_id: so.id,
@@ -449,6 +462,10 @@ async function stepSubmission(
       refusals.push(code)
     }
   }
+  if (held !== null && submitted === 0)
+    // Not counted: the order waits for the supplier as long as the outage
+    // lasts; the outage watch alerts operations (lib/supplier/outage.ts).
+    return wait("supplier_outage", held, false)
   sos = await liveSupplierOrders(deps, row)
   const after = stopFor(sos)
   if (after) return after
