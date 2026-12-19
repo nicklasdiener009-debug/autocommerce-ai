@@ -146,7 +146,11 @@ export class FakeInventory implements InventoryPort {
       )
       if (q === null) continue
       this.levels.set(w.inventory_item_id, q)
-      writes.push({ inventory_item_id: w.inventory_item_id, quantity: q, create: false })
+      writes.push({
+        inventory_item_id: w.inventory_item_id,
+        quantity: q,
+        create: false,
+      })
     }
     if (writes.length) this.writes.push(writes)
   }

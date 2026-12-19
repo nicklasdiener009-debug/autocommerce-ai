@@ -246,7 +246,8 @@ describe("degraded stock", () => {
     })
     await w.sync.degradeForOutage(SUP, tight)
     const available =
-      w.inventory.level("var_B")! - (w.inventory.reserved.get("item_var_B") ?? 0)
+      w.inventory.level("var_B")! -
+      (w.inventory.reserved.get("item_var_B") ?? 0)
     expect(available).toBeLessThanOrEqual(1)
     expect(w.inventory.level("var_B")).toBe(1)
   })
