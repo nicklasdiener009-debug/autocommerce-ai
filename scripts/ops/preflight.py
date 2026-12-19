@@ -78,7 +78,7 @@ SPECS = [
     ("RATE_LIMIT_PREFIX", "text", False, None, "Redis key prefix"),
     ("ORDER_LOCK_MAX_HOLD_SECONDS", "number", False, None, "branch: order lock hold limit"),
     ("STOREFRONT_SITE_URL", "url", False, None, "branch: canonical storefront URL"),
-    ("STOREFRONT_INDEXING", "enum", False, ("on", "off"), "branch: search engine indexing"),
+    ("STOREFRONT_INDEXING", "enum", False, ("0", "1"), "1 allows indexing (code reads only 1); default off"),
     ("DATA_RETENTION", "enum", False, ("off", "dry", "on"), "branch: retention job mode"),
     ("SUPPORT_INTAKE_SWEEP", "enum", False, ("off", "dry", "on"), "branch: support intake sweep"),
     ("FINANCE_LEDGER_BACKFILL", "enum", False, ("off", "dry", "on"), "branch: ledger backfill job"),
@@ -243,8 +243,10 @@ def check_all(env: dict[str, str], owner_live: bool = False) -> list[tuple[str, 
     sk = env.get("STRIPE_TEST_SECRET_KEY", "")
     if LIVE_KEY_RE.search(sk) and "STRIPE_TEST_SECRET_KEY" in env:
         pass  # already reported by the stripe check
-    if env.get("STOREFRONT_INDEXING") == "on" and not env.get("STOREFRONT_SITE_URL", "").startswith("https://"):
+    if env.get("STOREFRONT_INDEXING") == "1" and not env.get("STOREFRONT_SITE_URL", "").startswith("https://"):
         add("BLOCK", "STOREFRONT_INDEXING", "indexing on without an https STOREFRONT_SITE_URL")
+    if env.get("STOREFRONT_INDEXING") == "1" and env.get("AC_ENVIRONMENT", "").strip().lower() in ("staging", "test", "development"):
+        add("BLOCK", "STOREFRONT_INDEXING", "indexing on in a non-production environment")
     stripe_pair = [env.get(n, "") for n in ("STRIPE_TEST_SECRET_KEY", "STRIPE_WEBHOOK_SECRET")]
     if stripe_pair[0] and stripe_pair[0] == stripe_pair[1]:
         add("BLOCK", "STRIPE_TEST_SECRET_KEY+STRIPE_WEBHOOK_SECRET", "same value reused")

@@ -160,10 +160,20 @@ class PreflightTest(unittest.TestCase):
         env = good_env()
         env["TRUSTED_PROXY_HOPS"] = "\u0661"
         del env["STOREFRONT_SITE_URL"]
-        env["STOREFRONT_INDEXING"] = "on"
+        env["STOREFRONT_INDEXING"] = "1"
         st = statuses(pf.check_all(env))
         self.assertEqual(st["TRUSTED_PROXY_HOPS"], "BLOCK")
         self.assertEqual(st["STOREFRONT_INDEXING"], "BLOCK")
+
+    def test_indexing_switch_values_and_staging(self):
+        env = good_env()
+        env["STOREFRONT_INDEXING"] = "on"  # the code reads only "1": a wrong value must not pass
+        self.assertEqual(statuses(pf.check_all(env))["STOREFRONT_INDEXING"], "BLOCK")
+        env["STOREFRONT_INDEXING"] = "1"
+        env["AC_ENVIRONMENT"] = "staging"
+        self.assertEqual(statuses(pf.check_all(env))["STOREFRONT_INDEXING"], "BLOCK")
+        env["AC_ENVIRONMENT"] = "production"
+        self.assertEqual(statuses(pf.check_all(env))["STOREFRONT_INDEXING"], "OK")
 
     def test_jobs_table_matches_jobs_directory(self):
         files = {f.stem for f in (ROOT / "apps/backend/src/jobs").glob("*.ts")}

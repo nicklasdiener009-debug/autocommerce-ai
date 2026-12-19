@@ -45,6 +45,27 @@ describe("site url and indexing switch", () => {
   })
 })
 
+describe("staging is never indexable", () => {
+  it("stays noindex, empty sitemap and disallow-all even with the switch on", () => {
+    for (const label of ["staging", "Staging", "test", "development"]) {
+      const env = { ...on, AC_ENVIRONMENT: label }
+      expect(indexingEnabled(env)).toBe(false)
+      expect(publicRobots(env)).toEqual({ index: false, follow: false })
+      expect(robotsFor(env)).toEqual({
+        rules: { userAgent: "*", disallow: "/" },
+      })
+      expect(sitemapFor({ nl: [{ handle: "a" }], de: [] }, env)).toEqual([])
+    }
+    expect(indexingEnabled({ ...on, AC_ENVIRONMENT: "production" })).toBe(true)
+  })
+
+  it("switch off: noindex in every state, switch value other than 1 is off", () => {
+    for (const v of [undefined, "", "0", "on", "true"]) {
+      expect(indexingEnabled({ ...on, STOREFRONT_INDEXING: v })).toBe(false)
+    }
+  })
+})
+
 describe("robots.txt", () => {
   it("disallows everything while indexing is off", () => {
     expect(robotsFor({})).toEqual({

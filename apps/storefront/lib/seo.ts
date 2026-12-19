@@ -42,7 +42,16 @@ export function siteUrl(
 export function indexingEnabled(
   env: Record<string, string | undefined> = process.env
 ): boolean {
+  if (isStagingEnv(env)) return false
   return env.STOREFRONT_INDEXING === "1" && siteUrl(env) !== null
+}
+
+/** A staging or test environment is never indexable, whatever the switch says. */
+export function isStagingEnv(
+  env: Record<string, string | undefined> = process.env
+): boolean {
+  const label = env.AC_ENVIRONMENT?.trim().toLowerCase()
+  return label === "staging" || label === "test" || label === "development"
 }
 
 /** Robots meta for a public page: indexable only when indexing is enabled. */
