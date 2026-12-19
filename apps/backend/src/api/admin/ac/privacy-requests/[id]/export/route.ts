@@ -55,6 +55,11 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
           inbound_messages: c.messages
             .filter((m) => m.direction === "inbound")
             .map((m) => ({ created_at: m.created_at, body: m.body })),
+          // Replies actually sent to the requester (B124-03): they can repeat
+          // personal data. Drafts and internal notes stay out.
+          outbound_messages: c.messages
+            .filter((m) => m.direction === "outbound_approved")
+            .map((m) => ({ created_at: m.created_at, body: m.body })),
         })
       } catch (e) {
         if (!(e instanceof SupportError && e.status === 404)) throw e

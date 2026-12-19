@@ -254,6 +254,39 @@ moduleIntegrationTestRunner<OrderOpsModuleService>({
       deps = build()
     })
 
+    it("B167-04: holds a paid order without calling a supplier in outage, uncounted, then submits once it ends", async () => {
+      facts.set("order_out1", fact("order_out1"))
+      let outage: Date | null = new Date(now.getTime() - 20 * 60_000)
+      deps = build({
+        supplier: {
+          ...build().supplier,
+          outage: async (id) => (id === "sup_sim" ? outage : null),
+        },
+      })
+      expect((await ingestOrder(deps, { order_id: "order_out1" })).status).toBe(
+        "routed"
+      )
+      expect(supplier.submits).toBe(0)
+      const held = await service.get("order_out1", STORE)
+      expect(held.attempts).toBe(0)
+      // backoff = half the outage so far (10 min), within 1..15 min
+      const wait = held.next_attempt_at!.getTime() - now.getTime()
+      expect(wait).toBeGreaterThanOrEqual(10 * 60_000 - 1_000)
+      expect(wait).toBeLessThanOrEqual(10 * 60_000 + 1_000)
+      for (let i = 0; i < 3; i++) {
+        await dueNow("order_out1")
+        await advanceOrder(deps, { order_id: "order_out1" })
+      }
+      expect(supplier.submits).toBe(0)
+      expect((await service.get("order_out1", STORE)).attempts).toBe(0)
+      outage = null
+      await dueNow("order_out1")
+      expect(
+        (await advanceOrder(deps, { order_id: "order_out1" })).status
+      ).toBe("in_fulfilment")
+      expect(supplier.submits).toBe(1)
+    })
+
     it("runs a paid order to completed and sends each fulfilment notice exactly once", async () => {
       facts.set("order_h1", fact("order_h1"))
       expect((await ingestOrder(deps, { order_id: "order_h1" })).status).toBe(
@@ -1070,6 +1103,58 @@ moduleIntegrationTestRunner<OrderOpsModuleService>({
       )
       await runOrderOpsSweep(known)
       expect(logs.map((l) => l[1])).toContain("discovery.window_truncated")
+    })
+
+    it("an uncertain supplier order that stays unreconciled stops polling with a visible exception (B127-03)", async () => {
+      supplier.mode = "uncertain"
+      facts.set("order_u9", fact("order_u9"))
+      await ingestOrder(deps, { order_id: "order_u9" })
+      expect(supplier.submits).toBe(1)
+      for (let i = 0; i < LIMITS.uncertain.max; i++) {
+        await dueNow("order_u9")
+        await advanceOrder(deps, { order_id: "order_u9" })
+      }
+      const row = await service.get("order_u9", STORE)
+      expect(row.next_attempt_at).toBeNull()
+      expect(row.last_reason).toBe("supplier_order_uncertain:retries_exhausted")
+      expect(exceptions).toEqual([
+        expect.objectContaining({
+          kind: "supplier_submission_uncertain",
+          reason_code: "supplier_order_uncertain_unresolved",
+          order_id: "order_u9",
+        }),
+      ])
+      // An uncertain order is never sent again.
+      expect(supplier.submits).toBe(1)
+    })
+
+    it("a submission refused until the bounded retries run out opens a visible exception (B127-03)", async () => {
+      facts.set("order_r9", fact("order_r9"))
+      const refusing = build({
+        supplier: {
+          ...deps.supplier,
+          submit: async () => {
+            throw Object.assign(new Error("x"), {
+              code: "connector_unavailable",
+            })
+          },
+        },
+      })
+      await ingestOrder(refusing, { order_id: "order_r9" })
+      for (let i = 0; i < LIMITS.submission.max; i++) {
+        await dueNow("order_r9")
+        await advanceOrder(refusing, { order_id: "order_r9" })
+      }
+      const row = await service.get("order_r9", STORE)
+      expect(row.next_attempt_at).toBeNull()
+      expect(row.last_reason).toMatch(/retries_exhausted$/)
+      expect(exceptions).toEqual([
+        expect.objectContaining({
+          kind: "supplier_submission_uncertain",
+          reason_code: "supplier_submission_retries_exhausted",
+          order_id: "order_r9",
+        }),
+      ])
     })
 
     it("opens delay and missing-tracking exceptions and stops polling an overdue fulfilment", async () => {

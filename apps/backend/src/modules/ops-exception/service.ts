@@ -435,6 +435,26 @@ class OpsExceptionModuleService
     return { exceptions: rows.map(toRow), count: Number(count[0].n) }
   }
 
+  /**
+   * Open exceptions of one order with a reason code, any store (IR-W2-131):
+   * for internal guards that know the order but not the store, such as
+   * Medusa's admin payment routes. Never exposed on a route.
+   */
+  @InjectManager()
+  async listOpenForOrder(
+    order_id: string,
+    filter: { kind: ExceptionKindT; reason_code: string },
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<ExceptionRow[]> {
+    if (typeof order_id !== "string" || !order_id) return []
+    const sql = sharedContext.manager as unknown as Sql
+    const rows = await sql.execute(
+      `select * from "ops_exception" where "order_id" = ? and "kind" = ? and "reason_code" = ? and ${OPEN_PREDICATE} order by "created_at" asc limit 20`,
+      [order_id, filter.kind, filter.reason_code]
+    )
+    return rows.map(toRow)
+  }
+
   /** One exception with its events (oldest first); 404 outside the store. */
   @InjectManager()
   async getException(

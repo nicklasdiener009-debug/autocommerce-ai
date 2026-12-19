@@ -44,3 +44,28 @@ describe("retention mode and validation", () => {
     expect(() => assertPolicy({ a: 30 })).not.toThrow()
   })
 })
+
+import {
+  FISCAL_RETENTION_YEARS,
+  FISCAL_RETENTION_YEARS_BY_MARKET,
+  fiscalYearsFromEnv,
+} from "../policy"
+import { MARKETS } from "../../validation/types"
+
+describe("fiscal retention for the order e-mail (G5, B126-07)", () => {
+  it("is 10 years for every market and the job uses the longest", () => {
+    for (const m of MARKETS)
+      expect(FISCAL_RETENTION_YEARS_BY_MARKET[m]).toBe(10)
+    expect(FISCAL_RETENTION_YEARS).toBe(10)
+    expect(fiscalYearsFromEnv({})).toBe(10)
+  })
+
+  it("env may only lengthen it", () => {
+    const warn = jest.fn()
+    expect(fiscalYearsFromEnv({ RETENTION_ORDER_EMAIL_YEARS: "7" }, warn)).toBe(
+      10
+    )
+    expect(warn).toHaveBeenCalledWith("RETENTION_ORDER_EMAIL_YEARS")
+    expect(fiscalYearsFromEnv({ RETENTION_ORDER_EMAIL_YEARS: "12" })).toBe(12)
+  })
+})

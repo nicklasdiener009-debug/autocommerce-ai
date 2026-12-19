@@ -445,7 +445,7 @@ describe("refunds over remaining rate groups (M2)", () => {
       }),
       SELLER
     )
-    const credits = []
+    const credits: ReturnType<typeof buildCreditNoteDocument>[] = []
     for (let i = 0; i < 2; i++) {
       const rem = remainingGroups(base, credits)
       credits.push(buildCreditNoteDocument(base, ref, 1, rem))

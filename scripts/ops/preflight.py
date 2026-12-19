@@ -65,7 +65,7 @@ SPECS = [
     ("PII_HASH_SECRET", "secret", True, None, "branch: HMAC of sender e-mail"),
     ("SUPPORT_EMAIL_HASH_KEY", "secret", True, None, "support e-mail hashing"),
     ("MARKETING_CONSENT_HASH_KEY", "secret", True, None, "consent e-mail hashing"),
-    ("MAIL_TRANSPORT", "enum", True, ("smtp", "log", "off"), "real mail needs smtp"),
+    ("MAIL_TRANSPORT", "enum", True, ("smtp", "noop"), "real mail needs smtp (noop renders only; memory is tests only)"),
     ("MAIL_FROM", "text", True, None, "sender address"),
     ("MAIL_SUPPORT_CONTACT", "text", True, None, "support contact in mails"),
     ("SMTP_HOST", "text", False, None, "required when MAIL_TRANSPORT=smtp"),
@@ -103,7 +103,7 @@ IGNORED = {
     "SUPPLIER_API_HOSTS", "SUPPLIER_FEED_DIR", "SUPPLIER_ORDER_ALLOW_SPLIT",
     "SUPPLIER_RECONCILE_SETTLE_MS", "SUPPLIER_TEST_ALLOW_LOCALHOST",
     "SUPPORT_CONTACT_EMAIL_RATE_LIMIT", "SUPPORT_CONTACT_IP_RATE_LIMIT", "TEST_TYPE",
-    "MEDUSA_DISABLE_TELEMETRY", "MARKETING_SWEEP_MAX", "AC_E2E_FIXTURES", "MARKETING_MAIL_CATCHER_FILE", "SEED_SECOND_STORE",
+    "MEDUSA_DISABLE_TELEMETRY", "MARKETING_SWEEP_MAX", "AC_E2E_FIXTURES", "MARKETING_MAIL_CATCHER_FILE", "SEED_SECOND_STORE", "TZ",
 }
 
 # job name -> (cron, gate variable and required value or None)
@@ -264,6 +264,32 @@ def check_all(env: dict[str, str], owner_live: bool = False) -> list[tuple[str, 
     return rows
 
 
+RESERVED_SUPPLIER = {"SUPPLIER_FEED_DIR", "SUPPLIER_FEED_HOSTS", "SUPPLIER_API_HOSTS",
+                     "SUPPLIER_TEST_ALLOW_LOCALHOST", "SUPPLIER_ADMIN_RATE_LIMIT"}
+SUPPLIER_VAR_RE = re.compile(r"SUPPLIER_([A-Z0-9]+(?:_[A-Z0-9]+)*?)__([A-Z0-9]+(?:_[A-Z0-9]+)*)")
+
+
+def supplier_rows(env: dict[str, str], expected: list[str]) -> list[tuple[str, str, str]]:
+    """Supplier credentials (B174-05). Never BLOCK: a supplier without credentials is
+    disabled at runtime (auth_secret_missing), never half-enabled, so this only warns.
+    Variable names are SUPPLIER_<ID>__<NAME> (ID upper-cased, hyphens as underscores)."""
+    rows: list[tuple[str, str, str]] = []
+    have: dict[str, list[str]] = {}
+    for n, v in env.items():
+        m = SUPPLIER_VAR_RE.fullmatch(n)
+        if not m or n in RESERVED_SUPPLIER:
+            continue
+        have.setdefault(m.group(1), []).append(n)
+        weak = "empty: supplier stays disabled" if not v else is_weak(v, 8)
+        rows.append(("WARN" if weak else "OK", n, f"supplier secret {weak or 'set'}"))
+    for sid in expected:
+        key = sid.strip().upper().replace("-", "_")
+        if key and key not in have:
+            rows.append(("WARN", f"SUPPLIER_{key}__<NAME>",
+                         f"no credentials for supplier {sid.strip()}: it stays disabled until the owner sets them"))
+    return rows
+
+
 def jobs_report(env: dict[str, str]) -> list[str]:
     mode = env.get("MEDUSA_WORKER_MODE", "")
     runs_jobs = mode in ("worker", "shared")
@@ -290,6 +316,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("env_file")
     p.add_argument("--owner-approved-live", action="store_true",
                    help="owner approved live Stripe keys: downgrade that BLOCK to WARN")
+    p.add_argument("--suppliers", default="",
+                   help="comma list of launch supplier IDs expected to have SUPPLIER_<ID>__<NAME> credentials")
     a = p.parse_args(argv)
     path = Path(a.env_file)
     try:
@@ -299,6 +327,7 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     env = parse_env(text)
     rows = check_all(env, a.owner_approved_live)
+    rows += supplier_rows(env, [x for x in a.suppliers.split(",") if x.strip()])
     for status, name, msg in rows:
         print(f"{status:5} {name}: {msg}")
     print("\nJobs that would run:")

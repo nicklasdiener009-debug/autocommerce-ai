@@ -285,10 +285,31 @@ Never waste tokens simply to increase token counts.
 Never save tokens at the expense of meaningful engineering quality.
 The ultimate objective is maximum verified engineering progress, intelligence and product quality per unit of computational expenditure.
 
+## Agent-to-agent (A2A) message format (owner 2026-12-12 23:51Z)
+All worker reports and agent-to-agent messages use this format (source copy: briefs-0915/COMMON-A2A.md in the project files). Human-facing posts stay plain language. Every brief's Common line says: "Reports/messages between agents: A2A format. Human-facing posts stay plain language."
+
+One line per message, key=value fields separated by spaces, no prose.
+DONE id=B127-03 sha=0d5b8e8c br=task/B127-03 gates=unit:ok,tsc:ok,lint:ok,http:skip rep=reports-0915/B127-03.md next=review:opus
+REV ir=123 id=B127-03 sha=0d5b8e8c v=ACCEPT h=0 m=0 l=4 rep=reviews/IR-W2-123.md
+FAIL id=... why=<5 words> need=<who/what>
+Q file=batch-B131.md ready=01,02,03 hold=04(PR120)
+ASSIGN id=B131-01 to=VF7YGs
+DEC id=... pick=... why=<5 words>
+
+### Standing token rules 1-7 (owner 23:52Z, apply to every thread)
+1. Briefs max 12 lines: id, model, branch/base, files, commands, done-when. Shared rules live only in this file; briefs carry one pointer line "Common: briefs-0915/COMMON-A2A.md + B105/B111 rules".
+2. Worker final reply = the DONE line + at most 2 plain sentences. No bullets, no test-count essays. Detail only in the report file.
+3. Reviews: one REV line + the file. Lows only in the file.
+4. Never read a whole file over 200 lines: grep or sed by range; git diff --stat before a full diff.
+5. Coordinator sends the lead only ASSIGN or DEC and does not repeat DONE lines the lead already has. Lead sends the coordinator only Q, DEC or FAIL.
+6. Batch small sonnet items into one brief of 3-5 items.
+7. Reuse cap 3 briefs per session; leads rotate at 40k with a handover file; coordinator rotates on a handover file.
+
 ## Change log
 - 2026-11-27 PROMPT-002 CEO: created from the owner's message (D-023).
 - 2026-12-11 PROMPT-009..015 CEO: standing efficiency rules 1-11 from the owner's messages of 22:39 and 22:40 UTC; rules 12-50 from the owner's messages of 22:47-22:51 UTC.
 - 2026-12-12 PROMPT-009..015 lead: rule 51 rotation lowered to about 40k; rules 63-68 from the owner's 14:18Z message ("everything, but still at max capacity"); rules 69-76 from the lead (AG-015-49).
+- 2026-12-12 B131-09: A2A message format and standing token rules 1-7 (owner 23:51Z and 23:52Z) added.
 
 ## CI speed (AG-015-07)
 

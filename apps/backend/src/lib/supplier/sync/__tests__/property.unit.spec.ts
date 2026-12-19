@@ -7,6 +7,7 @@ import {
   cost,
   FakeInventory,
   FakeLinks,
+  MemoryHolds,
   MemoryStore,
   NOW,
   stock,
@@ -67,6 +68,7 @@ function stockWorld() {
     store,
     links,
     inventory,
+    holds: new MemoryHolds(),
     suppliers: suppliers(supplier()),
     now: () => NOW,
   })
@@ -217,6 +219,7 @@ describe("snapshot properties (AG8-20)", () => {
             store,
             links,
             inventory,
+            holds: new MemoryHolds(),
             suppliers: suppliers(supplier({}, { stock_full_snapshot: true })),
             now: () => NOW,
           })

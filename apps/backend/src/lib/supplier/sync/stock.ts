@@ -35,8 +35,11 @@ import {
   type OfferPatch,
   type OfferRow,
   ownedBySupplier,
+  type StockHoldRow,
   type StockSyncDeps,
 } from "./ports"
+import { massZeroGate, wasInStock } from "./stock-guard"
+import { degradedLevel, type OutagePolicy } from "../outage"
 
 /**
  * Stock-only synchronisation (supplier-pipeline.md section 8). Writes only
@@ -265,6 +268,11 @@ export function createStockSync(deps: StockSyncDeps): StockSync & {
     observations: StockObservation[],
     opts: StockApplyOptions
   ): Promise<ApplyResult[]>
+  acknowledgeHold(id: string, actor: string): Promise<StockHoldRow>
+  degradeForOutage(
+    supplierId: SupplierId,
+    policy: Pick<OutagePolicy, "stock_mode" | "margin_pct">
+  ): Promise<number>
 } {
   const now = deps.now ?? (() => new Date())
 
@@ -410,9 +418,18 @@ export function createStockSync(deps: StockSyncDeps): StockSync & {
       const id = offer.external_variant_id
       const main = plan.state ?? plan.level
       if (!main) {
+        // B167-04: an offer lowered during a supplier outage (stale flag) gets
+        // its stored level back as soon as the supplier answers again, even
+        // when the feed only repeats what is stored.
         decisions.push({
           plan,
-          writes: [],
+          writes: offer.stock_stale
+            ? restoreWrites(
+                supplierId,
+                offer,
+                variants.get(offer.variant_id ?? "")
+              )
+            : [],
           patch: touchPatch(offer, plan.observed_at),
         })
         continue
@@ -482,6 +499,41 @@ export function createStockSync(deps: StockSyncDeps): StockSync & {
         })
       }
       decisions.push({ plan, writes, patch, clamped })
+    }
+
+    // 5b. stock_mass_zero guard (B130-08): a feed that would zero most of
+    //     the supplier's in-stock SKUs writes nothing until an admin
+    //     acknowledges it (a repeat never applies by itself).
+    const zeroIds = decisions
+      .filter(
+        (d) =>
+          d.plan.level &&
+          wasInStock(d.plan.offer) &&
+          targetLevel(
+            d.plan.level.obs.v.state,
+            d.plan.level.obs.v.quantity,
+            1
+          ) === 0
+      )
+      .map((d) => d.plan.offer.external_variant_id)
+    const gate = await massZeroGate(deps, supplier, zeroIds, {
+      run_id: opts.run_id,
+      full,
+    })
+    if (gate.hold) {
+      observations.forEach((obs, index) => {
+        if (!results[index])
+          setResult(
+            results,
+            index,
+            typeof obs?.external_variant_id === "string"
+              ? obs.external_variant_id
+              : "",
+            "pending_review",
+            "stock_mass_zero"
+          )
+      })
+      return results
     }
 
     // 6. Medusa first, then the offer: a failed offer write is re-applied
@@ -603,6 +655,28 @@ export function createStockSync(deps: StockSyncDeps): StockSync & {
         )
       )
     }
+    if (gate.close) {
+      // The feed is applied; a failed close only leaves the hold active (a
+      // later complete snapshot supersedes it), so it never fails the run.
+      try {
+        await deps.holds.closeHold(
+          gate.close.id,
+          gate.close.resolution,
+          opts.run_id
+        )
+      } catch {
+        deps.logger?.warn("supplier_stock_hold_close_failed", {
+          run: opts.run_id,
+          hold: gate.close.id,
+        })
+      }
+      deps.logger?.info("supplier_stock_mass_zero_applied", {
+        supplier: supplierId,
+        run: opts.run_id,
+        hold: gate.close.id,
+        resolution: gate.close.resolution,
+      })
+    }
     deps.logger?.info("supplier_stock_applied", {
       observations: observations.length,
       run: opts.run_id,
@@ -632,7 +706,75 @@ export function createStockSync(deps: StockSyncDeps): StockSync & {
     return stale.length - failed.size
   }
 
-  return { applyStock, markStale }
+  /**
+   * Supplier outage degraded mode (B167-04, lib/supplier/outage.ts): lowers
+   * the owned Medusa levels of the supplier's in-stock offers to the
+   * degraded level (never raises, never below the reserved quantity) and
+   * flags them stale, so the next feed restores them. Idempotent. Returns
+   * the number of offers whose level was lowered.
+   */
+  async function degradeForOutage(
+    supplierId: SupplierId,
+    policy: Pick<OutagePolicy, "stock_mode" | "margin_pct">
+  ): Promise<number> {
+    const supplier = await deps.suppliers.getSupplier(supplierId)
+    if (!supplier)
+      throw new SyncError("supplier_not_found", "supplier not registered")
+    const offers = (
+      await deps.store.listObservedBefore(supplierId, "stock", END_OF_TIME)
+    ).filter((o) => o.variant_id !== null && wasInStock(o))
+    if (!offers.length) return 0
+    const variants = await deps.inventory.loadVariants([
+      ...new Set(offers.map((o) => o.variant_id!)),
+    ])
+    const decisions: { writes: LevelWrite[]; patch: OfferPatch | null }[] = []
+    for (const o of offers) {
+      const variant = variants.get(o.variant_id!)
+      if (!variant || !ownedBySupplier(supplierId, variant.product_external_id))
+        continue
+      const target = degradedLevel(o.stock_quantity, policy)
+      const writes: LevelWrite[] = []
+      for (const item of variant.items) {
+        if (item.level === null) continue
+        const floor = Math.max(target, item.reserved ?? 0)
+        if (item.level > floor)
+          writes.push({
+            inventory_item_id: item.inventory_item_id,
+            quantity: floor,
+            create: false,
+          })
+      }
+      if (!writes.length && o.stock_stale) continue
+      decisions.push({
+        writes,
+        patch: o.stock_stale ? null : { id: o.id, stock_stale: true },
+      })
+    }
+    const failed = await writeLevelsIsolated(deps, decisions)
+    const ok = decisions.filter((_, i) => !failed.has(i))
+    await commitIsolated(
+      deps.store,
+      ok
+        .filter((d) => d.patch)
+        .map((d) => ({ ...EMPTY_COMMIT(), offers: [d.patch!] })),
+      deps.logger
+    )
+    const lowered = ok.filter((d) => d.writes.length).length
+    if (lowered)
+      deps.logger?.warn("supplier_stock_degraded", {
+        supplier: supplierId,
+        offers: lowered,
+        mode: policy.stock_mode,
+      })
+    return lowered
+  }
+
+  /** Admin acknowledgement of a held feed: the next identical feed applies. */
+  async function acknowledgeHold(id: string, actor: string) {
+    return deps.holds.acknowledgeHold(id, actor, now().toISOString())
+  }
+
+  return { applyStock, markStale, acknowledgeHold, degradeForOutage }
 }
 
 /** Fresh evidence: newer observed time, stale flag cleared. */
@@ -648,9 +790,39 @@ function touchPatch(offer: OfferRow, observed_at: string | null): OfferPatch {
   }
 }
 
+/** Far-future bound: every observed offer, whatever its clock. */
+const END_OF_TIME = new Date(8.64e15).toISOString()
+
+/** Writes that put an owned variant back on its stored state (B167-04). */
+function restoreWrites(
+  supplierId: SupplierId,
+  offer: OfferRow,
+  variant: InventoryVariant | undefined
+): LevelWrite[] {
+  if (!variant || !offer.stock_state) return []
+  if (!ownedBySupplier(supplierId, variant.product_external_id)) return []
+  const writes: LevelWrite[] = []
+  for (const item of variant.items) {
+    let target = targetLevel(
+      offer.stock_state,
+      offer.stock_quantity,
+      item.level
+    )
+    if (target === null) continue
+    target = Math.max(target, item.reserved ?? 0)
+    if (target !== item.level)
+      writes.push({
+        inventory_item_id: item.inventory_item_id,
+        quantity: target,
+        create: item.level === null,
+      })
+  }
+  return writes
+}
+
 async function writeLevelsIsolated(
   deps: StockSyncDeps,
-  decisions: Decision[]
+  decisions: { writes: LevelWrite[] }[]
 ): Promise<Set<number>> {
   const failed = new Set<number>()
   const all = decisions.flatMap((d) => d.writes)

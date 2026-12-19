@@ -1,5 +1,9 @@
 import type { MedusaContainer } from "@medusajs/framework/types"
-import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
+import {
+  ContainerRegistrationKeys,
+  MedusaError,
+  Modules,
+} from "@medusajs/framework/utils"
 import { activeAlerts } from "../alerts/medusa"
 import { majorToMinor } from "../finance/medusa-facts"
 import { containerMonitoringPorts } from "../monitoring/medusa"
@@ -110,6 +114,23 @@ export function containerOverviewPorts(c: MedusaContainer): OverviewPorts {
         created_at: o.created_at,
         captured_minor: capturedMinor(o, store.currency),
       }))
+    },
+    async orderCount(store, from, to) {
+      // B124-05: a count read (take 1) instead of loading every order.
+      const query = c.resolve(ContainerRegistrationKeys.QUERY) as any
+      const { metadata } = await query.graph({
+        entity: "order",
+        fields: ["id"],
+        filters: {
+          sales_channel_id: store.sales_channel_id,
+          created_at: { $gte: from.toISOString(), $lte: to.toISOString() },
+        },
+        pagination: { take: 1, skip: 0 },
+      })
+      const n = Number(metadata?.count)
+      if (!Number.isSafeInteger(n) || n < 0)
+        throw new MedusaError(MedusaError.Types.UNEXPECTED_STATE, "order_count")
+      return n
     },
     async openExceptions(store, severity) {
       return (

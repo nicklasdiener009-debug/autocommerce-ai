@@ -183,6 +183,7 @@ Then one guest TEST checkout through the tunnel (card `4242 4242 4242 4242`), an
 6. Smoke test (section 5).
 
 ## 7. Rollback
+Step-by-step incident version (failed deploy, bad migration, webhook and supplier outages): [rollback-playbooks.md](rollback-playbooks.md).
 - **No migrations in the release:** write the previous tags to `.env`, `up -d --wait`, smoke test. Minutes.
 - **With migrations:** Medusa migrations are forward-only. Stop backend, worker and storefront, restore the pre-update backup into the live database (section 10, "real restore"), start the previous tags, smoke test.
 - Keep the last three image tags; prune older ones: `docker image ls autocommerce-*` then `docker image rm <old>`.
@@ -247,6 +248,9 @@ General journeys: [troubleshooting.md](troubleshooting.md).
 
 ### Revoking an order-status link (AG-015-44)
 A signed order-status link (`ORDER_LINK_SECRET`, 90 days) cannot be revoked for one order: it is not stored. To invalidate a leaked link, rotate `ORDER_LINK_SECRET`; that kills every outstanding link (customers then use display id + e-mail). The link is not kept in the saved notification row after sending.
+
+### Maintenance mode (B133-07)
+Set `MAINTENANCE_MODE=1` on the storefront and restart it: every page answers a static nl/de 503 with `Retry-After: 600`; `/health`, `/healthz`, `/api/health` and static assets stay up. `MAINTENANCE_BYPASS_IPS=ip1,ip2` lets those client IPs through (matched on the last `X-Forwarded-For` entry set by Caddy). Unset or `0` to end it.
 
 ## 12. Oracle Ampere run C (A4, closes R-014)
 Only after the CEO confirms owner approval and access. Run through Remote Control on the owner's Mac (`ssh deploy@<vm-ip> ...`), record each result and time in [arm-compatibility.md](arm-compatibility.md) as run C:
