@@ -6,6 +6,8 @@ import {
   monthRange,
   zipStored,
 } from "../../../../../lib/finance/accountant-export"
+import { INVOICING_MODULE } from "../../../../../modules/invoicing"
+import type InvoicingModuleService from "../../../../../modules/invoicing/service"
 import { parse } from "../../lifecycle/shared"
 import { id, ledger, sendError } from "../shared"
 
@@ -14,8 +16,8 @@ const query = z.strictObject({ store_id: id, month: z.string().regex(MONTH) })
 /**
  * GET /admin/ac/finance/accountant-export.zip?store_id&month=YYYY-MM
  * Monthly CSV set for the accountant (entries, refunds, ledger totals with a
- * reconciliation row; invoices, credit notes and VAT by country are
- * placeholders until the VAT stack is merged). No personal data. 400 when the
+ * reconciliation row; invoices, credit notes and VAT by country from the
+ * issued invoicing documents, read-only). No personal data. 400 when the
  * month holds more entries than the ledger export cap.
  */
 export async function GET(req: MedusaRequest, res: MedusaResponse) {
@@ -28,7 +30,10 @@ export async function GET(req: MedusaRequest, res: MedusaResponse) {
       from,
       to,
     })
-    const { files } = buildAccountantExport({ ...q, entries })
+    const documents = await req.scope
+      .resolve<InvoicingModuleService>(INVOICING_MODULE)
+      .listForPeriod(q.store_id, from, to)
+    const { files } = buildAccountantExport({ ...q, entries, documents })
     res.setHeader("Content-Type", "application/zip")
     res.setHeader(
       "Content-Disposition",
