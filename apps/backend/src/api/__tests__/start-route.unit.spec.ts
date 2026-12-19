@@ -211,12 +211,20 @@ const query = {
   }),
 }
 
+// B158-05: other live checkouts holding a promotion code (none by default).
+const pg = { raw: jest.fn(async (..._a: unknown[]) => ({ rows: [] as any[] })) }
+const lockKeys: unknown[] = []
+
 function req(cartId = CART, ip = "203.0.113.9") {
   const registry: Record<string, unknown> = {
     [ContainerRegistrationKeys.LOGGER]: world.logger,
     [ContainerRegistrationKeys.QUERY]: query,
+    [ContainerRegistrationKeys.PG_CONNECTION]: pg,
     [Modules.LOCKING]: {
-      execute: async (_k: string, fn: () => Promise<unknown>) => fn(),
+      execute: async (k: unknown, fn: () => Promise<unknown>) => {
+        lockKeys.push(k)
+        return fn()
+      },
     },
     [ORDER_ACCESS_MODULE]: world.orderAccess,
     [Modules.PROMOTION]: world.promotion,
@@ -699,6 +707,33 @@ describe("start: validation codes", () => {
       const r = await start()
       expect(r.body.code).not.toBe("promotion_limit_reached")
       expect(world.promotion.listPromotions).toHaveBeenCalled()
+    })
+
+    it("uses held by other live checkouts count against the limit (B158-05)", async () => {
+      setup([promoCart()])
+      lockKeys.length = 0
+      pg.raw.mockClear()
+      pg.raw.mockResolvedValueOnce({ rows: [{ code: "TENOFF", n: "2" }] })
+      world.promotion.listPromotions.mockResolvedValue([
+        { id: "promo_1", code: "TENOFF", limit: 5, used: 3 },
+      ])
+      const r = await start()
+      expect([r.code, r.body.code]).toEqual([409, "promotion_limit_reached"])
+      expect(mockFlows.createSessions).not.toHaveBeenCalled()
+      // The count excludes this cart and runs under the code's lock.
+      const bindings = pg.raw.mock.calls[0][1] as unknown[]
+      expect(bindings.slice(0, 3)).toEqual(["TENOFF", "TENOFF", CART])
+      expect(lockKeys).toContainEqual(["ac-promo-hold:TENOFF"])
+    })
+
+    it("one use left after held checkouts still starts (B158-05)", async () => {
+      setup([promoCart()])
+      pg.raw.mockResolvedValueOnce({ rows: [{ code: "TENOFF", n: 1 }] })
+      world.promotion.listPromotions.mockResolvedValue([
+        { id: "promo_1", code: "TENOFF", limit: 5, used: 3 },
+      ])
+      const r = await start()
+      expect(r.body.code).not.toBe("promotion_limit_reached")
     })
 
     it("a cart without promotion codes reads no counters", async () => {
