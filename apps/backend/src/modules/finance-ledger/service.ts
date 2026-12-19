@@ -275,14 +275,21 @@ class FinanceLedgerModuleService extends MedusaService({
       input?.store_id
     )
     const repeat = await this.byKey(sql, input?.idempotency_key)
-    const existing = await this.correctionsOf(sql, target.id)
     if (repeat) {
-      // Compare with the request as it was first checked (before this correction counted).
-      const before = existing.filter((e) => e.id !== repeat.id)
+      // Compare with the request as it was first checked: only the
+      // corrections recorded before it (B114-02: later ones could make a
+      // valid retry look superseded or sign-flipping). Corrections of one
+      // entry are serialised by the row lock and recorded_at is
+      // clock_timestamp() at insert, so each later correction's recorded_at
+      // is strictly greater. Compared in SQL at microsecond precision
+      // (IR-W2-106 L1: a millisecond JS Date compare tied two corrections in
+      // the same ms and dropped the earlier one).
+      const before = await this.correctionsOf(sql, target.id, repeat.id)
       if (!sameEntry(repeat, checkCorrection(target, before, input)))
         throw conflict()
       return { entry: repeat, created: false }
     }
+    const existing = await this.correctionsOf(sql, target.id)
     const wanted = checkCorrection(target, existing, input)
     return this.insertIdempotent(sql, wanted)
   }
@@ -658,11 +665,26 @@ class FinanceLedgerModuleService extends MedusaService({
     return toEntry(rows[0])
   }
 
-  private async correctionsOf(sql: Sql, id: string): Promise<LedgerEntry[]> {
-    const rows = await sql.execute(
-      `select * from "financial_entry" where "corrects_entry_id" = ? and "deleted_at" is null`,
-      [id]
-    )
+  /**
+   * Live corrections of an entry; with `before_id`, only those recorded
+   * strictly before that entry (microsecond timestamps compared in SQL).
+   */
+  private async correctionsOf(
+    sql: Sql,
+    id: string,
+    before_id?: string
+  ): Promise<LedgerEntry[]> {
+    const rows = before_id
+      ? await sql.execute(
+          `select c.* from "financial_entry" c, "financial_entry" r
+           where c."corrects_entry_id" = ? and c."deleted_at" is null
+             and r."id" = ? and c."id" <> r."id" and c."recorded_at" < r."recorded_at"`,
+          [id, before_id]
+        )
+      : await sql.execute(
+          `select * from "financial_entry" where "corrects_entry_id" = ? and "deleted_at" is null`,
+          [id]
+        )
     return rows.map(toEntry)
   }
 }

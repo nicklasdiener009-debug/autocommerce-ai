@@ -183,6 +183,7 @@ Then one guest TEST checkout through the tunnel (card `4242 4242 4242 4242`), an
 6. Smoke test (section 5).
 
 ## 7. Rollback
+Step-by-step incident version (failed deploy, bad migration, webhook and supplier outages): [rollback-playbooks.md](rollback-playbooks.md).
 - **No migrations in the release:** write the previous tags to `.env`, `up -d --wait`, smoke test. Minutes.
 - **With migrations:** Medusa migrations are forward-only. Stop backend, worker and storefront, restore the pre-update backup into the live database (section 10, "real restore"), start the previous tags, smoke test.
 - Keep the last three image tags; prune older ones: `docker image ls autocommerce-*` then `docker image rm <old>`.

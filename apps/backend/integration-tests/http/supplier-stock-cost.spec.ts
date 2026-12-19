@@ -11,12 +11,15 @@ import {
   offerStoreFromModule,
   reconcileReleasedStock,
   restoreReservedFloor,
+  stockHoldStoreFromModule,
   supplierSyncServices,
   type SupplierSyncServices,
 } from "../../src/lib/supplier/sync/medusa"
 import { updateInventoryLevelsWorkflow } from "@medusajs/medusa/core-flows"
 import sweep from "../../src/jobs/supplier-stock-release-sweep"
 import { SUPPLIER_OFFER_MODULE } from "../../src/modules/supplier-offer"
+
+const NOW_ISO = "2026-12-12T23:59:00.000Z"
 import type {
   SupplierSettings,
   VariantLink,
@@ -872,6 +875,66 @@ medusaIntegrationTestRunner({
         cost_amount_minor: "1600",
         cost_baseline_amount_minor: "1600",
       })
+    })
+
+    it("stock_mass_zero holds are atomic on the real database (B130-08)", async () => {
+      const holds = stockHoldStoreFromModule(
+        container.resolve(SUPPLIER_OFFER_MODULE) as any
+      )
+      const sid = "b130-hold"
+      const input = (fingerprint: string, run_id: string) => ({
+        supplier_id: sid,
+        fingerprint,
+        run_id,
+        previously_in_stock: 20,
+        would_zero: 20,
+        threshold_bp: 8000,
+        min_skus: 10,
+      })
+      // Two concurrent openers of the same feed: one hold.
+      const opened = await Promise.allSettled([
+        holds.openHold(input("f1", "r1")),
+        holds.openHold(input("f1", "r1")),
+      ])
+      const ok = opened.filter((r) => r.status === "fulfilled") as any[]
+      expect(ok.length).toBeGreaterThan(0)
+      const first = ok[0].value.hold
+      expect(new Set(ok.map((r) => r.value.hold.id))).toEqual(
+        new Set([first.id])
+      )
+      expect(
+        (await holds.listHolds({ supplier_id: sid, take: 10 })).length
+      ).toBe(1)
+      // A different feed supersedes it; one active hold remains.
+      const second = await holds.openHold(input("f2", "r2"))
+      expect(second.created).toBe(true)
+      expect(await holds.getHold(first.id)).toMatchObject({
+        status: "closed",
+        resolution: "superseded",
+        closed_run_id: "r2",
+      })
+      expect((await holds.getActiveHold(sid))!.id).toBe(second.hold.id)
+      // Two concurrent acknowledgements: exactly one wins.
+      const acks = await Promise.allSettled([
+        holds.acknowledgeHold(second.hold.id, "user_a", NOW_ISO),
+        holds.acknowledgeHold(second.hold.id, "user_b", NOW_ISO),
+      ])
+      expect(acks.map((r) => r.status).sort()).toEqual([
+        "fulfilled",
+        "rejected",
+      ])
+      expect(
+        (acks.find((r) => r.status === "rejected") as PromiseRejectedResult)
+          .reason
+      ).toMatchObject({ code: "hold_not_open" })
+      await holds.closeHold(second.hold.id, "applied_after_ack", "r3")
+      await holds.closeHold(second.hold.id, "superseded", "r4") // no-op
+      expect(await holds.getHold(second.hold.id)).toMatchObject({
+        status: "closed",
+        resolution: "applied_after_ack",
+        closed_run_id: "r3",
+      })
+      expect(await holds.getActiveHold(sid)).toBeNull()
     })
 
     it("a failing write rolls back the whole decision or commit, and a later accept completes (M3)", async () => {

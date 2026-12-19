@@ -21,6 +21,7 @@ Paths are relative to `apps/backend` unless they start with `apps/`; run command
 
 | dir | key | § | entry | targeted test |
 |---|---|---|---|---|
+| admin-audit | admin_audit | - | index.ts,service.ts,models,migrations | pnpm test:integration:modules -- src/modules/admin-audit |
 | catalogue-import | catalogue_import | - | index.ts,service.ts,models,migrations | pnpm test:integration:modules -- src/modules/catalogue-import |
 | commerce-analytics | commerce_analytics | PL§2 | index.ts,service.ts,models,migrations | pnpm test:integration:modules -- src/modules/commerce-analytics |
 | commerce-ceo | commerce_ceo | - | index.ts,service.ts,models,migrations | pnpm test:integration:modules -- src/modules/commerce-ceo |
@@ -65,7 +66,7 @@ Paths are relative to `apps/backend` unless they start with `apps/`; run command
 | catalogue-import | 3 | catalogue-import |
 | commerce-ceo | 11 | commerce-ceo |
 | exceptions | 5 | finance-exceptions |
-| finance | 4 | finance-exceptions, finance-ledger-producers |
+| finance | 5 | finance-exceptions, finance-ledger-producers |
 | governance | 14 | governance, order-ops-governance, supplier-orders-governance |
 | invoices | 3 | invoices |
 | launch | 10 | launch-candidates, store-launch |
@@ -82,7 +83,7 @@ Paths are relative to `apps/backend` unless they start with `apps/`; run command
 | store-registry | 13 | store-registry |
 | stores | 5 | seed-two-stores |
 | supplier-orders | 10 | supplier-orders, supplier-orders-governance |
-| suppliers | 15 | supplier-stock-alerts, supplier-stock-cost |
+| suppliers | 17 | supplier-stock-alerts, supplier-stock-cost |
 | support | 17 | support, support-handoff, support-intake |
 | validation | 6 | validation, validation-expiry |
 
@@ -134,6 +135,8 @@ Paths are relative to `apps/backend` unless they start with `apps/`; run command
 - Spreading a Medusa service (`{...svc}`) loses its methods; use `Object.create(svc)`.
 
 ## Reporting
+Agent-to-agent messages and worker reports use the one-line A2A format (DONE, REV, FAIL, Q, ASSIGN, DEC): see the A2A section and rules 1-7 in [07-token-efficiency-policy.md](07-token-efficiency-policy.md). Human-facing posts stay plain language.
+
 Report once: branch, head SHA, base, gates with counts, what was simulated, interpretations, and open points. Mark nothing verified yourself; the lead and an independent reviewer do. Template: [completion-report.md](templates/completion-report.md).
 
 ## Change log

@@ -7,6 +7,7 @@ import {
   tileValue,
   storeNeedsAttention,
   type OverviewAnswer,
+  salesCapNote,
   type OvTile,
 } from "../../../lib/ac-overview"
 import { reads } from "../../../lib/ac-requests"
@@ -96,9 +97,13 @@ function StoreCard({ s }: { s: OverviewAnswer["stores"][number] }) {
                   {o("week")}: {v.last_7_days.orders} ·{" "}
                   {money(v.last_7_days.captured_minor)}
                 </Text>
-                {v.capped && (
+                {salesCapNote(v) && (
                   <Text size="xsmall" className="text-ui-fg-error">
-                    {o("salesCapped")}
+                    {o(
+                      salesCapNote(v) === "counts"
+                        ? "salesCappedAmounts"
+                        : "salesCapped"
+                    )}
                   </Text>
                 )}
                 {v.last_7_days.unreadable_orders > 0 && (

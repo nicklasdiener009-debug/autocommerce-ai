@@ -847,6 +847,7 @@ class SupplierOrderModuleService extends MedusaService({
     const swept = await sweepOrder(sql, order)
     if (swept) {
       events.push(...swept.events)
+      exceptions.push(...swept.exceptions)
       return {
         error: new Err(
           "submission_uncertain",
@@ -1191,7 +1192,29 @@ class SupplierOrderModuleService extends MedusaService({
       outcome.kind === "accepted" &&
       order.status === "submission_uncertain"
     if (submission.state !== "sent" && !lateAck) {
-      return { order, applied: false, events: [], exceptions: [] }
+      // An ack that can no longer be applied (the order was reconciled or
+      // resolved meanwhile) means the supplier may hold an order we do not
+      // track: never drop it silently (B127-03). A repeat of the ack that
+      // was already applied asks for nothing.
+      const sameAck =
+        outcome.kind === "accepted" &&
+        order.status !== "submission_uncertain" &&
+        order.external_order_ref === outcome.ack.external_order_ref
+      return {
+        order,
+        applied: false,
+        events: [],
+        exceptions:
+          outcome.kind === "accepted" && !sameAck
+            ? [
+                exceptionFor(
+                  order,
+                  "supplier_submission_uncertain",
+                  "late_ack_not_applied"
+                ),
+              ]
+            : [],
+      }
     }
     const code =
       outcome.kind === "accepted" ? "accepted" : outcome.code.slice(0, 64)
@@ -1310,6 +1333,8 @@ class SupplierOrderModuleService extends MedusaService({
             reason_code: code,
           })
         )
+        // Reconciliation is an admin step: the owner must see the order (B127-03).
+        exceptions.push(awaitingReconciliation(order))
         break
     }
     return { order: next, applied: true, events, exceptions }
@@ -1340,7 +1365,11 @@ class SupplierOrderModuleService extends MedusaService({
       true
     )
     const r = await sweepOrder(sql, order)
-    return { swept: r !== null, events: r?.events ?? [], exceptions: [] }
+    return {
+      swept: r !== null,
+      events: r?.events ?? [],
+      exceptions: r?.exceptions ?? [],
+    }
   }
 
   /**
@@ -1370,6 +1399,7 @@ class SupplierOrderModuleService extends MedusaService({
     )
     const swept: string[] = []
     const events: AcEvent[] = []
+    const exceptions: ExceptionRequest[] = []
     for (const { supplier_order_id } of due) {
       const [row] = await sql.execute(
         `select * from "supplier_order" where "id" = ? and "deleted_at" is null for update skip locked`,
@@ -1381,9 +1411,10 @@ class SupplierOrderModuleService extends MedusaService({
       if (r) {
         swept.push(supplier_order_id)
         events.push(...r.events)
+        exceptions.push(...r.exceptions)
       }
     }
-    return { swept, events, exceptions: [] }
+    return { swept, events, exceptions }
   }
 
   /**
@@ -2665,14 +2696,15 @@ async function insertAuthorization(
 async function sweepOrder(
   sql: Sql,
   order: SupplierOrderRow
-): Promise<{ events: AcEvent[] } | null> {
+): Promise<{ events: AcEvent[]; exceptions: ExceptionRequest[] } | null> {
   const expired = await sql.execute(
     `update "supplier_order_submission" set "state" = 'uncertain', "outcome_code" = 'lease_expired', "finished_at" = clock_timestamp(), "updated_at" = now()
      where "supplier_order_id" = ? and "state" in ('claimed', 'sent') and "lease_until" <= clock_timestamp() and "deleted_at" is null returning "id"`,
     [order.id]
   )
   if (!expired[0]) return null
-  if (order.status !== "submission_pending") return { events: [] }
+  if (order.status !== "submission_pending")
+    return { events: [], exceptions: [] }
   const next = await transition(
     sql,
     order,
@@ -2687,6 +2719,7 @@ async function sweepOrder(
         reason_code: "lease_expired",
       }),
     ],
+    exceptions: [awaitingReconciliation(order)],
   }
 }
 
@@ -2858,6 +2891,15 @@ export function shipmentCancelConflict(
   status: SupplierOrderRow["status"]
 ): boolean {
   return status === "cancellation_requested" || status === "cancelled"
+}
+
+/** An uncertain order waits for an admin reconciliation; one open exception per order (dedupe key). */
+function awaitingReconciliation(order: SupplierOrderRow): ExceptionRequest {
+  return exceptionFor(
+    order,
+    "supplier_submission_uncertain",
+    "awaiting_reconciliation"
+  )
 }
 
 function exceptionFor(

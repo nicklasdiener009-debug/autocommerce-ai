@@ -56,6 +56,20 @@ describe("legal pages", () => {
     }
   })
 
+  it("states the real lifetime of every cookie in both lists (B134-03)", () => {
+    const life = {
+      nl: ["(30 dagen)", "(1 jaar)"],
+      de: ["(30 Tage)", "(1 Jahr)"],
+    }
+    for (const locale of ["nl", "de"] as const) {
+      const t = text(locale)
+      for (const name of ["ac_cart", "ac_locale", "ac_orders", "ac_order_"]) {
+        expect(t).toContain(name)
+      }
+      for (const l of life[locale]) expect(t).toContain(l)
+    }
+  })
+
   it("strips markup and control characters from seller values", () => {
     const seller = readSeller({ LEGAL_SELLER_NAME: "<b>X</b>\nY" })
     expect(seller.name).not.toMatch(/[<>\n]/)

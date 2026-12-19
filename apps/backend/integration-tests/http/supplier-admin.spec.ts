@@ -34,6 +34,21 @@ process.env.SUPPLIER_ADMIN_TEST_TOKEN = SECRET_VALUE
 jest.setTimeout(180 * 1000)
 
 const BASE = "/admin/ac/suppliers"
+const HOLD = {
+  id: "sshold_1",
+  supplier_id: "acme-admin",
+  type: "stock_mass_zero" as const,
+  status: "open" as const,
+  resolution: null,
+  run_id: "ssrun_1",
+  previously_in_stock: 20,
+  would_zero: 20,
+  threshold_bp: 8000,
+  min_skus: 10,
+  acknowledged_at: null,
+  acknowledged_by: null,
+  closed_run_id: null,
+}
 
 medusaIntegrationTestRunner({
   testSuite: ({ api, getContainer }) => {
@@ -116,6 +131,18 @@ medusaIntegrationTestRunner({
               }
             : null
         },
+        listStockHolds: async () => [HOLD],
+        acknowledgeStockHold: async (id, actor) => {
+          decided.push(`${id}:acknowledge:${actor}`)
+          return id === "sshold_1"
+            ? {
+                ...HOLD,
+                status: "acknowledged",
+                acknowledged_by: actor,
+                acknowledged_at: "2026-12-12T23:59:00.000Z",
+              }
+            : null
+        },
       },
       content: { contentOf: async () => new Map() },
     })
@@ -181,6 +208,8 @@ medusaIntegrationTestRunner({
       ["get", "/products/link_1"],
       ["get", "/price-alerts"],
       ["post", "/price-alerts/spa_1"],
+      ["get", "/stock-holds"],
+      ["post", "/stock-holds/sshold_1"],
       ["get", "/match-candidates"],
       ["post", "/match-candidates/smc_1"],
       ["get", "/research-export"],
@@ -259,6 +288,8 @@ medusaIntegrationTestRunner({
         ["/acme-admin/sync", { kind: "delete_everything" }],
         ["/acme-admin/sync", { kind: "stock_only", publish: true }],
         ["/price-alerts/spa_1", { decision: "maybe" }],
+        ["/stock-holds/sshold_1", { decision: "accept" }],
+        ["/stock-holds/sshold_1", { decision: "acknowledge", apply: true }],
         ["/match-candidates/smc_1", { decision: "merge" }],
         ["", []],
       ]
@@ -268,6 +299,7 @@ medusaIntegrationTestRunner({
       }
       expect((await get("/quality?supplier_id=../x")).status).toBe(400)
       expect((await get("/price-alerts?status=all")).status).toBe(400)
+      expect((await get("/stock-holds?status=all")).status).toBe(400)
       expect((await get("/match-candidates?status=merged")).status).toBe(400)
       expect((await get("/research-export?supplier_id=..")).status).toBe(400)
     })
@@ -305,6 +337,16 @@ medusaIntegrationTestRunner({
       expect(
         (await post("/price-alerts/spa_404", { decision: "reject" })).status
       ).toBe(404)
+      // B130-08: held stock feeds are listed and acknowledged, nothing more.
+      expect((await get("/stock-holds?status=open")).data.holds).toEqual([HOLD])
+      expect(
+        (await post("/stock-holds/sshold_1", { decision: "acknowledge" })).data
+          .hold.status
+      ).toBe("acknowledged")
+      expect(
+        (await post("/stock-holds/sshold_404", { decision: "acknowledge" }))
+          .status
+      ).toBe(404)
       expect((await get("/match-candidates")).data.candidates).toHaveLength(1)
       expect(
         (await post("/match-candidates/smc_1", { decision: "different" })).data
@@ -313,6 +355,8 @@ medusaIntegrationTestRunner({
       expect(decided).toEqual([
         `spa_1:accept:${userId}`,
         `spa_404:reject:${userId}`,
+        `sshold_1:acknowledge:${userId}`,
+        `sshold_404:acknowledge:${userId}`,
         `smc_1:different:${userId}`,
       ])
       const exp = await get("/research-export?supplier_id=acme-admin")
@@ -352,6 +396,7 @@ medusaIntegrationTestRunner({
       const before = decided.length
       for (const [p, b] of [
         ["/price-alerts/spa_1", { decision: "accept" }],
+        ["/stock-holds/sshold_1", { decision: "acknowledge" }],
         ["/match-candidates/smc_1", { decision: "different" }],
       ] as const) {
         const r = await api.post(`${BASE}${p}`, b, { ...ok, ...basic })

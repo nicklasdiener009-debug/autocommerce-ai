@@ -64,3 +64,39 @@ Profit lines say what they leave out. A figure with something left out is capped
 - It will not apply promotions below the store price (D-043, recorded in the decisions register; the code is not on main yet).
 - It will not message customers for marketing without proven consent.
 - It will not change anything you did not approve at the level you set.
+
+## Routine (B133-04)
+- **Daily (10 minutes).** Overview (environment label, attention items), Approvals, Exceptions, then the daily report labels.
+- **Weekly.** Read the Monday owner digest, Finance reconciliation runs (any discrepancy open?), Support queue age, pricing alerts, and the data-retention counts.
+- **Monthly.** Backup restore drill result ([backup-restore.md](backup-restore.md)), accountant export (Finance CSV), dependency and licence notes.
+
+## Exception types and the action
+| Kind | What it means | Your action |
+|---|---|---|
+| payment_uncertain | A payment may have been taken without a matching order | Check Stripe test dashboard, then reconcile; never retry by hand |
+| supplier_submission_uncertain | Unknown whether the supplier got the order | Ask the supplier; resolve via reconciliation, never re-send blindly |
+| supplier_rejected | Supplier refused the order | Choose another supplier or refund the customer |
+| no_eligible_supplier, inventory_shortage | Nothing can fulfil the line | Contact the customer; refund or wait |
+| price_changed | Supplier cost moved | Review the pricing proposal; margin floor is 20% |
+| shipment_delayed, tracking_missing | Late or no tracking | Chase the supplier; the customer gets a notice |
+| cancellation_conflict | Cancel and fulfilment collided | Open the order, decide cancel or ship |
+| refund_failed | The refund did not complete | Check the order, then retry through the governed refund |
+| reconciliation_discrepancy | Ledger and payments differ | Accountant check; do not edit the ledger, add a correction |
+| risk_review, governance_denied | A rule stopped something | Read the reason; approve only if it is right |
+| budget_overrun | A budget limit was passed | Raise the limit or stop the spending |
+| operating_cycle_failed | The CEO cycle failed | Read the error, pause if repeated |
+
+## Refunds and returns
+- A refund goes through an approval and the governed refund path; the money lock allows one money action per order at a time (a second shows "order busy": wait a minute).
+- A return: confirm the parcel, then refund items. Goodwill and return shipping refunds are capped at the shipping paid. Supplier-cancelled lines count as returned.
+- A paid order is never cancelled before it is refunded.
+
+## Support escalations
+- Replies are drafted, never sent on their own. Escalate to you when a case mentions legal threats, chargebacks, injury, or personal-data requests (privacy requests are due in 30 days; see [data-retention.md](data-retention.md)).
+- Sent replies are anonymised after sending (recipient and personal data), the text stays.
+
+## Never do
+- Never put a live Stripe key anywhere (the backend refuses to start with one).
+- Never edit the database by hand, delete ledger rows, or delete orders, payments or invoices.
+- Never share ORDER_LINK_SECRET or other secrets in chat, tickets or mails.
+- Never switch on a schedule or a feature flag in production without the go-live checklist.
