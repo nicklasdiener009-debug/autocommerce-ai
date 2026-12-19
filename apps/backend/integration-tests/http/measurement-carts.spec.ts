@@ -30,6 +30,8 @@ import { storeSetup } from "../../src/modules/store-launch/setup"
  */
 
 applyTestEnv()
+// The report poll below can exceed the default 60 requests a minute in CI.
+process.env.MEASUREMENT_ADMIN_RATE_LIMIT = "10000"
 jest.setTimeout(240 * 1000)
 
 const SKU = "DEMO-MUG-STD"
@@ -259,7 +261,11 @@ medusaIntegrationTestRunner({
         true,
         { actor_type: "user", actor_id: user_id }
       )
-      const on = await measure()
+      // The paid order reaches the report asynchronously (flaky in CI): wait.
+      const on = await waitFor(async () => {
+        const m = await measure()
+        return m.products?.length ? m : null
+      })
       const [p] = on.products
       const c = on.cart_counts.products[p.product_id]
       // The paid order's cart and the removed-line cart: two carts, once each.

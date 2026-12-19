@@ -83,8 +83,9 @@ export const cutoff = (now: Date, days: number): Date =>
  * it uses the longest period of any market (FISCAL_RETENTION_YEARS).
  * RETENTION_ORDER_EMAIL_YEARS may only lengthen it (up to MAX), never shorten.
  */
-export const FISCAL_RETENTION_YEARS_BY_MARKET: Readonly<Record<Market, number>> =
-  { nl: 10, de: 10 }
+export const FISCAL_RETENTION_YEARS_BY_MARKET: Readonly<
+  Record<Market, number>
+> = { nl: 10, de: 10 }
 export const FISCAL_RETENTION_YEARS = Math.max(
   ...MARKETS.map((m) => FISCAL_RETENTION_YEARS_BY_MARKET[m])
 )

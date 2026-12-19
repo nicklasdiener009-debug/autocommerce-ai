@@ -25,9 +25,10 @@ export async function chooseMarket(page: Page, locale: Locale) {
 /** Browses to a purchasable product from the catalogue and adds it. */
 export async function addProductFromCatalogue(
   page: Page,
-  locale: Locale
+  locale: Locale,
+  pool: "first-store" | "second-store" = "first-store"
 ): Promise<DemoProduct> {
-  const product = await purchasableProduct(locale)
+  const product = await purchasableProduct(locale, pool)
   await chooseMarket(page, locale)
   const card = tid(page, T.productCard).filter({ hasText: product.title })
   await expect(card.first(), `catalogue lists ${product.handle}`).toBeVisible()
@@ -63,7 +64,12 @@ export async function setFirstLineQuantity(page: Page, quantity: number) {
  * the cart ID (from `ac_cart`), the opaque order_ref and the access token
  * (from the new or rewritten `ac_order_<order_ref>` cookie) and the Stripe URL.
  */
-export async function startCheckout(page: Page, locale: Locale) {
+export async function startCheckout(
+  page: Page,
+  locale: Locale,
+  stripePage: RegExp = /^https:\/\/checkout\.stripe\.com\//,
+  opts: { retryChangedTotal?: boolean; timeoutMs?: number } = {}
+) {
   await tid(page, T.checkoutButton).click()
   const m = MARKETS[locale]
   const values: Record<(typeof FIELDS)[number], string> = {
@@ -81,9 +87,23 @@ export async function startCheckout(page: Page, locale: Locale) {
   const { cartId } = await cartCookies(page.context())
   const before = await orderCookies(page.context())
   await tid(page, T.checkoutSubmit).click()
-  await page.waitForURL(/^https:\/\/checkout\.stripe\.com\//, {
-    timeout: 30_000,
-  })
+  // Choosing the address adds the shipping rate (D-045), so the first submit
+  // can answer "the total changed, check it and continue": the form then shows
+  // the new total and the second submit goes through.
+  const timeout = opts.timeoutMs ?? 30_000
+  if (opts.retryChangedTotal === false) {
+    await page.waitForURL(stripePage, { timeout })
+  } else {
+    const reached = await page
+      .waitForURL(stripePage, { timeout: 10_000 })
+      .then(() => true)
+      .catch(() => false)
+    if (!reached) {
+      await expect(tid(page, T.checkoutError)).toBeVisible()
+      await tid(page, T.checkoutSubmit).click()
+      await page.waitForURL(stripePage, { timeout })
+    }
+  }
   const after = await orderCookies(page.context())
   const fresh = [...after].filter(
     ([name, c]) => before.get(name)?.value !== c.value

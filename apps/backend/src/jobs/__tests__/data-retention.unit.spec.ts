@@ -199,6 +199,13 @@ describe("data retention job", () => {
     expect(warned).not.toContain("a@b.test")
   })
 
+  it("G5: a non-Error rejection in the order step logs error=unknown", async () => {
+    orders.listAndCountOrders.mockRejectedValue("boom")
+    await runRetention(container, new Date(), ON)
+    const warned = logger.warn.mock.calls.map((c) => c[0])
+    expect(warned).toContain("[retention] order_email_failed error=unknown")
+  })
+
   it("default export is a no-op without the switch", async () => {
     await expect(dataRetention(container)).resolves.toBeUndefined()
   })

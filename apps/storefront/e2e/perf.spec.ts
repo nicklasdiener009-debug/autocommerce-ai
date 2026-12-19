@@ -100,11 +100,21 @@ test("perf: checkout start (creates a Stripe test Checkout Session)", async () =
     await storePost(`/store/carts/${id}/shipping-methods`, {
       option_id: opts.body.shipping_options[0].id,
     })
-    const start = await storePost<{ checkout_url?: string }>(
+    let start = await storePost<{ checkout_url?: string; code?: string }>(
       `/store/ac/checkout/${id}/start`,
       {}
     )
-    expect(start.status, `checkout start against ${BACKEND_URL}`).toBe(200)
+    // The shipping rate (D-045) changes the total once: the first start may
+    // answer 409 price_changed, and the customer submits again.
+    if (start.status === 409 && start.body.code === "price_changed")
+      start = await storePost<{ checkout_url?: string; code?: string }>(
+        `/store/ac/checkout/${id}/start`,
+        {}
+      )
+    expect(
+      start.status,
+      `checkout start against ${BACKEND_URL}: ${JSON.stringify(start.body)}`
+    ).toBe(200)
     expect(start.body.checkout_url).toMatch(
       /^https:\/\/checkout\.stripe\.com\//
     )

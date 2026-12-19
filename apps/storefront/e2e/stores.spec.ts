@@ -114,7 +114,7 @@ test.beforeAll(async () => {
   channelB = store.sales_channel_id
 
   // The demo product as store A (the seeded key) sells it.
-  product = await purchasableProduct("nl")
+  product = await purchasableProduct("nl", "second-store")
   const region = await regionId("nl")
   const linked = await productChannels(admin, product.handle)
   const fromA = await storeGet<{
