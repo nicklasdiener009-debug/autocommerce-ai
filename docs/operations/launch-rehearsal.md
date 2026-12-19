@@ -20,7 +20,7 @@ The stack boots and a customer can buy and get a confirmation mail. The owner **
 |---|---|
 | Staging smoke | 25 checks pass after F-01 (about 4 min with warm layers). |
 | Preflight (`scripts/ops/preflight.py` on the generated `staging.env`) | Runs, never prints values, ends `12 BLOCK ... NOT READY`. Correct in spirit (staging is not production), see F-06. |
-| Storefront browse, cart, checkout form in NL and DE | Works, prices correct (NL 12,95; DE store 14,25 = base + 10 %), screenshots 01 to 03, 06. |
+| Storefront browse, cart, checkout form in NL and DE | Works, prices correct (NL 12,95; DE store 14,25 = base + 10 % at the time; since B185-10 the DE store is base − 10 %, 11,65, because a higher store price made the NL demo channel refuse those products at checkout), screenshots 01 to 03, 06. |
 | Pay and confirmation | After the signed webhook, order #1 (NL) and #2 (DE) exist, payment `captured`, the order page shows "Vielen Dank" with order number, masked e-mail and totals (06). |
 | Order mail | Confirmation lands in Mailpit with the `[STAGING]` banner (07). First mail arrived about 35 s after payment (5 s webhook delay plus one retry). |
 | Order operations | Order moves received, payment verified, eligible, `ready_for_routing`. |
