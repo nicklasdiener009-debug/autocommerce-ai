@@ -336,6 +336,31 @@ moduleIntegrationTestRunner<PricingModuleService>({
           seen_at,
         })
 
+      it("FINAL-03: open margin or cost alerts hold the variant in their store only", async () => {
+        const key = { store_id: "acstore_a", variant_id: "variant_1", region_id: null }
+        expect(await service.heldVariants("acstore_a", ["variant_1"])).toEqual([])
+        // a stale exchange rate warns only
+        await raise("exchange_rate_stale")
+        expect(await service.heldVariants("acstore_a", ["variant_1"])).toEqual([])
+        await raise("cost_data_missing")
+        expect(await service.heldVariants("acstore_a", ["variant_1", "variant_2"])).toEqual([
+          "variant_1",
+        ])
+        await raise("margin_below_minimum")
+        // another store and another variant are not held
+        expect(await service.heldVariants("acstore_b", ["variant_1"])).toEqual([])
+        expect(await service.heldVariants("acstore_a", ["variant_2"])).toEqual([])
+        // the cost data came back: the margin alert still holds
+        await service.resolveAlerts(key, ["margin_below_minimum"], T)
+        expect(await service.heldVariants("acstore_a", ["variant_1"])).toEqual([
+          "variant_1",
+        ])
+        // a compliant price: nothing open, the hold ends
+        await service.resolveAlerts(key, [], T)
+        expect(await service.heldVariants("acstore_a", ["variant_1"])).toEqual([])
+        expect(await service.heldVariants("acstore_a", [])).toEqual([])
+      })
+
       it("one open alert per dedupe key; resolve; a new one after resolution", async () => {
         const a = await raise()
         const later = new Date(T.getTime() + 60_000)

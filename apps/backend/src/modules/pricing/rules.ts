@@ -50,6 +50,17 @@ export const ALERT_KINDS = [
   "exchange_rate_stale",
 ] as const
 export type AlertKind = (typeof ALERT_KINDS)[number]
+/**
+ * FINAL-03 (lead DEC: missing cost = breach): an open alert of one of these
+ * kinds holds the variant in its store. It cannot be added to a cart, a line
+ * cannot be raised and checkout cannot start until the alert run resolves
+ * the alert (a compliant price or fresh cost data). The exception stays open
+ * for ops. A stale exchange rate warns only.
+ */
+export const HOLD_ALERT_KINDS: readonly AlertKind[] = [
+  "margin_below_minimum",
+  "cost_data_missing",
+]
 export const ALERT_SEVERITIES = ["low", "medium", "high"] as const
 export type AlertSeverity = (typeof ALERT_SEVERITIES)[number]
 export const ALERT_STATUSES = ["open", "resolved"] as const

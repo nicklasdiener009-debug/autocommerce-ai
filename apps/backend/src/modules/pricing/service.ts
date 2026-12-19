@@ -15,6 +15,7 @@ import PriceProposal from "./models/price-proposal"
 import PricingAlertAck from "./models/alert-ack"
 import PricingAlert from "./models/pricing-alert"
 import {
+  HOLD_ALERT_KINDS,
   ID,
   PROPOSAL_STATUSES,
   type AlertKind,
@@ -869,6 +870,33 @@ class PricingModuleService extends MedusaService({
       [at, key.store_id, key.variant_id, key.region_id ?? "", ...still_open]
     )
     return rows.length
+  }
+
+  /**
+   * FINAL-03: the variants of `variant_ids` held in this store by an open
+   * margin or cost alert (HOLD_ALERT_KINDS), in any region. Read errors
+   * propagate, so callers refuse the sale (fail closed).
+   */
+  @InjectManager()
+  async heldVariants(
+    store_id: string,
+    variant_ids: string[],
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<string[]> {
+    const store = need(store_id, "store")
+    const ids = [...new Set(variant_ids)].filter(
+      (v) => typeof v === "string" && v.length > 0
+    )
+    if (!ids.length) return []
+    const sql = sharedContext.manager as unknown as Sql
+    const rows = await sql.execute(
+      `select distinct "variant_id" from "pricing_alert"
+       where "store_id" = ? and "status" = 'open' and "deleted_at" is null
+         and "kind" in (${HOLD_ALERT_KINDS.map(() => "?").join(", ")})
+         and "variant_id" in (${ids.map(() => "?").join(", ")})`,
+      [store, ...HOLD_ALERT_KINDS, ...ids]
+    )
+    return rows.map((r) => String(r.variant_id))
   }
 
   @InjectManager()
