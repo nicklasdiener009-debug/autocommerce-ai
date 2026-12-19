@@ -64,6 +64,10 @@ export const nl: Dictionary = {
     cancelLink: "Bestelling annuleren",
     returnLink: "Bestelling retourneren",
     privacyLink: "Privacyverzoek",
+    faqLink: "Veelgestelde vragen",
+  },
+  faq: {
+    title: "Veelgestelde vragen",
   },
   newsletterSignup: {
     heading: "Nieuwsbrief",

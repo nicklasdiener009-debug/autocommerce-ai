@@ -63,6 +63,10 @@ export interface Dictionary {
     cancelLink: string
     returnLink: string
     privacyLink: string
+    faqLink: string
+  }
+  faq: {
+    title: string
   }
   newsletterSignup: {
     heading: string

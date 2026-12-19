@@ -3,6 +3,7 @@ import { Suspense, type ReactNode } from "react"
 import { locales, type Locale } from "@/i18n/config"
 import { dictionaries, fill } from "@/i18n"
 import type { Dictionary } from "@/i18n/types"
+import { faqHref } from "@/lib/faq"
 import { legalHref } from "@/lib/legal"
 import { LocaleSwitcher } from "./LocaleSwitcher"
 import switcherStyles from "./LocaleSwitcher.module.css"
@@ -146,6 +147,9 @@ export function SiteFooter({
               <Link href={`/${locale}/service/privacy`}>
                 {dict.footer.privacyLink}
               </Link>
+            </li>
+            <li>
+              <Link href={faqHref(locale)}>{dict.footer.faqLink}</Link>
             </li>
           </ul>
         </nav>

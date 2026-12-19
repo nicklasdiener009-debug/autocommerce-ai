@@ -47,4 +47,6 @@ For the store owner. The support classifier never decides a sensitive case on it
 2. Look at `awaiting_classification`; if it is not 0, classify those cases (`POST /admin/ac/support/cases/:id/classify`).
 3. Add an internal note to each case you handle (`POST /admin/ac/support/cases/:id/notes`), so the next person knows it is done.
 
+Reply macros (nl, de, en) for follow-up answers: [support macros](../support/macros.md).
+
 Evidence: HTTP tests in `apps/backend/integration-tests/http/support-handoff.spec.ts` (every escalation path lands in the queue, store isolation, redaction, ordering) and unit tests for the redaction in `apps/backend/src/lib/support/__tests__/handoff.unit.spec.ts`.

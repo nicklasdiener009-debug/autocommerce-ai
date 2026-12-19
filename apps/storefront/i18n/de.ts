@@ -64,6 +64,10 @@ export const de: Dictionary = {
     cancelLink: "Bestellung stornieren",
     returnLink: "Bestellung zurücksenden",
     privacyLink: "Datenschutzanfrage",
+    faqLink: "Häufige Fragen",
+  },
+  faq: {
+    title: "Häufige Fragen",
   },
   newsletterSignup: {
     heading: "Newsletter",
