@@ -19,6 +19,13 @@ import { passwordProblem } from "../../lib/auth/password-policy"
  * route is skipped: it authenticates an unregistered identity on purpose.
  */
 const UNREGISTERED_OK = /^\/admin\/invites\/accept\/?$/
+/**
+ * Medusa core admin routes that export AUTHENTICATE = false (public by
+ * design; the dashboard reads them before login). Without credentials they
+ * pass untouched; with credentials the live-user check still applies.
+ * Read-only GET only (B171-13: the e2e admin smoke got 401 here).
+ */
+const PUBLIC_CORE_GET = /^\/admin\/feature-flags\/?$/
 
 export async function liveAdminUser(
   req: MedusaRequest,
@@ -31,10 +38,11 @@ export async function liveAdminUser(
     next()
     return
   }
-  // No auth_context: Medusa left this route unauthenticated on purpose
-  // (GET /admin/feature-flags, loaded before login). Routes that need
-  // credentials were already refused by Medusa's own authenticate.
-  if (!(req as MedusaRequest & { auth_context?: unknown }).auth_context) {
+  if (
+    req.method === "GET" &&
+    PUBLIC_CORE_GET.test(path) &&
+    !(req as MedusaRequest & { auth_context?: unknown }).auth_context
+  ) {
     next()
     return
   }
@@ -110,10 +118,12 @@ export function passwordPolicy(
   res: MedusaResponse,
   next: MedusaNextFunction
 ): void {
-  // Admin credentials only: customers keep Medusa's own rules (B171-08).
-  if (
-    (req.originalUrl ?? req.url ?? "").split("?")[0].split("/")[2] !== "user"
-  ) {
+  // Fail closed: only the decoded customer actor keeps Medusa's own rules
+  // (req.params is percent-decoded, so us%65r cannot dodge the policy).
+  const actor = String(
+    (req.params as { actor_type?: unknown } | undefined)?.actor_type ?? ""
+  )
+  if (actor === "customer") {
     next()
     return
   }

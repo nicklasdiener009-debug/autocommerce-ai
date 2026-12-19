@@ -1,9 +1,9 @@
 import { passwordPolicy } from "../admin-auth"
 
-function run(body: unknown, url = "/auth/user/emailpass/register") {
+function run(body: unknown, actor: string = "user") {
   const res: any = { status: jest.fn().mockReturnThis(), json: jest.fn() }
   const next = jest.fn()
-  passwordPolicy({ body, originalUrl: url } as never, res, next)
+  passwordPolicy({ body, params: { actor_type: actor } } as never, res, next)
   return { res, next }
 }
 
@@ -29,11 +29,17 @@ describe("passwordPolicy middleware", () => {
   })
 
   it("leaves customer registration to Medusa's own rules", () => {
-    const { next, res } = run(
-      { email: "a@b.test", password: "x" },
-      "/auth/customer/emailpass/register"
-    )
+    const { next, res } = run({ email: "a@b.test", password: "x" }, "customer")
     expect(next).toHaveBeenCalledTimes(1)
     expect(res.status).not.toHaveBeenCalled()
   })
+
+  it.each(["user", "USER", "User", "", "us%65r"])(
+    "enforces the policy for actor %p",
+    (actor) => {
+      const { next, res } = run({ email: "a@b.test", password: "x" }, actor)
+      expect(next).not.toHaveBeenCalled()
+      expect(res.status).toHaveBeenCalledWith(400)
+    }
+  )
 })
