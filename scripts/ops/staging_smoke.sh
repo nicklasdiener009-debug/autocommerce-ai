@@ -6,7 +6,7 @@
 # fake secrets, Stripe is NOT configured (no key, no webhook, no network
 # calls to Stripe), and nothing is deployed. Docs: docs/operations/staging-bootstrap.md
 #
-# Usage: scripts/ops/staging_smoke.sh [--keep] [--skip-build] [--fixture-stripe]
+# Usage: scripts/ops/staging_smoke.sh [--keep] [--skip-build] [--fixture-stripe] [--synthetic-supplier]
 #   --keep        leave the stack running afterwards (default: remove it, volumes too)
 #   --fixture-stripe  implies --keep; after the checks start the Stripe FIXTURE (test only, see
 #                 scripts/ops/rehearsal_fixture.sh) so a launch rehearsal can pay without Stripe
@@ -17,12 +17,13 @@
 #      SMOKE_DIR=/path                work dir, must not exist yet (default: mktemp); removed unless --keep
 set -euo pipefail
 
-KEEP=0; SKIP_BUILD=0; FIXTURE=0
+KEEP=0; SKIP_BUILD=0; FIXTURE=0; SYNSUP=0
 for a in "$@"; do
   case "$a" in
     --keep) KEEP=1 ;;
     --skip-build) SKIP_BUILD=1 ;;
     --fixture-stripe) FIXTURE=1; KEEP=1 ;;
+    --synthetic-supplier) SYNSUP=1 ;;
     *) echo "unknown argument: $a" >&2; exit 2 ;;
   esac
 done
@@ -122,15 +123,21 @@ ok "postgres and redis healthy"
 dc run --rm backend npx --no-install medusa db:migrate >"$SMOKE_DIR/migrate.log" 2>&1 \
   && grep -q "Migration scripts completed" "$SMOKE_DIR/migrate.log" && ok "db:migrate completed" \
   || die "db:migrate failed (see $SMOKE_DIR/migrate.log)"
-dc run --rm backend npx --no-install medusa exec ./src/scripts/seed-demo.js >"$SMOKE_DIR/seed1.log" 2>&1 || die "seed run 1 failed"
+SEED_ENV=(); [ "$SYNSUP" = 1 ] && SEED_ENV=(-e SEED_SYNTHETIC_SUPPLIER=1)
+dc run --rm "${SEED_ENV[@]}" backend npx --no-install medusa exec ./src/scripts/seed-demo.js >"$SMOKE_DIR/seed1.log" 2>&1 || die "seed run 1 failed"
 PK=$(grep -o 'pk_[A-Za-z0-9]*' "$SMOKE_DIR/seed1.log" | head -1)
 [ -n "$PK" ] || die "seed printed no publishable key"
 PK2=$(sed -n 's/.*store2_publishable_key=\(pk_[A-Za-z0-9]*\).*/\1/p' "$SMOKE_DIR/seed1.log" | head -1)
 [ -n "$PK2" ] && [ "$PK2" != "$PK" ] || die "seed printed no distinct publishable key for the second store"
 ok "seed run 1 created two demo stores (two distinct publishable keys)"
-dc run --rm backend npx --no-install medusa exec ./src/scripts/seed-demo.js >"$SMOKE_DIR/seed2.log" 2>&1 || die "seed run 2 failed"
+dc run --rm "${SEED_ENV[@]}" backend npx --no-install medusa exec ./src/scripts/seed-demo.js >"$SMOKE_DIR/seed2.log" 2>&1 || die "seed run 2 failed"
 grep -q "$PK" "$SMOKE_DIR/seed2.log" && grep -q "$PK2" "$SMOKE_DIR/seed2.log" && grep -q 'created={}' "$SMOKE_DIR/seed2.log" \
   && ok "seed run 2 idempotent (created={}, same two keys)" || bad "seed run 2 not idempotent"
+if [ "$SYNSUP" = 1 ]; then
+  grep -q 'synthetic supplier demo-synthetic: [1-9][0-9]* offers' "$SMOKE_DIR/seed1.log" \
+    && grep -q 'synthetic supplier demo-synthetic: [1-9][0-9]* offers' "$SMOKE_DIR/seed2.log" \
+    && ok "synthetic supplier offers seeded and idempotent (test only)" || bad "synthetic supplier seed missing"
+fi
 
 step "4. Storefront image (Next.js inlines the key at build time)"
 sed -i "s/^NEXT_PUBLIC_MEDUSA_PUBLISHABLE_KEY=.*/NEXT_PUBLIC_MEDUSA_PUBLISHABLE_KEY=$PK/" "$SMOKE_DIR/storefront.env"
