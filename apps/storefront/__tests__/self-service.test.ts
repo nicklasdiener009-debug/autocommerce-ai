@@ -113,6 +113,22 @@ describe("outcomes", () => {
       "received"
     )
     expect(
+      outcomeFromResponse({
+        ok: true,
+        status: 202,
+        code: null,
+        data: { acknowledgement: "pending" },
+      })
+    ).toBe("received_ack_pending")
+    expect(
+      outcomeFromResponse({
+        ok: true,
+        status: 202,
+        code: null,
+        data: { acknowledgement: "sent" },
+      })
+    ).toBe("received")
+    expect(
       outcomeFromResponse({ ok: false, status: 404, code: "not_found" })
     ).toBe("not_found")
     expect(

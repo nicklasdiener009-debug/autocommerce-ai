@@ -146,6 +146,8 @@ export const de: Dictionary = {
         "Anfrage erhalten. Wir prüfen deine Rücksendung und schicken dir den nächsten Schritt per E-Mail.",
       withdrawReceived:
         "Dein Widerruf ist bei uns eingegangen. Wir haben dir eine Eingangsbestätigung mit Datum und Uhrzeit per E-Mail geschickt.",
+      withdrawReceivedPending:
+        "Dein Widerruf ist bei uns eingegangen. Die Eingangsbestätigung mit Datum und Uhrzeit folgt per E-Mail; sie kann einen Moment dauern.",
       privacyReceived:
         "Anfrage erhalten. Wir melden uns per E-Mail, sobald wir sie bearbeitet haben.",
       notFound:

@@ -133,6 +133,7 @@ export interface Dictionary {
       cancelReceived: string
       returnReceived: string
       withdrawReceived: string
+      withdrawReceivedPending: string
       privacyReceived: string
       notFound: string
       notCancellable: string

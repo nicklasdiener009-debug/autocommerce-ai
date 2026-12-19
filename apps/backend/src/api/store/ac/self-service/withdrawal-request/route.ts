@@ -1,4 +1,8 @@
 import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
+import {
+  EXCEPTION_PORT_KEY,
+  type ExceptionPort,
+} from "../../../../../lib/ops/exception-port"
 import { formatLog } from "../../../../../lib/log"
 import { withOrderMoneyLock } from "../../../../../lib/order-ops/order-lock"
 import {
@@ -24,6 +28,9 @@ import { begin, parseBody, proven, readReturnState } from "../shared"
  * statement still stands and an admin follows up from the log line; code
  * never decides whether the withdrawal is in time (returns.ts header).
  */
+const safeCode = (v: string) =>
+  /^[a-z][a-z0-9_]{0,63}$/.test(v) ? v : "return_failed"
+
 export async function POST(req: MedusaRequest, res: MedusaResponse) {
   const ctx = await begin(req, res)
   if (!ctx) return
@@ -98,6 +105,48 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
     received_at,
     items: described,
   })
+
+  // A legally binding statement with no return opened, or no acknowledgement
+  // out, must reach ops (the 14-day refund clock runs from receipt). An open
+  // return that already exists is not a gap. Never fails the customer's 202.
+  const noReturn =
+    !return_request_id && return_outcome !== "return_already_requested"
+  if (noReturn || ack !== "sent") {
+    try {
+      const port = req.scope.resolve(EXCEPTION_PORT_KEY) as ExceptionPort
+      await port.open({
+        kind: "withdrawal",
+        severity: "high",
+        store_id: ctx.store,
+        order_id: order.order_id,
+        subject_type: "withdrawal_statement",
+        subject_id: order.order_id,
+        dedupe_key: `withdrawal:${order.order_id}:${received_at}`,
+        reason_code: noReturn
+          ? "withdrawal_no_return_opened"
+          : "withdrawal_ack_not_sent",
+        evidence: {
+          received_at,
+          return_outcome: noReturn ? safeCode(return_outcome) : "none",
+          acknowledgement: ack === "sent" ? "sent" : "pending",
+        },
+        responsible_role: "operations",
+        recommended_action: noReturn
+          ? "open_return_and_confirm_withdrawal_manually"
+          : "send_withdrawal_confirmation_manually",
+        retry_eligible: false,
+        approval_required: false,
+      })
+    } catch (e) {
+      ctx.logger.error(
+        formatLog("self-service", "withdrawal.exception_failed", {
+          store_id: ctx.store,
+          order_id: order.order_id,
+          error: e instanceof Error ? e.name : "error",
+        })
+      )
+    }
+  }
 
   const log = return_request_id ? ctx.logger.info : ctx.logger.warn
   log.call(
