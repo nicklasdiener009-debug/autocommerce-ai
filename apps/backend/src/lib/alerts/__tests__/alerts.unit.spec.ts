@@ -33,6 +33,12 @@ describe("rules", () => {
     expect(r.map((x) => x.key)).toEqual(["payment", "refund"])
     expect(rules({}, "payment_refund_exceptions")).toEqual([])
   })
+  it("promotion_overrun fires SEV2 while an honoured overrun is in the window (B126-02)", () => {
+    expect(rules({}, "promotion_overrun")).toEqual([])
+    expect(rules({ promotion_overruns: 0 }, "promotion_overrun")).toEqual([])
+    const [c] = rules({ promotion_overruns: 2 }, "promotion_overrun")
+    expect(c).toMatchObject({ severity: "SEV2", details: { overruns: 2 } })
+  })
   it("reconciliation mismatch", () => {
     expect(
       rules({ reconciliation_discrepancies: 0 }, "reconciliation_mismatch")

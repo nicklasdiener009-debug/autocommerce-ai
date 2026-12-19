@@ -3,7 +3,10 @@
 import { parseImageHosts } from "./image-hosts"
 
 const REMOTE_EXTENSION = /\.(?:jpe?g|png|webp|avif)$/i
-const LOCAL_IMAGE = /^\/demo\/[A-Za-z0-9._-]+\.svg$/
+// Own files only: the /demo placeholders and the supplier-image mirror
+// (B169-01/11: /static/mirror/<sha256>-<width>.webp, served by Caddy).
+const LOCAL_IMAGE =
+  /^(?:\/demo\/[A-Za-z0-9._-]+\.svg|\/static\/mirror\/[0-9a-f]{64}-(?:480|1200)\.webp)$/
 
 /**
  * Hosts the build allowed, inlined by next.config.ts as STOREFRONT_IMAGE_HOSTS.
