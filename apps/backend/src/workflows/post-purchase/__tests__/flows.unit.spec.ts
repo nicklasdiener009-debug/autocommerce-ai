@@ -317,8 +317,12 @@ describe("createRefund: supplier-cancelled units (B125-07)", () => {
         throw new Error("db down")
       }),
     })
-    await expect(createRefund(down.container, input)).rejects.toThrow("db down")
+    await expect(createRefund(down.container, input)).rejects.toMatchObject({
+      code: "supplier_orders_unreadable",
+      status: 503,
+    })
     expect(down.service.createRefundRequest).not.toHaveBeenCalled()
+    expect(down.exceptions.open).toHaveBeenCalledTimes(1)
   })
 })
 
@@ -373,10 +377,74 @@ describe("B165-06 createRefund: supplier-cancelled lines go to the return cap", 
         throw new Error("db down")
       },
     })
-    await expect(createRefund(s.container as never, input)).rejects.toThrow(
-      "db down"
-    )
+    await expect(
+      createRefund(s.container as never, input)
+    ).rejects.toMatchObject({
+      name: "PostPurchaseError",
+      code: "supplier_orders_unreadable",
+      status: 503,
+    })
     expect(s.service.createRefundRequest).not.toHaveBeenCalled()
+  })
+
+  it("IR-W2-219 M1: a read error opens one retry-eligible refund_failed exception, deduped per order and return", async () => {
+    const s = withSupplier({
+      listOrderLineStatuses: async () => {
+        throw Object.assign(new Error("db down"), { code: "db_error" })
+      },
+    })
+    const expected = {
+      kind: "refund_failed",
+      severity: "high",
+      store_id: STORE,
+      order_id: "order_1",
+      subject_type: "return_request",
+      subject_id: "pprtn_1",
+      dedupe_key: "refund_supplier_read:order_1:pprtn_1",
+      reason_code: "supplier_orders_unreadable",
+      evidence: { code: "db_error" },
+      recommended_action: "retry_refund_when_supplier_orders_readable",
+      retry_eligible: true,
+      approval_required: false,
+    }
+    await expect(
+      createRefund(s.container as never, input)
+    ).rejects.toMatchObject({ code: "supplier_orders_unreadable" })
+    expect(s.exceptions.open).toHaveBeenCalledTimes(1)
+    expect(s.exceptions.open).toHaveBeenLastCalledWith(
+      expect.objectContaining(expected)
+    )
+    // A second failing attempt reuses the same dedupe key (the port keeps
+    // one open exception) and still persists nothing.
+    await expect(
+      createRefund(s.container as never, input)
+    ).rejects.toMatchObject({ code: "supplier_orders_unreadable" })
+    const keys = (s.exceptions.open as jest.Mock).mock.calls.map(
+      (c) => c[0].dedupe_key
+    )
+    expect(keys).toEqual([expected.dedupe_key, expected.dedupe_key])
+    expect(s.service.createRefundRequest).not.toHaveBeenCalled()
+  })
+
+  it("IR-W2-219 M1: once the read recovers the retry creates the refund once, with the caller's idempotency key", async () => {
+    let up = false
+    const listOrderLineStatuses = jest.fn(async () => {
+      if (!up) throw new Error("db down")
+      return [{ order_line_id: "line_1", quantity: 1, status: "cancelled" }]
+    })
+    const s = withSupplier({ listOrderLineStatuses })
+    await expect(
+      createRefund(s.container as never, input)
+    ).rejects.toMatchObject({ code: "supplier_orders_unreadable" })
+    expect(s.service.createRefundRequest).not.toHaveBeenCalled()
+    up = true
+    await createRefund(s.container as never, input)
+    expect(s.service.createRefundRequest).toHaveBeenCalledTimes(1)
+    const call = (s.service.createRefundRequest as jest.Mock).mock.calls[0][0]
+    expect(call.idempotency_key).toBe("k")
+    expect(call.return_value.cancelled).toEqual([
+      { order_line_id: "line_1", quantity: 1 },
+    ])
   })
 
   it("a refund without a return reads no supplier orders", async () => {

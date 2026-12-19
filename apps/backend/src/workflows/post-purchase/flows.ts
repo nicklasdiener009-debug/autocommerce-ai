@@ -132,6 +132,8 @@ async function openException(
     reason_code: string
     evidence: Record<string, unknown>
     recommended_action: string
+    /** IR-W2-219 M1: true when a plain retry is safe (default false). */
+    retry_eligible?: boolean
   }
 ): Promise<string | null> {
   const port = resolveExceptionPort(container)
@@ -146,7 +148,7 @@ async function openException(
     const r = await port.open({
       ...e,
       responsible_role: "operations",
-      retry_eligible: false,
+      retry_eligible: e.retry_eligible ?? false,
       approval_required: false,
     })
     return r.id
@@ -201,13 +203,17 @@ function singlePayment(
  * B165-06: units per order line the supplier cancelled (and no live supplier
  * order covers). The one reader of this rule (B170-09 merged B125-07 into it):
  * the module counts them only when the order has a committed
- * `order_cancelled` refund (B125-07). No supplier-order module registered = none (the shipping
- * refund then waits for every unit to be returned, the safe direction); any
- * other read error propagates, so the refund is refused rather than guessed.
+ * `order_cancelled` refund (B125-07). No supplier-order module registered =
+ * none (the shipping refund then waits for every unit to be returned, the
+ * safe direction; logged). A read error refuses the refund rather than
+ * guessing (IR-W2-219 M1): it opens one `refund_failed` exception per order
+ * and return (dedupe key), retry-eligible, and answers 503
+ * `supplier_orders_unreadable`. Nothing is persisted before the read, so a
+ * retry once the read recovers refunds exactly once.
  */
 async function supplierCancelledLines(
   container: Resolver,
-  input: { order_id: string; store_id: string },
+  input: { order_id: string; store_id: string; return_request_id: string },
   ordered: readonly { order_line_id: string; quantity: number }[]
 ): Promise<{ order_line_id: string; quantity: number }[]> {
   let so: {
@@ -219,12 +225,43 @@ async function supplierCancelledLines(
   try {
     so = container.resolve(SUPPLIER_ORDER_MODULE) as typeof so
   } catch {
+    warn(container, "supplier_order_module_missing", {
+      order_id: input.order_id,
+    })
     return []
   }
-  return supplierCancelledQuantities(
-    ordered,
-    await so.listOrderLineStatuses(input.order_id, input.store_id)
-  )
+  let rows: Awaited<ReturnType<typeof so.listOrderLineStatuses>>
+  try {
+    rows = await so.listOrderLineStatuses(input.order_id, input.store_id)
+  } catch (e) {
+    const code = String((e as { code?: unknown })?.code ?? "unknown").slice(
+      0,
+      64
+    )
+    warn(container, "supplier_orders_unreadable", {
+      order_id: input.order_id,
+      code,
+    })
+    await openException(container, {
+      kind: "refund_failed",
+      severity: "high",
+      store_id: input.store_id,
+      order_id: input.order_id,
+      subject_type: "return_request",
+      subject_id: input.return_request_id,
+      dedupe_key: `refund_supplier_read:${input.order_id}:${input.return_request_id}`,
+      reason_code: "supplier_orders_unreadable",
+      evidence: { code },
+      recommended_action: "retry_refund_when_supplier_orders_readable",
+      retry_eligible: true,
+    })
+    throw new PostPurchaseError(
+      "supplier_orders_unreadable",
+      503,
+      "the order's supplier orders could not be read; nothing was refunded, retry is safe"
+    )
+  }
+  return supplierCancelledQuantities(ordered, rows)
 }
 
 export async function createRefund(
@@ -269,7 +306,7 @@ export async function createRefund(
             // B165-06: supplier-cancelled units count as returned for shipping.
             cancelled: await supplierCancelledLines(
               container,
-              input,
+              { ...input, return_request_id: input.return_request_id },
               facts.lines
             ),
           },
