@@ -825,7 +825,40 @@ medusaIntegrationTestRunner({
           (await tr("received", { evidence_ref: "scan:sim-1" })).data
             .return_request.status
         ).toBe("received")
-        const amount = Math.floor((await capturedMinor(c.order_id)) / 2)
+        // One of the two mugs comes back: the customer is owed that unit's
+        // paid share of the line, without shipping (shipping only on the
+        // return that completes the withdrawal; B119-08 D1, IR-W2-111, and
+        // the 12 Dec decision "return shipping refunds capped at shipping
+        // paid"). Half the capture would include half the shipping and is
+        // refused with 409 refund_exceeds_return.
+        const { data: lines } = await query().graph({
+          entity: "order",
+          fields: ["id", "items.id", "items.quantity", "items.unit_price"],
+          filters: { id: c.order_id },
+        })
+        const item = lines[0].items.find((i: any) => i.id === line_id)
+        // One unit's paid price (VAT included, no discount in this scenario):
+        // the stored unit_price, read independently of the cap's own totals.
+        const u = item.unit_price
+        const amount = Math.round(
+          Number(u !== null && typeof u === "object" ? u.numeric : u) * 100
+        )
+        expect(Number.isSafeInteger(amount) && amount > 0).toBe(true)
+        expect(amount).toBeLessThan(
+          Math.floor((await capturedMinor(c.order_id)) / 2)
+        )
+        const tooMuch = await rpost(
+          "/refunds",
+          refundBody(c.order_id, amount + 1, {
+            return_request_id: r.id,
+            reason_code: "customer_return",
+          })
+        )
+        expect([
+          tooMuch.status,
+          tooMuch.data.code,
+          tooMuch.data.max_minor,
+        ]).toEqual([409, "refund_exceeds_return", amount])
         const refund = await rpost(
           "/refunds",
           refundBody(c.order_id, amount, {
@@ -834,6 +867,7 @@ medusaIntegrationTestRunner({
           })
         )
         expect(refund.status).toBe(201)
+        expect(Number(refund.data.refund.amount_minor)).toBe(amount)
         // Closing needs the linked refund to be settled first.
         expect((await tr("closed")).data.code).toBe("invalid_state")
         await rpost(`/refunds/${refund.data.refund.id}/execute`, {

@@ -89,7 +89,7 @@ export function checkRefundAmount(amount_minor: number, capacity: number) {
     throw new PostPurchaseError(
       "refund_exceeds_captured",
       409,
-      "the amount is more than the captured money not yet refunded",
+      "the amount is more than the captured money not yet refunded; reduce it to capacity_minor",
       { capacity_minor: capacity }
     )
 }
