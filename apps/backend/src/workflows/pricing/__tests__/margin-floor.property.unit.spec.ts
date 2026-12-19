@@ -98,9 +98,7 @@ describe("margin floor properties (B182-04)", () => {
     expect(i.rule_set.min_contribution_margin_bp).toBe(FLOOR_BP)
     fc.assert(
       fc.property(fc.string(), (id) => {
-        expect(inputs(S, id).rule_set.min_contribution_margin_bp).toBe(
-          FLOOR_BP
-        )
+        expect(inputs(S, id).rule_set.min_contribution_margin_bp).toBe(FLOOR_BP)
       }),
       { numRuns: 20 }
     )
@@ -118,36 +116,32 @@ describe("margin floor properties (B182-04)", () => {
 
   it("workflow: every breach (price or missing cost) opens one exception, deduped on rerun", async () => {
     await fc.assert(
-      fc.asyncProperty(
-        scenario,
-        fc.boolean(),
-        async (s, missingCost) => {
-          const t = container()
-          t.pricing.snapshots = [
-            {
-              store_id: S,
-              variant_id: "v1",
-              region_id: null,
-              proposal_id: "pprop_v1",
-              inputs: build(s, missingCost ? null : s.newSupplier),
-              cost_observed_at: NOW,
-            },
-          ] as never
-          t.prices.prices.set(`${S}|v1|`, s.price)
-          const breach =
-            missingCost || margin(s, s.newSupplier, s.price) < FLOOR_BP
-          const first = await runPricingAlerts(t.c, {
-            now: NOW,
-            cost_max_age_s: 3600,
-          })
-          expect(first.exceptions > 0).toBe(breach)
-          const again = await runPricingAlerts(t.c, {
-            now: NOW,
-            cost_max_age_s: 3600,
-          })
-          expect(again.exceptions).toBe(0)
-        }
-      ),
+      fc.asyncProperty(scenario, fc.boolean(), async (s, missingCost) => {
+        const t = container()
+        t.pricing.snapshots = [
+          {
+            store_id: S,
+            variant_id: "v1",
+            region_id: null,
+            proposal_id: "pprop_v1",
+            inputs: build(s, missingCost ? null : s.newSupplier),
+            cost_observed_at: NOW,
+          },
+        ] as never
+        t.prices.prices.set(`${S}|v1|`, s.price)
+        const breach =
+          missingCost || margin(s, s.newSupplier, s.price) < FLOOR_BP
+        const first = await runPricingAlerts(t.c, {
+          now: NOW,
+          cost_max_age_s: 3600,
+        })
+        expect(first.exceptions > 0).toBe(breach)
+        const again = await runPricingAlerts(t.c, {
+          now: NOW,
+          cost_max_age_s: 3600,
+        })
+        expect(again.exceptions).toBe(0)
+      }),
       { numRuns: 100 }
     )
   })
