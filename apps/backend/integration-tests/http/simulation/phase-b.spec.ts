@@ -825,7 +825,18 @@ medusaIntegrationTestRunner({
           (await tr("received", { evidence_ref: "scan:sim-1" })).data
             .return_request.status
         ).toBe("received")
-        const amount = Math.floor((await capturedMinor(c.order_id)) / 2)
+        // B119-08: a partial return refunds at most the returned lines (the
+        // shipping only once every line is back), so refund one line's value,
+        // not half of the captured total (which includes shipping).
+        const { data: lineRows } = await query().graph({
+          entity: "order",
+          fields: ["items.unit_price"],
+          filters: { id: c.order_id },
+        })
+        const amount = Math.min(
+          Math.floor((await capturedMinor(c.order_id)) / 2),
+          majorToMinor(lineRows[0].items[0].unit_price as number, "eur")!
+        )
         const refund = await rpost(
           "/refunds",
           refundBody(c.order_id, amount, {

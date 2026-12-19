@@ -32,6 +32,8 @@ EVENT_RULES = [
     ("[checkout] attention.mark_failed", "attention_mark_failed", "P2"),
     ("[order-status] stripe_unavailable", "stripe_unavailable", "P2"),
     ("supplier_sync.run_abandoned", "supplier_run_abandoned", "P2"),
+    ("supplier_http_failed", "supplier_http_failed", "P2"),
+    ("supplier_stock_mass_zero_held", "stock_mass_zero_held", "P2"),
     ("[finance_ledger] producer.record_failed", "ledger_record_failed", "P2"),
     ("[finance_ledger] backfill.failed", "ledger_backfill_failed", "P2"),
     ("[rate-limit] rate_limit.in_memory", "rate_limit_in_memory", "P2"),
