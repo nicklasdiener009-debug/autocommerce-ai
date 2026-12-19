@@ -132,9 +132,18 @@ export class StripeFixtureServer {
     this.afterNextRetrieve = null
   }
 
-  /** Simulates the customer paying on the hosted page. */
-  markPaid(id: string) {
+  /**
+   * Simulates the customer paying on the hosted page. Like Stripe, an
+   * expired Checkout Session can no longer be paid (B171-01: the fixture used
+   * to accept it, which hid who expired a handed-out session). Only a
+   * defence-in-depth test that stands for a payment slipping through anyway
+   * passes `slipThroughExpired`.
+   */
+  markPaid(id: string, opts: { slipThroughExpired?: boolean } = {}) {
     const s = this.mustGet(id)
+    if (s.status === "expired" && !opts.slipThroughExpired) {
+      throw new Error(`fixture: session ${id} is expired and cannot be paid`)
+    }
     const pi = `pi_test_${randomBytes(8).toString("hex")}`
     this.paymentIntents.set(pi, {
       id: pi,

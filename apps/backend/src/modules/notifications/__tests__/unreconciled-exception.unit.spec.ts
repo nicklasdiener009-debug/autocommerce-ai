@@ -7,6 +7,7 @@ function fake(
     tables?: Record<string, any[]>
     store?: { id: string } | null
     graphThrows?: boolean
+    orderAccess?: any[]
   } = {}
 ) {
   const tables: Record<string, any[]> = opts.tables ?? {
@@ -36,6 +37,16 @@ function fake(
         "store" in opts ? opts.store : { id: "store_1" },
     },
     ops_exception: port,
+    ...(opts.orderAccess
+      ? {
+          order_access: {
+            listOrderAccesses: async (f: any) =>
+              opts.orderAccess!.filter(
+                (r) => r.bound_session_id === f.bound_session_id
+              ),
+          },
+        }
+      : {}),
   }
   return {
     container: {
@@ -154,6 +165,51 @@ describe("openUnreconciledException (AG-015-12b)", () => {
       ])
     }
   )
+
+  // B171-01: Medusa hard-deletes a replaced payment session; a paid one must
+  // still open the exception, with the cart from the webhook hint or the
+  // checkout-start binding.
+  const goneTables = {
+    cart: [{ id: "cart_1", sales_channel_id: "sc_1" }],
+  }
+  it("a deleted session with the webhook's hint opens the exception, marked session_gone", async () => {
+    const f = fake({ tables: goneTables })
+    expect(
+      await openUnreconciledException(
+        f.container,
+        "payses_gone",
+        "webhook_session_gone",
+        { cart_id: "cart_1", amount_cents: 1295 }
+      )
+    ).toEqual({ id: "exc_1", created: true })
+    expect(f.port.opened[0]).toMatchObject({
+      store_id: "store_1",
+      subject_id: "payses_gone",
+      dedupe_key: "payment_unreconciled:payses_gone",
+      evidence: {
+        payment_session_id: "payses_gone",
+        cart_id: "cart_1",
+        amount: "12.95",
+        currency_code: null,
+        session_gone: true,
+        source: "webhook_session_gone",
+      },
+    })
+    expect(f.warns).toEqual([])
+  })
+
+  it("a deleted session without a hint finds its cart through the start binding", async () => {
+    const f = fake({
+      tables: goneTables,
+      orderAccess: [{ cart_id: "cart_1", bound_session_id: "payses_gone" }],
+    })
+    expect(
+      await openUnreconciledException(f.container, "payses_gone", "job")
+    ).toEqual({ id: "exc_1", created: true })
+    expect(f.port.opened[0]).toMatchObject({
+      evidence: { cart_id: "cart_1", amount: null, session_gone: true },
+    })
+  })
 
   it("opens nothing when the session has no cart, so no store can be named", async () => {
     const f = fake({

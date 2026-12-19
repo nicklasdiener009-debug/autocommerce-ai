@@ -327,8 +327,10 @@ export async function GET(req: MedusaRequest, res: MedusaResponse) {
   }
   // AG6-03: a paid session whose cart changed after start never becomes an
   // order; a person handles it, without waiting for the AG6-01 threshold.
+  // B171-01: the same for a paid session that was deleted (marked
+  // unreconciled by the webhook pre-check): never "canceled" after payment.
   const record = await orderAccess.findByCart(cartId)
-  if (record?.attention_reason === "binding_mismatch") {
+  if (record?.attention_reason) {
     res.status(200).json({ state: "needs_attention" })
     return
   }

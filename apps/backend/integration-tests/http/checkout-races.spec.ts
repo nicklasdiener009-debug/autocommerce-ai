@@ -160,6 +160,7 @@ medusaIntegrationTestRunner({
         cartId,
         orderRef: res.data.order_ref as string,
         token: res.data.access_token as string,
+        psId: ps.id as string,
         csId: ps.data.checkout_session_id as string,
       }
     }
@@ -297,7 +298,8 @@ medusaIntegrationTestRunner({
     it("double submit: a restarted checkout expires the old session; a forged paid event for it makes no second order", async () => {
       // A shopper edits the cart after start and starts again. The old
       // Checkout Session is expired at Stripe (it can no longer be paid);
-      // a paid event for it racing the real one is refused as orphaned.
+      // a paid event for it racing the real one makes no order and opens a
+      // payment_uncertain exception for that session (B171-01).
       const cartId = await readyCart(SKU, 1)
       const first = await started(cartId)
       const edit = await post(`/store/carts/${cartId}/line-items`, {
@@ -309,7 +311,11 @@ medusaIntegrationTestRunner({
       expect(second.csId).not.toBe(first.csId)
       expect(stripe.mustGet(first.csId).status).toBe("expired")
       const evs = [first.csId, second.csId].map((id) =>
-        signedEvent("checkout.session.completed", stripe.markPaid(id))
+        signedEvent(
+          "checkout.session.completed",
+          // The expired one stands for a forged or slipped-through payment.
+          stripe.markPaid(id, { slipThroughExpired: id === first.csId })
+        )
       )
       const res = await Promise.all(
         evs.map((ev) => deliver(ev.payload, ev.header))
@@ -331,10 +337,20 @@ medusaIntegrationTestRunner({
       expect(
         logs.some(
           (l) =>
-            l.includes("payment.orphaned") &&
+            l.includes("payment.session_gone") &&
             l.includes(evs[0].payload.match(/"id":"(evt_[^"]+)"/)![1])
         )
       ).toBe(true)
+      const knex = container.resolve(
+        ContainerRegistrationKeys.PG_CONNECTION
+      ) as any
+      expect(
+        await knex("ops_exception").where({
+          subject_id: first.psId,
+          kind: "payment_uncertain",
+          status: "open",
+        })
+      ).toHaveLength(1)
     })
 
     it("capture vs cart edit: an edit racing the paid webhook never yields an order that differs from the charge", async () => {

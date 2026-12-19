@@ -246,6 +246,33 @@ describe("prepareOpsUnreconciled", () => {
     ).toEqual({ kind: "skip", reason: "cart_not_found" })
   })
 
+  it("B171-01: a deleted (replaced) paid session is still alerted, with the cart from the start binding", async () => {
+    const q = fakeQuery({})
+    const p: any = await prepareOpsUnreconciled(
+      q,
+      "payses_gone",
+      env,
+      async (id) => (id === "payses_gone" ? "cart_1" : null)
+    )
+    expect(p).toEqual({
+      kind: "ready",
+      to: "ops@example.com",
+      data: {
+        cart_id: "cart_1",
+        payment_session_id: "payses_gone",
+        payment_id: null,
+        captured_at: null,
+        amount: null,
+        currency_code: null,
+        source: "worker",
+      },
+    })
+    // No binding for it either: skipped as before.
+    expect(
+      await prepareOpsUnreconciled(q, "payses_x", env, async () => null)
+    ).toEqual({ kind: "skip", reason: "session_not_found" })
+  })
+
   it("skips a payment that was reconciled meanwhile (the cart now has an order)", async () => {
     const q = fakeQuery({
       payment_session: [session],
