@@ -144,7 +144,7 @@ jobs:
         env:
           SHARD_CMD: ${{ matrix.cmd }}
           SHARD_ARG: ${{ matrix.shard }}
-        run: pnpm --dir apps/backend run "$SHARD_CMD" $SHARD_ARG
+        run: pnpm --dir apps/backend run "$SHARD_CMD" ${SHARD_ARG:+"$SHARD_ARG"}
 
   # Keeps the original required-check name `backend-integration`.
   backend-integration:
