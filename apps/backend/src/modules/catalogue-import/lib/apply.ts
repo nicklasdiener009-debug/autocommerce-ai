@@ -49,6 +49,16 @@ export type ApplyContext = {
   categoryIds: Map<string, string>
   /** Supplier profile (section 10): absent images, category, prices and stock are not managed. */
   supplier?: boolean
+  /**
+   * Image mirror (B169-01): maps supplier image URLs to our own copies;
+   * failed ones are dropped. When absent the URLs are used as they are
+   * (tests, demo seed).
+   */
+  mirror?: (urls: string[]) => Promise<string[]>
+}
+
+async function productImages(ctx: ApplyContext, urls: string[]) {
+  return ctx.mirror ? ctx.mirror(urls) : urls
 }
 
 /** The EUR selling price a feed variant sets; none in the supplier profile without a price. */
@@ -104,6 +114,7 @@ export async function applyCreate(
   rec: PlanRecord
 ): Promise<string> {
   const base = p.content[BASE_LOCALE]
+  const images = await productImages(ctx, p.images)
   const { result } = await createProductsWorkflow(ctx.container).run({
     input: {
       products: [
@@ -118,8 +129,8 @@ export async function applyCreate(
           metadata: {
             ac_import: importMeta(ctx, p, rec.target_status === "published"),
           },
-          thumbnail: p.images[0],
-          images: imagesWithAlt(p.images, base.title),
+          thumbnail: images[0],
+          images: imagesWithAlt(images, base.title),
           category_ids: p.category
             ? [ctx.categoryIds.get(p.category)!]
             : undefined,
@@ -239,6 +250,9 @@ export async function applyUpdate(
     })
   }
 
+  const images = await productImages(ctx, p.images)
+  // a mirror that failed for every image keeps the images we already have
+  const keepImages = ctx.supplier ? !images.length : false
   if (
     ["title", "subtitle", "description", "images", "category", "status"].some(
       (f) => fields.has(f)
@@ -261,11 +275,11 @@ export async function applyUpdate(
               rec.target_status === "published" && !publishAtEnd
                 ? ProductStatus.PUBLISHED
                 : ProductStatus.DRAFT,
-            ...(ctx.supplier && !p.images.length
+            ...(keepImages
               ? {}
               : {
-                  thumbnail: p.images[0],
-                  images: imagesWithAlt(p.images, base.title),
+                  thumbnail: images[0],
+                  images: imagesWithAlt(images, base.title),
                 }),
             ...(ctx.supplier && !p.category
               ? {}
