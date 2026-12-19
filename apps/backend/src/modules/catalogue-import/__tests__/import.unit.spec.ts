@@ -10,6 +10,7 @@ import {
 import { countRecords, reportCsv, type ImportReport } from "../lib/report"
 import {
   defaultHandle,
+  legacyDefaultHandle,
   imageError,
   parseImageHosts,
   validateFeed,
@@ -131,7 +132,8 @@ describe("parse", () => {
     })
     expect(socks.content["nl-NL"]?.subtitle).toBe("Katoen, 2 paar")
     expect(feed.valid[1].product.content["de-DE"].subtitle).toBeUndefined()
-    expect(feed.valid[0].handle).toBe("imp-demo-csv-supplier-cs-2001")
+    expect(feed.valid[0].handle).toMatch(/^[a-z0-9-]+-[0-9a-f]{8}$/)
+    expect(feed.valid[0].handle).not.toMatch(/demo-csv-supplier|cs-2001/)
   })
   it("reports product fields that differ between rows of one product", () => {
     const lines = sampleCsv().trim().split("\n")
@@ -145,10 +147,12 @@ describe("validate", () => {
   it("accepts the JSON sample", () => {
     const feed = validateJson(sampleJson())
     expect(feed.invalid).toEqual([])
-    expect(feed.valid.map((v) => v.handle)).toEqual([
-      "imp-demo-supplier-ds-1001",
-      "imp-demo-supplier-ds-1002",
-    ])
+    for (const v of feed.valid) {
+      // B127-07: title slug + random suffix, never the source or supplier id.
+      expect(v.handle).toMatch(/^[a-z0-9]+(-[a-z0-9]+)*-[0-9a-f]{8}$/)
+      expect(v.handle).not.toMatch(/demo-supplier|ds-100/)
+    }
+    expect(new Set(feed.valid.map((v) => v.handle)).size).toBe(2)
   })
   it("rejects a bad envelope as a whole", () => {
     expect(() => validateJson({ ...sampleJson(), format: "other" })).toThrow(
@@ -271,8 +275,18 @@ describe("validate", () => {
     expect(imageError("/etc/passwd", hosts)).not.toBeNull()
     expect(imageError("file:///etc/passwd", hosts)).toMatch(/https/)
   })
-  it("builds a default handle", () => {
-    expect(defaultHandle("demo-supplier", "P_10.01:A")).toBe(
+  it("builds a default handle from the title, never the supplier id (B127-07)", () => {
+    expect(defaultHandle("Größe Äpfel-Tasse, weiß!", "0a1b2c3d")).toBe(
+      "groesse-aepfel-tasse-weiss-0a1b2c3d"
+    )
+    expect(defaultHandle("Café crème", "00000000")).toBe("cafe-creme-00000000")
+    expect(defaultHandle("***", "00000000")).toBe("product-00000000")
+    expect(defaultHandle("x".repeat(200), "00000000")).toHaveLength(69)
+    const a = defaultHandle("Becher")
+    const b = defaultHandle("Becher")
+    expect(a).toMatch(/^becher-[0-9a-f]{8}$/)
+    expect(a).not.toBe(b)
+    expect(legacyDefaultHandle("demo-supplier", "P_10.01:A")).toBe(
       "imp-demo-supplier-p-10-01-a"
     )
   })
@@ -380,12 +394,13 @@ describe("plan", () => {
   })
   it("never touches a product it does not own (handle or SKU taken)", () => {
     const st = emptyState()
-    st.handles.set("imp-demo-supplier-ds-1001", {
+    const taken = feed()
+    st.handles.set(taken.valid[0].handle, {
       id: "prod_seed",
       external_id: null,
     })
     expect(
-      planProduct("demo-supplier", feed().valid[0], st, flags)
+      planProduct("demo-supplier", taken.valid[0], st, flags)
     ).toMatchObject({ action: "conflict", result: "blocked" })
     const st2 = emptyState()
     st2.skus.set("DS-1001-WHT", {

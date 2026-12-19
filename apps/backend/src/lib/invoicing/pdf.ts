@@ -23,6 +23,8 @@ type Copy = {
   description: string
   qty: string
   unit: string
+  unitNet: string
+  netNote: string
   rate: string
   amount: string
   net: string
@@ -57,6 +59,9 @@ export const COPY: Record<InvoiceLocale, Copy> = {
     description: "Omschrijving",
     qty: "Aantal",
     unit: "Prijs incl. btw",
+    unitNet: "Prijs excl. btw",
+    netNote:
+      "Netto stukprijzen zijn informatief; de btw wordt per tarief berekend.",
     rate: "btw %",
     amount: "Bedrag incl. btw",
     net: "Netto",
@@ -86,6 +91,9 @@ export const COPY: Record<InvoiceLocale, Copy> = {
     description: "Beschreibung",
     qty: "Menge",
     unit: "Preis inkl. MwSt.",
+    unitNet: "Preis exkl. MwSt.",
+    netNote:
+      "Netto-Einzelpreise sind informativ; die MwSt. wird je Steuersatz berechnet.",
     rate: "MwSt. %",
     amount: "Betrag inkl. MwSt.",
     net: "Netto",
@@ -110,6 +118,30 @@ export function money(minor: number, currency: string, l: InvoiceLocale) {
 
 export function ratePct(bp: number, l: InvoiceLocale): string {
   return `${new Intl.NumberFormat(l, { maximumFractionDigits: 2 }).format(bp / 100)} %`
+}
+
+/**
+ * Display only: gross unit price / (1 + rate), rounded half up to 4 decimals
+ * of the major unit. Never used for VAT or totals (those stay per rate group).
+ */
+export function netUnitText(
+  unitGrossMinor: number,
+  rateBp: number,
+  currency: string,
+  l: InvoiceLocale
+): string {
+  const e = exponentOf(currency)
+  const scale = 10 ** (4 - e) // 4-decimal units per minor unit
+  const sign = unitGrossMinor < 0 ? -1 : 1
+  const num = Math.abs(unitGrossMinor) * scale * 10000
+  const den = 10000 + rateBp
+  const v4 = sign * Math.floor((num * 2 + den) / (den * 2))
+  return new Intl.NumberFormat(l, {
+    style: "currency",
+    currency,
+    minimumFractionDigits: e,
+    maximumFractionDigits: 4,
+  }).format(v4 / 10000)
 }
 
 /** One printed row: cells of a table or a plain text line. */
@@ -169,12 +201,13 @@ export function layoutOf(
       ...d.buyer.address_lines,
       d.buyer.country_code.toUpperCase(),
     ].filter(Boolean),
-    head: [c.description, c.qty, c.unit, c.rate, c.amount],
+    head: [c.description, c.qty, c.unitNet, c.unit, c.rate, c.amount],
     lines: d.lines.map((l) => [
       l.kind === "credit"
         ? `${c.refund} (${ratePct(l.rate_bp, d.locale)})`
         : l.description,
       String(l.quantity),
+      netUnitText(l.unit_gross_minor, l.rate_bp, d.currency, d.locale),
       m(l.unit_gross_minor),
       ratePct(l.rate_bp, d.locale),
       m(l.gross_minor),
@@ -187,7 +220,7 @@ export function layoutOf(
       m(g.gross_minor),
     ]),
     totalRow: [c.total, m(d.net_minor), m(d.vat_minor), m(d.gross_minor)],
-    notes: [c.inclVat(d.currency), ...(draft ? [c.note] : [])],
+    notes: [c.inclVat(d.currency), c.netNote, ...(draft ? [c.note] : [])],
   }
 }
 
@@ -242,8 +275,15 @@ export async function renderPdf(
     .text(lay.buyer.join("\n"), left + 270, topParties + 13, { width: 230 })
   y = topParties + 13 + Math.max(lay.seller.length, lay.buyer.length) * 12 + 20
 
-  const cols = [left, left + 230, left + 275, left + 365, left + 410]
-  const widths = [225, 40, 85, 40, right - (left + 410)]
+  const cols = [
+    left,
+    left + 175,
+    left + 210,
+    left + 290,
+    left + 370,
+    left + 415,
+  ]
+  const widths = [170, 35, 75, 75, 40, right - (left + 415)]
   const row = (cells: string[], bold = false) => {
     doc.font(bold ? "Helvetica-Bold" : "Helvetica").fontSize(9)
     const h0 = Math.max(

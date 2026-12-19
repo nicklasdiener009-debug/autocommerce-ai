@@ -35,6 +35,11 @@ export const decisionBody = z.strictObject({
     .pipe(z.enum(APPROVAL_NOTE_CODES))
     .nullable()
     .optional(),
+  /**
+   * Optional store scope (B122-04): when given, an approval of another store,
+   * or one without a store, answers 404 as if it did not exist.
+   */
+  store_id: z.string().regex(ROUTE_ID).optional(),
 })
 
 export const approvalsQuery = z.strictObject({
