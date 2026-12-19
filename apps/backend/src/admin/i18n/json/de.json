@@ -22,7 +22,8 @@
       "commerceCeo": "Commerce-CEO",
       "chargebacks": "Rückbuchungen und Erstattungen",
       "audit": "Audit-Protokoll",
-      "launch": "Produkt-Launch"
+      "launch": "Produkt-Launch",
+      "bulkPrices": "Sammelpreise"
     },
     "intro": {
       "overview": "Geschäftslage, Aktualität und Kennzeichnungen auf einen Blick.",
@@ -42,7 +43,8 @@
       "chargebacks": "Rückbuchungen pro Shop, Abstimmungs-Flags, Bestellungen nicht gezählter Zahlungsanbieter und die MwSt.-Aufteilung von Erstattungen.",
       "audit": "Schreibgeschütztes Protokoll von Pausen, Autorisierungsentscheidungen und Freigaben für den gewählten Shop. Nachweise bleiben geschwärzt.",
       "selfService": "Rückgabe- und Stornoanfragen von Kunden, die auf eine Entscheidung warten. Von hier wird nichts an Kunden gesendet.",
-      "launch": "Wähle einen Shop, sieh den Launch-Stand jedes Produkts und bring es weiter: validieren, Preisprüfung, Freigabe, veröffentlichen oder zurückziehen."
+      "launch": "Wähle einen Shop, sieh den Launch-Stand jedes Produkts und bring es weiter: validieren, Preisprüfung, Freigabe, veröffentlichen oder zurückziehen.",
+      "bulkPrices": "Zeilen mit SKU und Preis einfügen, jede neue Marge gegen die Untergrenze von 20 % prüfen und nur bestandene Zeilen übernehmen."
     },
     "store": {
       "label": "Shop",
@@ -603,6 +605,34 @@
       },
       "prevCandidates": "Frühere Produkte",
       "nextCandidates": "Weitere Produkte"
+    },
+    "bulkPrices": {
+      "input": "Preiszeilen",
+      "storeHint": "Zuerst einen Shop wählen.",
+      "rowsLabel": "Eine Zeile pro Eintrag: SKU,Preis (oder SKU;Preis mit Dezimalkomma)",
+      "rowsHint": "Preise in Euro inklusive MwSt., höchstens 500 Zeilen. Nichts wird gespeichert, bevor du übernimmst.",
+      "preview": "Vorschau",
+      "previewFailed": "Vorschau fehlgeschlagen ({{code}}).",
+      "result": "{{passing}} von {{total}} Zeilen bestehen",
+      "apply": "{{count}} bestandene Zeilen übernehmen",
+      "nothingToApply": "Keine Zeile erreicht die Margenuntergrenze.",
+      "applyNote": "Übernehmen prüft jede Zeile auf dem Server erneut und schreibt nur Zeilen, die weiterhin bestehen; rote Zeilen werden nie geschrieben. Jede Übernahme wird im Audit-Log festgehalten.",
+      "sku": "SKU",
+      "current": "Aktuell",
+      "new": "Neu",
+      "margin": "Marge / Grenze",
+      "status": {
+        "pass": "Besteht",
+        "below_margin_floor": "Unter der Margenuntergrenze",
+        "cost_data_missing": "Kostendaten fehlen",
+        "approval_required": "Live: Preisfreigabe nötig",
+        "unknown_sku": "Unbekannte SKU",
+        "invalid_sku": "Ungültige SKU",
+        "invalid_price": "Ungültiger Preis",
+        "duplicate_sku": "Doppelte SKU",
+        "unchanged": "Unverändert",
+        "unknown": "Unbekannter Status"
+      }
     }
   }
 }

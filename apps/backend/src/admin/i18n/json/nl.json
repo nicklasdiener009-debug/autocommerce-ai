@@ -22,7 +22,8 @@
       "commerceCeo": "Commerce-CEO",
       "chargebacks": "Terugboekingen en restituties",
       "audit": "Auditlogboek",
-      "launch": "Productlancering"
+      "launch": "Productlancering",
+      "bulkPrices": "Bulkprijzen"
     },
     "intro": {
       "overview": "Bedrijfsstatus, actualiteit en labels in één oogopslag.",
@@ -42,7 +43,8 @@
       "chargebacks": "Terugboekingen per winkel, afstemmingsvlaggen, orders van niet-getelde betaalproviders en de btw-verdeling van restituties.",
       "audit": "Alleen-lezen logboek van pauzes, autorisatiebeslissingen en goedkeuringen voor de gekozen winkel. Bewijs blijft afgeschermd.",
       "selfService": "Retour- en annuleringsverzoeken van klanten die op een beslissing wachten. Hier wordt niets naar klanten verstuurd.",
-      "launch": "Kies een winkel, bekijk de lanceerstatus van elk product en ga verder: valideren, prijscontrole, goedkeuring, publiceren of depubliceren."
+      "launch": "Kies een winkel, bekijk de lanceerstatus van elk product en ga verder: valideren, prijscontrole, goedkeuring, publiceren of depubliceren.",
+      "bulkPrices": "Plak regels met SKU en prijs, controleer elke nieuwe marge tegen de ondergrens van 20 % en pas alleen de regels toe die slagen."
     },
     "store": {
       "label": "Winkel",
@@ -603,6 +605,34 @@
       },
       "prevCandidates": "Eerdere producten",
       "nextCandidates": "Volgende producten"
+    },
+    "bulkPrices": {
+      "input": "Prijsregels",
+      "storeHint": "Kies eerst een winkel.",
+      "rowsLabel": "Eén regel per lijn: SKU,prijs (of SKU;prijs met een decimale komma)",
+      "rowsHint": "Prijzen in euro inclusief btw, maximaal 500 regels. Er wordt niets opgeslagen tot je toepast.",
+      "preview": "Voorbeeld",
+      "previewFailed": "Voorbeeld mislukt ({{code}}).",
+      "result": "{{passing}} van {{total}} regels slagen",
+      "apply": "{{count}} geslaagde regels toepassen",
+      "nothingToApply": "Geen regel haalt de margegrens.",
+      "applyNote": "Toepassen controleert elke regel opnieuw op de server en schrijft alleen regels die nog slagen; rode regels worden nooit geschreven. Elke toepassing komt in het auditlog.",
+      "sku": "SKU",
+      "current": "Huidig",
+      "new": "Nieuw",
+      "margin": "Marge / grens",
+      "status": {
+        "pass": "Slaagt",
+        "below_margin_floor": "Onder de margegrens",
+        "cost_data_missing": "Kostendata ontbreekt",
+        "approval_required": "Live: prijsgoedkeuring nodig",
+        "unknown_sku": "Onbekende SKU",
+        "invalid_sku": "Ongeldige SKU",
+        "invalid_price": "Ongeldige prijs",
+        "duplicate_sku": "Dubbele SKU",
+        "unchanged": "Ongewijzigd",
+        "unknown": "Onbekende status"
+      }
     }
   }
 }

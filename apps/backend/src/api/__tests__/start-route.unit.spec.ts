@@ -10,6 +10,7 @@ import { ORDER_ACCESS_MODULE } from "../../modules/order-access"
 import { PAYMENT_PENDING_MESSAGE } from "../../modules/stripe-checkout/errors"
 import { closeRateLimitRedis } from "../../lib/rate-limit/redis"
 import { evaluatePriceFloor } from "../../lib/store-pricing/price-floor"
+import { checkCheckoutMarginFloor } from "../../workflows/pricing/checkout-margin"
 
 /**
  * R-032: the checkout start route's error and fallback branches, with Medusa's
@@ -30,6 +31,10 @@ jest.mock("../../lib/store-pricing/price-floor", () => ({
   ...jest.requireActual("../../lib/store-pricing/price-floor"),
   loadPriceFloorInput: jest.fn(async () => ({})),
   evaluatePriceFloor: jest.fn(() => null),
+}))
+// The margin floor (B130-06) has its own unit spec; here every cart keeps it.
+jest.mock("../../workflows/pricing/checkout-margin", () => ({
+  checkCheckoutMarginFloor: jest.fn(async () => null),
 }))
 // The paused/archived store check (AG-014-02) has its own unit test
 // (lib/checkout/__tests__/store-active.unit.spec.ts); here every store is open.
@@ -647,6 +652,27 @@ describe("start: validation codes", () => {
     expect(JSON.stringify(world.logger.warn.mock.calls)).toContain(
       "start.below_store_price"
     )
+    expect(mockFlows.createSessions).not.toHaveBeenCalled()
+    expect(world.orderAccess.rotateToken).not.toHaveBeenCalled()
+  })
+
+  it("a cart below the margin floor (or with missing cost) is refused like the store price, and nothing is started", async () => {
+    setup([validCart()])
+    ;(checkCheckoutMarginFloor as jest.Mock).mockResolvedValueOnce({
+      reason: "cost_data_missing",
+      variant_id: "variant_1",
+      code: "cost_profile_missing",
+      margin_bp: null,
+      floor_bp: 2000,
+    })
+    const r = await start()
+    expect(r.code).toBe(409)
+    expect(r.body.code).toBe("below_store_price")
+    expect(r.body.message).toMatch(/cannot be sold at this price/)
+    expect(JSON.stringify(world.logger.warn.mock.calls)).toContain(
+      "start.below_margin_floor"
+    )
+    expect(mockFlows.createCollection).not.toHaveBeenCalled()
     expect(mockFlows.createSessions).not.toHaveBeenCalled()
     expect(world.orderAccess.rotateToken).not.toHaveBeenCalled()
   })

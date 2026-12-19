@@ -51,6 +51,7 @@ import {
   loadPriceFloorInput,
 } from "../../../../../../lib/store-pricing/price-floor"
 import { reuseCandidate, reuseRefusal } from "../../../session-reuse"
+import { checkCheckoutMarginFloor } from "../../../../../../workflows/pricing/checkout-margin"
 import {
   CART_ID_PATTERN,
   MARKET_LOCALE,
@@ -493,14 +494,31 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
         }
         // AG-007-20: no promotion or non-store channel sells a store product
         // below its approved store price (owner rule P7).
-        const floor = evaluatePriceFloor(
-          await loadPriceFloorInput(req.scope, cart)
-        )
+        const floorInput = await loadPriceFloorInput(req.scope, cart)
+        const floor = evaluatePriceFloor(floorInput)
         if (floor) {
           logger.warn(
             formatLog("checkout", "start.below_store_price", {
               cart_id: cartId,
               reason: floor.reason,
+            })
+          )
+          throw new CheckoutError(
+            BELOW_STORE_PRICE_CODE,
+            BELOW_STORE_PRICE_MESSAGE,
+            409
+          )
+        }
+
+        // B130-06: no store order below the margin floor (20 % contribution,
+        // D-030) and none on missing cost data; same 409 as the P7 floor so
+        // the customer sees one message, the reason goes to the owner.
+        const margin = await checkCheckoutMarginFloor(req.scope, floorInput)
+        if (margin) {
+          logger.warn(
+            formatLog("checkout", "start.below_margin_floor", {
+              cart_id: cartId,
+              reason: margin.reason,
             })
           )
           throw new CheckoutError(

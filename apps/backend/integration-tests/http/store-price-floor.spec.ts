@@ -17,7 +17,16 @@ import {
   updateCartPromotionsWorkflow,
   updateShippingOptionsWorkflow,
 } from "@medusajs/medusa/core-flows"
-import { applyTestEnv, FIXTURE_PORT, NL_ADDRESS, TEST_EMAIL } from "../helpers"
+import {
+  applyTestEnv,
+  bindMarginFloorFixture,
+  FIXTURE_PORT,
+  NL_ADDRESS,
+  TEST_EMAIL,
+} from "../helpers"
+import { asValue } from "@medusajs/framework/awilix"
+import { OPS_EXCEPTION_MODULE } from "../../src/modules/ops-exception"
+import { COST_SOURCE_KEY } from "../../src/workflows/pricing/cost-source"
 import { StripeFixtureServer } from "../fixtures/stripe-fixture-server"
 import {
   seedDemo,
@@ -227,6 +236,77 @@ medusaIntegrationTestRunner({
 
     beforeEach(() => {
       stripe.reset()
+    })
+
+    // B130-06 margin floor. These run first and in order: the first uses the
+    // real cost source (the demo variant has no supplier offer and the store
+    // no cost profile), the last binds the fixture cost data that the P7
+    // tests below sell with.
+    const storeProfileId = async (channel: string) =>
+      (
+        await container
+          .resolve<StoreLaunchModuleService>(STORE_LAUNCH_MODULE)
+          .listStores()
+      ).find((s) => s.sales_channel_id === channel)!.id
+
+    it("refuses a store cart without cost data and opens one owner exception", async () => {
+      const store = stores[0]
+      for (let n = 0; n < 2; n++) {
+        const cart = await readyCart(store.key)
+        const refused = await start(store.key, cart.id)
+        expect(refused.status).toBe(409)
+        expect(refused.data.code).toBe("below_store_price")
+      }
+      expect(stripe.sessions.size).toBe(0)
+      const { exceptions } = await container
+        .resolve<any>(OPS_EXCEPTION_MODULE)
+        .list({ store_id: await storeProfileId(store.channel) })
+      const mine = exceptions.filter(
+        (e: any) => e.subject_type === "variant" && e.subject_id === variantId
+      )
+      expect(mine).toHaveLength(1)
+      expect(mine[0]).toMatchObject({
+        kind: "price_changed",
+        severity: "high",
+        reason_code: "cost_data_missing",
+        status: "open",
+      })
+      expect(mine[0].evidence).toMatchObject({
+        variant_id: variantId,
+        reason: "cost_data_missing",
+        floor_bp: 2000,
+      })
+    })
+
+    it("refuses a store cart whose cost data leaves less than 20 %", async () => {
+      const store = stores[0]
+      const source = bindMarginFloorFixture(container)
+      // EUR 30.00 incl. 21 % VAT is 2479 net; a supplier cost of 2000
+      // leaves 479 (about 19 %).
+      container.register(
+        COST_SOURCE_KEY,
+        asValue({
+          async derive(s: any, v: string, o: string | undefined) {
+            const d = await source.derive(s, v, o)
+            d.inputs.cost_model.components.supplier_cost.amount_minor = 2000
+            return d
+          },
+        })
+      )
+      const cart = await readyCart(store.key)
+      const refused = await start(store.key, cart.id)
+      expect(refused.status).toBe(409)
+      expect(refused.data.code).toBe("below_store_price")
+      expect(stripe.sessions.size).toBe(0)
+    })
+
+    it("starts a store cart whose cost data keeps the floor", async () => {
+      const store = stores[0]
+      bindMarginFloorFixture(container)
+      const cart = await readyCart(store.key)
+      const started = await start(store.key, cart.id)
+      expect(started.status).toBe(200)
+      expect(stripe.sessions.size).toBe(1)
     })
 
     it("refuses a promotion on a store cart when applied, and the cart still starts", async () => {
