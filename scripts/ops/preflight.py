@@ -85,6 +85,9 @@ SPECS = [
     ("SUPPORT_INTAKE_SWEEP", "enum", False, ("off", "dry", "on"), "branch: support intake sweep"),
     ("FINANCE_LEDGER_BACKFILL", "enum", False, ("off", "dry", "on"), "branch: ledger backfill job"),
     ("COMMERCE_CEO_SCHEDULE", "enum", False, ("off", "on"), "gates the two commerce-ceo jobs"),
+    ("BIGBUY_ENABLED", "enum", False, ("0", "1"), "optional: BigBuy order adapter, off unless 1 (B174-08)"),
+    ("BIGBUY_API_BASE_URL", "text", False, None, "optional: BigBuy API base URL, host also in SUPPLIER_API_HOSTS"),
+    ("BIGBUY_API_TOKEN", "secret", False, None, "optional: BigBuy API token (name only, never commit)"),
 ]
 
 # Names read on main that need no go-live check (tuning, fixtures, tests, import helpers).
@@ -203,7 +206,12 @@ def check_all(env: dict[str, str], owner_live: bool = False) -> list[tuple[str, 
             elif name == "MAIL_TRANSPORT" and val != "smtp":
                 add("WARN", name, f"{val}: no real customer mail will be sent")
             elif name == "MEDUSA_WORKER_MODE" and val == "server":
-                add("WARN", name, "server: scheduled jobs will NOT run here")
+                add("WARN", name, "server: jobs and event subscribers (paid orders, mails) do NOT run here; "
+                    "a separate worker instance must run, or paid orders never appear "
+                    "(docs/operations/worker-topology.md)")
+            elif name == "MEDUSA_WORKER_MODE" and val == "shared":
+                add("WARN", name, "shared: API and background work share one process; production runs "
+                    "one server and one worker instance (docs/operations/worker-topology.md)")
             else:
                 add("OK", name, f"{val}")
         elif kind == "url":
