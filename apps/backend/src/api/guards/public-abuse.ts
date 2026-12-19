@@ -75,6 +75,53 @@ export function capStorePagination(
   next()
 }
 
+/** Longest search text a store list route accepts (B169-04). */
+export const STORE_MAX_SEARCH_LENGTH = 100
+/** Longest `order` value: a field name with an optional leading minus. */
+const STORE_MAX_ORDER_LENGTH = 64
+
+/**
+ * Search and sort input of the store list routes (B169-04). `q` must be one
+ * string of at most STORE_MAX_SEARCH_LENGTH characters without control
+ * characters, so a repeated or huge value cannot reach Medusa's ILIKE filter
+ * or become a huge read-cache key. `order` must be one plain field name.
+ * Wildcard characters in `q` stay allowed: Medusa escapes nothing, but the
+ * length cap bounds the cost. Answers 400 `invalid_search`.
+ */
+export function capStoreSearch(
+  req: MedusaRequest,
+  res: MedusaResponse,
+  next: MedusaNextFunction
+) {
+  const q = (req.query ?? {}) as Record<string, unknown>
+  const text = q.q
+  if (
+    text !== undefined &&
+    (typeof text !== "string" ||
+      text.length > STORE_MAX_SEARCH_LENGTH ||
+      // eslint-disable-next-line no-control-regex
+      /[\u0000-\u001f\u007f]/.test(text))
+  ) {
+    badRequest(
+      res,
+      "invalid_search",
+      `q must be one text of at most ${STORE_MAX_SEARCH_LENGTH} characters`
+    )
+    return
+  }
+  const order = q.order
+  if (
+    order !== undefined &&
+    (typeof order !== "string" ||
+      order.length > STORE_MAX_ORDER_LENGTH ||
+      !/^-?[a-z_][a-z0-9_.]*$/i.test(order))
+  ) {
+    badRequest(res, "invalid_search", "order must be one field name")
+    return
+  }
+  next()
+}
+
 /** New carts per client IP and window: a shopper needs one. */
 export const storeCartCreateRateLimit = rateLimit({
   name: "store_cart_create_ip",

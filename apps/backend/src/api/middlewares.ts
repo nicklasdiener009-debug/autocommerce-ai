@@ -23,6 +23,7 @@ import {
   authIpRateLimit,
   capCartLines,
   capStorePagination,
+  capStoreSearch,
   storeCartCreateRateLimit,
   storeCartWriteRateLimit,
   storePromotionRateLimit,
@@ -572,7 +573,7 @@ export default defineMiddlewares({
     {
       method: ["GET"],
       matcher: "/store/*",
-      middlewares: [capStorePagination],
+      middlewares: [capStorePagination, capStoreSearch],
     },
     // Catalogue read cache (AG-015-46): anonymous product reads per store
     // channel, key and locale, at most 30 s; after the pagination cap, so a

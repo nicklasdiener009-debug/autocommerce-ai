@@ -4,6 +4,8 @@ import {
   authIpRateLimit,
   capCartLines,
   capStorePagination,
+  capStoreSearch,
+  STORE_MAX_SEARCH_LENGTH,
   STORE_MAX_OFFSET,
   STORE_MAX_PAGE_LIMIT,
   storeCartCreateRateLimit,
@@ -79,6 +81,34 @@ describe("capStorePagination", () => {
     if (!ok) {
       expect(out.statusCode).toBe(400)
       expect(out.body.code).toBe("invalid_pagination")
+    }
+  })
+})
+
+describe("capStoreSearch", () => {
+  it.each([
+    [{}, true],
+    [{ q: "mug" }, true],
+    [{ q: "50% off_ \\ ' \" <b>é汉" }, true],
+    [{ q: "" }, true],
+    [{ q: "a".repeat(STORE_MAX_SEARCH_LENGTH) }, true],
+    [{ q: "a".repeat(STORE_MAX_SEARCH_LENGTH + 1) }, false],
+    [{ q: "a".repeat(100000) }, false],
+    [{ q: ["a", "b"] }, false],
+    [{ q: { $ne: "x" } }, false],
+    [{ q: "a\u0000b" }, false],
+    [{ q: "a\nb" }, false],
+    [{ order: "title" }, true],
+    [{ order: "-created_at" }, true],
+    [{ order: "title; drop" }, false],
+    [{ order: ["title", "id"] }, false],
+    [{ order: "a".repeat(65) }, false],
+  ])("query %j passes: %s", async (query, ok) => {
+    const { passed, out } = await run(capStoreSearch, req({ query }))
+    expect(passed).toBe(ok)
+    if (!ok) {
+      expect(out.statusCode).toBe(400)
+      expect(out.body.code).toBe("invalid_search")
     }
   })
 })

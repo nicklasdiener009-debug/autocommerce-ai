@@ -78,6 +78,30 @@ medusaIntegrationTestRunner({
       expect(regions.status).toBe(400)
     })
 
+    it("refuses bad search and sort input with a stable code (B169-04)", async () => {
+      const region = `region_id=${seed.region_ids.nl}`
+      expect(
+        (await get(`/store/products?${region}&q=mug&order=-created_at`)).status
+      ).toBe(200)
+      expect(
+        (
+          await get(
+            `/store/products?${region}&q=${encodeURIComponent("%_'\"<>é")}`
+          )
+        ).status
+      ).toBe(200)
+      for (const q of [
+        `q=${"a".repeat(101)}`,
+        "q=a&q=b",
+        "q=a%00b",
+        "order=title%3Bdrop",
+      ]) {
+        const r = await get(`/store/products?${region}&${q}`)
+        expect(r.status).toBe(400)
+        expect(r.data.code).toBe("invalid_search")
+      }
+    })
+
     it("limits cart creation per IPv6 /64 and fails the next one with 429", async () => {
       process.env.STORE_CART_CREATE_RATE_LIMIT = "2"
       const net = `2001:db8:${(++ipSeq).toString(16)}:1`
