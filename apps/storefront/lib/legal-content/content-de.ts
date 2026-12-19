@@ -81,7 +81,13 @@ export function deDoc(slug: LegalPage, s: Seller): LegalDoc {
             ],
           },
           {
-            heading: "8. Anwendbares Recht",
+            heading: "8. Beschwerden",
+            paragraphs: [
+              `Beschwerden kannst du an ${s.email} oder an unsere Anschrift oben richten. Wir bestätigen den Eingang und antworten dir innerhalb von 14 Tagen.`,
+            ],
+          },
+          {
+            heading: "9. Anwendbares Recht",
             paragraphs: [
               "Es gilt deutsches Recht. Zwingende Verbraucherschutzvorschriften des Staates, in dem du lebst, bleiben unberührt.",
             ],

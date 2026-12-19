@@ -191,6 +191,11 @@ describe("legal self-review B162-04", () => {
     expect(text("nl")).toMatch(/geen voorwaarde voor je herroeping/)
   })
 
+  it("terms have a complaints section in both languages (Art. 6(1)(d) CRD)", () => {
+    expect(text("de")).toMatch(/Beschwerden kannst du an/)
+    expect(text("nl")).toMatch(/Klachten kun je indienen/)
+  })
+
   it("checkout notes carry no lawyer-review placeholder", () => {
     for (const d of [de, nl]) {
       expect(d.legal.checkoutWithdrawalNote).not.toMatch(
