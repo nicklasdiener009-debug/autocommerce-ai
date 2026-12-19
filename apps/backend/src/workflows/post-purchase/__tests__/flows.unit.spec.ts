@@ -1878,6 +1878,23 @@ describe("B183-09: Stripe refund webhooks (refund.failed, charge.refund.updated)
     })
   })
 
+  it("failed after succeeded with the failure recorder following: no second exception, state unchanged", async () => {
+    const w = world(
+      submitted({
+        status: "succeeded",
+        provider_refund_id: "re_1",
+        ledger_entry_id: "le_1",
+      })
+    )
+    const out = await applyStripeRefundEvent(
+      w.container,
+      ev({ recorder_follows: true })
+    )
+    expect(out.result).toBe("failed_after_succeeded")
+    expect(w.state.row.status).toBe("succeeded")
+    expect(w.exceptions.open).not.toHaveBeenCalled()
+  })
+
   it("a refund for an older attempt that may have moved money is escalated as a late refund, state unchanged", async () => {
     const w = world(submitted({ attempt: 2, provider_refund_id: null }))
     await applyStripeRefundEvent(

@@ -256,6 +256,10 @@ describe("events passed through to Medusa (replay: exactly one effect)", () => {
     expect(ok.res.statusCode).toBe(200)
     expect(mockApplyRefund).toHaveBeenCalledTimes(1)
     expect(mockRecordFailure).toHaveBeenCalledTimes(1)
+    expect(mockApplyRefund).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ recorder_follows: true })
+    )
     mockRecordFailure.mockRejectedValue(new Error("db down"))
     const bad = await deliver(w, refundEvent("evt_b5", "refund.failed"))
     expect(bad.res.statusCode).toBe(500)

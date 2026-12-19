@@ -251,7 +251,10 @@ export async function stripeWebhookGuard(
       return
     }
     try {
-      const out = await applyStripeRefundEvent(req.scope as any, refund)
+      const out = await applyStripeRefundEvent(req.scope as any, {
+        ...refund,
+        recorder_follows: refundFailureFromEvent(event as never) != null,
+      })
       log(out.result === "applied" ? "info" : "warn", "refund.webhook", {
         event_id: event.id,
         refund_id: refund.refund_id,
