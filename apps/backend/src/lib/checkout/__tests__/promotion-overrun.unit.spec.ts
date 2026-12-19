@@ -506,3 +506,32 @@ describe("installPromotionOverrunHonour", () => {
     expect(installPromotionOverrunHonour(undefined as never)).toBe(false)
   })
 })
+
+describe("overrunNeeds held uses (B158-05)", () => {
+  it("adds other live checkouts' held uses to the promotion's own count", async () => {
+    const svc = svcMock({
+      listPromotions: jest.fn(async () => [
+        { id: "p1", code: "A", limit: 5, used: 3 },
+        { id: "p2", limit: 1, used: 0 } as LimitPromotion,
+      ]),
+    })
+    const held = new Map([["A", 2]])
+    const needs = await overrunNeeds(svc, [{ code: "A", amount: 1 }], {}, held)
+    expect(needs).toEqual([
+      expect.objectContaining({
+        scope: "promotion",
+        promotion_id: "p1",
+        used: 5,
+      }),
+    ])
+    // One held use leaves the last one free.
+    held.set("A", 1)
+    expect(
+      await overrunNeeds(svc, [{ code: "A", amount: 1 }], {}, held)
+    ).toEqual([])
+    // No entry for the code: nothing held.
+    expect(
+      await overrunNeeds(svc, [{ code: "A", amount: 1 }], {}, new Map())
+    ).toEqual([])
+  })
+})

@@ -508,18 +508,11 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
           // is honoured and alerted (lib/checkout/promotion-overrun.ts).
           const actions = cartUsageActions(cart)
           if (actions.length) {
-            // B158-05: only codes locked above may be counted; a code added
-            // since then means the cart changed under this start.
-            const codes = promotionCodes(actions)
-            if (codes.some((c) => !holdCodes.includes(c))) {
-              logger.info(
-                formatLog("checkout", "start.cart_changed", { cart_id: cartId })
-              )
-              throw new CheckoutError(
-                "invalid_cart",
-                "The cart changed during checkout start; please try again"
-              )
-            }
+            // B158-05: `cart` is still the snapshot the code locks were taken
+            // from (`first`), so its codes are exactly `holdCodes`. A code
+            // added by a concurrent edit changes the cart total, which the
+            // binding hash check below refuses before any session is bound.
+            const codes = holdCodes
             const [full] = await overrunNeeds(
               req.scope.resolve(Modules.PROMOTION) as never,
               actions,

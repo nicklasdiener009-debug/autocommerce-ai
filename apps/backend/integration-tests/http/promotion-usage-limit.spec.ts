@@ -24,10 +24,13 @@ import { seedDemo, type SeedResult } from "../../src/scripts/seed-demo"
 import { overrunCount } from "../../src/lib/checkout/promotion-overrun"
 
 /**
- * B126-02 (decision F1): promotion usage limits. Checkout start refuses a
- * promotion with no use left before payment; when two paid carts race for
- * the last use, both orders are created at the paid price (no refund) and
- * the overrun is recorded for the promotion_overrun ops alert. Real Postgres
+ * B126-02 (decision F1) + B158-05: promotion usage limits. Checkout start
+ * refuses a promotion with no use left before payment, counting uses held by
+ * other live checkouts, so two carts racing for the last use cannot both
+ * start. If a paid cart still runs over the limit (here: the limit is lowered
+ * after both checkouts started), both orders are created at the paid price
+ * (no refund) and the overrun is recorded for the promotion_overrun ops
+ * alert. Real Postgres
  * and Redis; Stripe is the local FIXTURE server. Promotions are blocked on
  * store carts (AG-007-20b), so a channel outside the stores is used.
  */
@@ -249,15 +252,36 @@ medusaIntegrationTestRunner({
       expect(await counters("LASTONE")).toEqual({ limit: 1, used: 1 })
     })
 
-    it("honours both paid orders when two carts race for the last use, and records the overrun", async () => {
-      await promotion("RACE1", 1)
+    it("lets only one of two carts racing for the last use start checkout (B158-05)", async () => {
+      await promotion("RACE0", 1)
+      const c = await promoCart("RACE0")
+      const d = await promoCart("RACE0")
+
+      // The live checkout of the winner holds the last use, so the other
+      // cart is refused before payment.
+      const res = await Promise.all([start(c), start(d)])
+      expect(res.map((r) => r.status).sort()).toEqual([200, 409])
+      const refused = res.find((r) => r.status !== 200)!
+      expect(refused.data.code).toBe("promotion_limit_reached")
+      expect(await counters("RACE0")).toEqual({ limit: 1, used: 0 })
+    })
+
+    it("honours both paid orders when the limit is lowered after both started, and records the overrun", async () => {
+      await promotion("RACE1", 2)
       const before = await overrunCount(knex(), 0)
       const c = await promoCart("RACE1")
       const d = await promoCart("RACE1")
 
-      // Both start while one use is left: both pass the pre-payment check.
+      // Both start while two uses are left: both pass the pre-payment check.
       const [sc, sd] = await Promise.all([start(c), start(d)])
       expect([sc.status, sd.status]).toEqual([200, 200])
+
+      // The limit is lowered under the two live checkouts (an admin edit),
+      // so the second paid completion runs over it.
+      const promotionModule = container.resolve(Modules.PROMOTION)
+      const [p] = await promotionModule.listPromotions({ code: ["RACE1"] })
+      await promotionModule.updatePromotions([{ id: p.id, limit: 1 }] as never)
+      expect(await counters("RACE1")).toEqual({ limit: 1, used: 0 })
       const paid = {
         [c]: sessionFor(sc.data.checkout_url).amount_total,
         [d]: sessionFor(sd.data.checkout_url).amount_total,
