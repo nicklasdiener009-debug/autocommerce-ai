@@ -25,9 +25,10 @@ jobs:
     name: changes (stack-ci)
     runs-on: ubuntu-latest
     timeout-minutes: 2
+    # Least privilege: read the PR's changed-file list for the path filter.
     permissions:
-      contents: read
-      pull-requests: read
+      contents: read # no checkout; kept explicit
+      pull-requests: read # gh api pulls/N/files
     outputs:
       code: ${{ steps.filter.outputs.code }}
     steps:
@@ -60,14 +61,14 @@ jobs:
     # Scratch services for the snapshot drift step (AG-015-31); throwaway, CI only.
     services:
       postgres:
-        image: postgres:16
+        image: postgres:16@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a # B143-06: pinned by digest (2026-12-13)
         env:
           POSTGRES_PASSWORD: ci-only
         ports: ["5432:5432"]
         options: >-
           --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
       redis:
-        image: redis:7
+        image: redis:7@sha256:6b645a37f49b0546582468706b32e71a8b7fbb5ba4583d0f9e27a8004716b738 # B143-06: pinned by digest (2026-12-13)
         ports: ["6379:6379"]
         options: >-
           --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 5s --health-retries 10
