@@ -19,6 +19,14 @@ for f in $files; do
   a=$(pid "$bo" "$old" "$f"); b=$(pid "$bn" "$new" "$f")
   if [ "$a" != "$b" ]; then echo "DIFF file=$f old=${a:-none} new=${b:-none}"; diffs=$((diffs+1)); fi
 done
+echo "--- final-state check: files the old head changed whose blob differs in the new head"
+echo "(a patch-id DIFF with none here only means main moved; blob-differs files with new==main landed on main, review the rest)"
+for f in $(git diff --name-only "$bo..$old"); do
+  a=$(git rev-parse -q "$old:$f" 2>/dev/null); b=$(git rev-parse -q "$new:$f" 2>/dev/null); m=$(git rev-parse -q "$main:$f" 2>/dev/null)
+  if [ "$a" != "$b" ]; then
+    if [ "$b" = "$m" ]; then echo "blob-differs file=$f new==main"; else echo "blob-differs file=$f new!=main"; fi
+  fi
+done
 echo "--- merge commits in $old..$new (conflict-resolution hunks via git show --cc)"
 for m in $(git rev-list --merges "$old..$new"); do
   n=$(git show --cc --format= "$m" | grep -c '^@@@')
