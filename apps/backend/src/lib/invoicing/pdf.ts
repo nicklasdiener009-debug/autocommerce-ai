@@ -15,6 +15,10 @@ type Copy = {
   number: string
   date: string
   supplyDate: string
+  /** B165-03 labels: goods shipped before issue / paid before shipping. */
+  deliveryDate: string
+  paymentDate: string
+  paymentNote: string
   order: string
   seller: string
   buyer: string
@@ -51,6 +55,10 @@ export const COPY: Record<InvoiceLocale, Copy> = {
     number: "Factuurnummer",
     date: "Factuurdatum",
     supplyDate: "Leveringsdatum",
+    deliveryDate: "Leveringsdatum (verzonden)",
+    paymentDate: "Datum vooruitbetaling",
+    paymentNote:
+      "Betaald voor levering; de verzenddatum staat in de verzendbevestiging.",
     order: "Bestelnummer",
     seller: "Verkoper",
     buyer: "Klant",
@@ -78,11 +86,18 @@ export const COPY: Record<InvoiceLocale, Copy> = {
   },
   "de-DE": {
     invoice: "Rechnung",
-    creditNote: "Gutschrift",
+    // Not "Gutschrift": in German VAT law that word means self-billing by the
+    // buyer (§14 Abs. 2 S. 2 UStG); BMF 25.10.2013 calls a seller's correction
+    // a "kaufmännische Gutschrift". The clearer heading is used (B162-05).
+    creditNote: "Rechnungskorrektur",
     draft: DRAFT_DE,
     number: "Rechnungsnummer",
     date: "Rechnungsdatum",
     supplyDate: "Leistungsdatum",
+    deliveryDate: "Lieferdatum (Versand)",
+    paymentDate: "Datum der Vorauszahlung",
+    paymentNote:
+      "Vor der Lieferung bezahlt; das Versanddatum steht in der Versandbestätigung.",
     order: "Bestellnummer",
     seller: "Verkäufer",
     buyer: "Kunde",
@@ -173,7 +188,14 @@ export function layoutOf(
   const meta: Row[] = [
     [c.number, h.number_text],
     [c.date, h.issued_at.slice(0, 10)],
-    [c.supplyDate, d.supply_date],
+    [
+      d.supply_date_kind === "delivery"
+        ? c.deliveryDate
+        : d.supply_date_kind === "payment"
+          ? c.paymentDate
+          : c.supplyDate,
+      d.supply_date,
+    ],
     [c.order, `#${d.order_display_id}`],
   ]
   if (d.original)
@@ -220,7 +242,12 @@ export function layoutOf(
       m(g.gross_minor),
     ]),
     totalRow: [c.total, m(d.net_minor), m(d.vat_minor), m(d.gross_minor)],
-    notes: [c.inclVat(d.currency), c.netNote, ...(draft ? [c.note] : [])],
+    notes: [
+      c.inclVat(d.currency),
+      c.netNote,
+      ...(d.supply_date_kind === "payment" ? [c.paymentNote] : []),
+      ...(draft ? [c.note] : []),
+    ],
   }
 }
 
