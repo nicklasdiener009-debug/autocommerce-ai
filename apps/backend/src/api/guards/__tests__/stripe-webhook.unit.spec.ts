@@ -14,6 +14,18 @@ jest.mock("../../../lib/checkout/cart-binding", () => ({
   flagAttention: (...a: unknown[]) => mockFlag(...a),
 }))
 
+// Real implementation by default; a test can stub one result to model a
+// notification store that is up (the unit scope has none, so the real one
+// answers "busy").
+const mockAlert = jest.fn()
+jest.mock("../../../modules/notifications/container", () => {
+  const actual = jest.requireActual("../../../modules/notifications/container")
+  return {
+    ...actual,
+    alertUnreconciled: (...a: unknown[]) => mockAlert(...a),
+  }
+})
+
 import { stripeWebhookGuard } from "../stripe-webhook"
 import { STRIPE_CHECKOUT_PROVIDER_ID } from "../../../lib/checkout/constants"
 
@@ -52,7 +64,10 @@ const ev = (id: string, type: string, obj: Record<string, unknown> = {}) => ({
   data: { object: session(obj) },
 })
 
-function world(sessions = [SESSION]) {
+function world(
+  sessions: Record<string, unknown>[] = [SESSION],
+  records: Record<string, unknown>[] = []
+) {
   const claimed = new Set<string>()
   const orderAccess = {
     // Atomic like the unique insert: the first caller wins.
@@ -62,6 +77,8 @@ function world(sessions = [SESSION]) {
       return true
     }),
     releaseStripeEvent: jest.fn(async (id: string) => void claimed.delete(id)),
+    listOrderAccesses: jest.fn(async () => records),
+    markAttention: jest.fn(async () => undefined),
   }
   const query = { graph: jest.fn(async () => ({ data: sessions })) }
   const logger = { info: jest.fn(), warn: jest.fn(), error: jest.fn() }
@@ -111,6 +128,13 @@ beforeEach(() => {
   mockVerify.mockReset()
   mockVerifyBinding.mockReset().mockResolvedValue({ ok: true })
   mockFlag.mockReset()
+  mockAlert
+    .mockReset()
+    .mockImplementation((...a: unknown[]) =>
+      jest
+        .requireActual("../../../modules/notifications/container")
+        .alertUnreconciled(...a)
+    )
   process.env.STRIPE_WEBHOOK_SECRET = "whsec_" + "test"
 })
 
@@ -195,11 +219,68 @@ describe("out-of-order delivery", () => {
     expect(cap.next).toHaveBeenCalledTimes(1)
   })
 
-  it("a capture whose payment session is gone is logged orphaned and not passed on", async () => {
-    const w = world([])
+  // B171-01 (IR-W2-231/236/246): a paid capture for a session Medusa no
+  // longer has is never passed on. Our cart known: session_gone, cart marked
+  // unreconciled, exception + operator alert; 500 (retry) while the
+  // notification store is unavailable. No cart of ours: orphaned, 200.
+  const logged = (w: ReturnType<typeof world>, level: "warn" | "error") =>
+    w.logger[level].mock.calls.map((c) => String(c[0])).join("\n")
+
+  it("a gone session for our cart: logged session_gone, exception + alert raised, not passed on", async () => {
+    const w = world([], [{ order_ref: "ref", cart_id: "cart_1" }])
+    mockAlert.mockResolvedValueOnce("sent")
     const r = await deliver(w, ev("evt_40", "checkout.session.completed"))
     expect(r.next).not.toHaveBeenCalled()
     expect(r.res.statusCode).toBe(200)
+    expect(r.res.body).toEqual({ received: true })
+    expect(logged(w, "error")).toMatch(/payment\.session_gone/)
+    expect(logged(w, "error")).toMatch(/cart_1/)
+    expect(w.orderAccess.listOrderAccesses).toHaveBeenCalledWith({
+      order_ref: "ref",
+    })
+    expect(w.orderAccess.markAttention).toHaveBeenCalledWith(
+      "cart_1",
+      "unreconciled"
+    )
+    expect(mockAlert).toHaveBeenCalledTimes(1)
+    expect(mockAlert).toHaveBeenCalledWith(
+      expect.anything(),
+      "payses_1",
+      "webhook_session_gone",
+      { cart_id: "cart_1", amount_cents: 2590 }
+    )
+    expect(w.orderAccess.releaseStripeEvent).not.toHaveBeenCalled()
+  })
+
+  it("a gone session for our cart while the alert store is unavailable: 500 unavailable (never bare), claim released, not passed on", async () => {
+    const w = world([], [{ order_ref: "ref", cart_id: "cart_1" }])
+    const r = await deliver(w, ev("evt_41", "checkout.session.completed"))
+    expect(r.next).not.toHaveBeenCalled()
+    expect(r.res.statusCode).toBe(500)
+    expect(r.res.body).toEqual({
+      code: "unavailable",
+      message: "Try again later",
+    })
+    expect(mockAlert).toHaveBeenCalledTimes(1)
+    expect(await mockAlert.mock.results[0].value).toBe("busy")
+    expect(logged(w, "error")).toMatch(/payment\.session_gone/)
+    expect(logged(w, "error")).not.toMatch(/webhook\.lookup_failed/)
+    expect(w.orderAccess.markAttention).toHaveBeenCalledWith(
+      "cart_1",
+      "unreconciled"
+    )
+    expect(w.orderAccess.releaseStripeEvent).toHaveBeenCalledWith("evt_41")
+  })
+
+  it("a gone session no cart of ours knows: logged orphaned, 200, no alert, not passed on", async () => {
+    const w = world([])
+    const r = await deliver(w, ev("evt_42", "checkout.session.completed"))
+    expect(r.next).not.toHaveBeenCalled()
+    expect(r.res.statusCode).toBe(200)
+    expect(r.res.body).toEqual({ received: true })
+    expect(logged(w, "warn")).toMatch(/payment\.orphaned/)
+    expect(mockAlert).not.toHaveBeenCalled()
+    expect(w.orderAccess.markAttention).not.toHaveBeenCalled()
   })
 
   it("a livemode event is never captured: passed on as not supported, no lookup", async () => {

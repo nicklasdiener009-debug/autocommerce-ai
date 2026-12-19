@@ -23,6 +23,7 @@ import {
   stripeWebhookSecret,
   stripeWebhookSecretPrevious,
 } from "../../modules/stripe-checkout/guard"
+import { alertUnreconciled } from "../../modules/notifications/container"
 
 export const STRIPE_WEBHOOK_PATH =
   "/hooks/payment/stripe-checkout_stripe-checkout"
@@ -144,8 +145,16 @@ const EVENT_ID = /^evt_[A-Za-z0-9_]{1,200}$/
  *    event bus;
  * 2. Stripe event ID already claimed in the order_access module: 200, nothing
  *    else happens (duplicate or concurrent delivery);
- * 3. a paid event for a payment session Medusa no longer has: logs
+ * 3. a paid event for a payment session Medusa no longer has and no cart of
+ *    ours knows (no order access record for its order_ref): logs
  *    `payment.orphaned`, 200, nothing else happens;
+ * 3b. a paid event for a payment session Medusa deleted (a reprice or
+ *    refresh replaced it; Medusa hard-deletes it) whose order_ref names one
+ *    of our carts (B171-01): the customer paid and no order can follow, so
+ *    it logs `payment.session_gone`, marks the cart unreconciled and raises
+ *    the operator alert plus the payment_uncertain ops exception
+ *    (deduplicated per session); 200 once recorded, 500 (Stripe retries)
+ *    when the notification store is unavailable;
  * 4. a paid event whose amount differs from the Medusa session amount: logs
  *    `payment.amount_mismatch`, 200, nothing else happens;
  * 4b. a paid event whose cart no longer matches the binding stored at
@@ -302,12 +311,56 @@ export async function stripeWebhookGuard(
       ) as unknown as Query
       const { data } = await query.graph({
         entity: "payment_session",
-        fields: ["id", "provider_id", "amount", "currency_code", "data"],
+        fields: [
+          "id",
+          "provider_id",
+          "amount",
+          "currency_code",
+          "data",
+          "deleted_at",
+        ],
         filters: { id: mapped.session_id },
+        withDeleted: true,
       })
       const session = data[0]
-      if (!session || session.provider_id !== STRIPE_CHECKOUT_PROVIDER_ID) {
+      if (session && session.provider_id !== STRIPE_CHECKOUT_PROVIDER_ID) {
         log("warn", "payment.orphaned", fields)
+        res.status(200).json({ received: true })
+        return
+      }
+      if (!session || session.deleted_at) {
+        // B171-01: paid, but the session was replaced. Never silence: Medusa
+        // cannot authorize a deleted session, so no order will ever follow.
+        const [record] =
+          typeof mapped.order_ref === "string"
+            ? await orderAccess.listOrderAccesses({
+                order_ref: mapped.order_ref,
+              })
+            : []
+        const cartId: unknown = session?.data?.cart_id ?? record?.cart_id
+        if (typeof cartId !== "string") {
+          log("warn", "payment.orphaned", fields)
+          res.status(200).json({ received: true })
+          return
+        }
+        log("error", "payment.session_gone", { ...fields, cart_id: cartId })
+        await orderAccess
+          .markAttention(cartId, "unreconciled")
+          .catch(() =>
+            log("error", "attention.mark_failed", { cart_id: cartId })
+          )
+        const raised = await alertUnreconciled(
+          req.scope as any,
+          mapped.session_id!,
+          "webhook_session_gone",
+          { cart_id: cartId, amount_cents: mapped.amount_cents ?? null }
+        )
+        if (raised === "busy") {
+          res
+            .status(500)
+            .json({ code: "unavailable", message: "Try again later" })
+          return
+        }
         res.status(200).json({ received: true })
         return
       }

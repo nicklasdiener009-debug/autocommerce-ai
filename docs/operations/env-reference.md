@@ -9,6 +9,7 @@ Every environment variable read by the backend and storefront source. A test (`s
 |---|---|---|
 | `AC_E2E_FIXTURES` | `apps/backend/src/workflows/marketing-ops/sources.ts` | see source and go-live checklist |
 | `AC_ENVIRONMENT` | `apps/backend/src/lib/ops/governance-port.ts` | environment label shown to the owner |
+| `AC_EVENTS_QUEUE` | `apps/backend/medusa-config.ts` | test-only: per-process event-bus queue name for integration runs; leave unset in production |
 | `ADMIN_CORS` | `apps/backend/medusa-config.ts` | see source and go-live checklist |
 | `ADMIN_SESSION_TTL_HOURS` | `apps/backend/src/lib/auth/ttl.ts` | admin session cookie lifetime, 1-24 h, default 8 (B119-03) |
 | `AI_BUDGET_EUR` | `apps/backend/src/lib/ai/index.ts` | see source and go-live checklist |
