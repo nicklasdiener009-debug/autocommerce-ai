@@ -56,6 +56,7 @@ Every environment variable read by the backend and storefront source. A test (`s
 | `REDIS_URL` | `apps/backend/src/api/ready/route.ts` | required in production (locking, rate limits, queues) |
 | `REFUND_RECONCILE_SETTLE_MS` | `apps/backend/src/lib/post-purchase/refunds.ts` | see source and go-live checklist |
 | `RESEARCH_RULES_JSON` | `apps/backend/src/lib/research/rules.ts` | see source and go-live checklist |
+| `RETENTION_ORDER_EMAIL_YEARS` | `apps/backend/src/lib/retention/policy.ts` | years the order e-mail is kept for fiscal retention before anonymisation (per market policy) |
 | `SEED_SECOND_STORE` | `apps/backend/src/scripts/seed-demo.ts` | see source and go-live checklist |
 | `SMTP_HOST` | `apps/backend/src/lib/marketing-ops/mail-boot.ts` | see source and go-live checklist |
 | `SMTP_PASSWORD` | `apps/backend/src/modules/notifications/providers/email/options.ts` | secret; never commit |
