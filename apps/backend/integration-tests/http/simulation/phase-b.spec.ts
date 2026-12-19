@@ -918,8 +918,19 @@ medusaIntegrationTestRunner({
         ).data.trace.supplier_orders
         expect(trace).toHaveLength(1)
         expect(connector().sendCount(trace[0].idempotency_key)).toBe(1)
-        const detail = (await aget(`${OO}/${c.order_id}?store_id=${STORE_A}`))
-          .data
+        // A notice is dispatched after the order row reaches `fulfilled`
+        // (sweep or subscriber), and `effect_mode` is written only when the
+        // attempt finishes. Wait for the real condition (no notice still
+        // pending or sending), then assert the mode on every notice.
+        const settled = await waitFor(async () => {
+          const d = (await aget(`${OO}/${c.order_id}?store_id=${STORE_A}`)).data
+          return d.notices.every(
+            (n: any) => n.status !== "pending" && n.status !== "sending"
+          )
+            ? d
+            : null
+        })
+        const detail = settled
         const to = detail.transitions.map((t: any) => t.to)
         expect(new Set(to).size).toBe(to.length)
         expect(to).toEqual(
