@@ -54,6 +54,20 @@ describe("refund cap of a return (B119-08 D1)", () => {
     ).toEqual({ lines_minor: 333, shipping_minor: 0, max_minor: 333 })
   })
 
+  it("phase-b B-04 shape: 1 of 2 mugs (2 x 12.95 + 4.95 shipping, captured 30.85) caps at 12.95, so half the capture (15.42) is refused", () => {
+    const cap = returnRefundCap({
+      ordered: [{ order_line_id: "mug", quantity: 2, total_minor: 2590 }],
+      shipping_total_minor: 495,
+      earlier: [],
+      lines: [{ order_line_id: "mug", quantity: 1 }],
+    })
+    expect(cap).toEqual({
+      lines_minor: 1295,
+      shipping_minor: 0,
+      max_minor: 1295,
+    })
+    expect(Math.floor((2590 + 495) / 2)).toBeGreaterThan(cap.max_minor)
+  })
   it("successive returns of a line add up to its total exactly; the completing return adds shipping once", () => {
     const r1 = [{ order_line_id: "a", quantity: 1 }]
     const r2 = [
