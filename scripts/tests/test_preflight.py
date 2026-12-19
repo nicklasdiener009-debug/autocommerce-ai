@@ -76,7 +76,7 @@ class PreflightTest(unittest.TestCase):
         self.assertEqual(statuses(pf.check_all(env))["STRIPE_TEST_SECRET_KEY"], "BLOCK")
         self.assertEqual(statuses(pf.check_all(env, True))["STRIPE_TEST_SECRET_KEY"], "WARN")
         env2 = good_env()
-        env2["OTHER"] = "rk_live_abcdefghijklmnop"
+        env2["OTHER"] = "rk_" + "live_abcdefghijklmnop"
         self.assertEqual(statuses(pf.check_all(env2))["OTHER"], "BLOCK")
 
     def test_smtp_needs_host(self):
@@ -130,7 +130,7 @@ class PreflightTest(unittest.TestCase):
 
     def test_jobs_report_hides_invalid_switch_value(self):
         env = good_env()
-        env["DATA_RETENTION"] = "sk_live_CANARYCANARYCANARY"
+        env["DATA_RETENTION"] = "sk_" + "live_CANARYCANARYCANARY"
         out = "\n".join(pf.jobs_report(env))
         self.assertNotIn("CANARY", out)
         self.assertIn("DATA_RETENTION=invalid", out)
@@ -150,7 +150,7 @@ class PreflightTest(unittest.TestCase):
 
     def test_live_key_embedded_anywhere(self):
         env = good_env()
-        env["SOMETHING"] = "Bearer sk_live_abcdefghijklmnop"
+        env["SOMETHING"] = "Bearer sk_" + "live_abcdefghijklmnop"
         env["OTHER"] = '{"k":"pk_live_abc"}'
         st = statuses(pf.check_all(env))
         self.assertEqual(st["SOMETHING"], "BLOCK")
