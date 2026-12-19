@@ -12,6 +12,33 @@ export const FREE_SHIPPING_FROM_MINOR: Readonly<Record<Locale, number>> = {
   de: 5000,
 }
 
+/**
+ * B172-06: a market is offered (market chooser, language switch) only with an
+ * enabled shipping rate. Copy of the backend's `SHIPPING_RATES[*].enabled`; a
+ * missing entry means disabled. `__tests__/market-purchasable.test.ts` fails on drift.
+ */
+export const MARKET_SHIPPING_ENABLED: Readonly<Record<string, boolean>> = {
+  nl: true,
+  de: true,
+}
+
+export function isMarketPurchasable(
+  market: string,
+  enabled: Readonly<Record<string, boolean>> = MARKET_SHIPPING_ENABLED
+): boolean {
+  return (
+    Object.prototype.hasOwnProperty.call(enabled, market) &&
+    enabled[market] === true
+  )
+}
+
+export function purchasableLocales<T extends string>(
+  all: readonly T[],
+  enabled: Readonly<Record<string, boolean>> = MARKET_SHIPPING_ENABLED
+): T[] {
+  return all.filter((m) => isMarketPurchasable(m, enabled))
+}
+
 /** The threshold as the hint shows it: "50", or "49,50" / "49.50" with cents. */
 export function freeShippingAmount(locale: Locale): string {
   const minor = FREE_SHIPPING_FROM_MINOR[locale]

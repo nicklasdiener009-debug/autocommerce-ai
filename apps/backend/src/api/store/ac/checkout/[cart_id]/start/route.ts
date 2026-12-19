@@ -65,6 +65,7 @@ import {
   sameAddress,
 } from "../../../validation"
 import { startCartLimiter, startIpLimiter } from "../../../rate-limits"
+import { isMarketPurchasable } from "../../../../../../lib/markets/shipping"
 import { assertStoreActive } from "../../../../../../lib/checkout/store-active"
 import { resolveReturnBase, StoreReturnUrlError } from "../../return-url"
 import {
@@ -154,6 +155,13 @@ async function validateCart(
     cart.region?.currency_code !== "eur"
   ) {
     throw new CheckoutError("unsupported_country", "Market not supported")
+  }
+  // B172-06: no enabled shipping rate, no purchase.
+  if (!isMarketPurchasable(regionCountry)) {
+    throw new CheckoutError(
+      "market_not_purchasable",
+      "No shipping rate is enabled for this market"
+    )
   }
   if (!cart.items?.length) {
     throw new CheckoutError("invalid_cart", "Cart is empty")

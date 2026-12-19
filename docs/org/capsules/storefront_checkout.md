@@ -17,6 +17,8 @@ Last verified: 33cb9017 (PR 120 head, branch claude/prompt-009-015-wave-2c). Pat
 - Shipping shown before the order button (B114-15); a11y checks in B114-07/B124-04.
 - Owner must set ORDER_LINK_SECRET and LEGAL_SELLER_* before launch.
 
+- Fail-closed markets (B172-06): a country without an enabled `SHIPPING_RATES[c].enabled` is refused with 422 `market_not_purchasable` (guard api/guards/market-purchasable.ts on carts, line-items, shipping-methods; checkout start route repeats it); storefront hides it via `MARKET_SHIPPING_ENABLED` (apps/storefront/lib/shipping.ts, drift test); admin GET /admin/ac/markets/shipping lists disabled markets and reason.
+
 ## Test commands
 - Targeted: `cd apps/backend && TEST_TYPE=unit NODE_OPTIONS=--experimental-vm-modules npx jest --runInBand ` (path under apps/backend)
 - Scope: apps/storefront (pnpm --filter storefront test) and src/api/store/__tests__

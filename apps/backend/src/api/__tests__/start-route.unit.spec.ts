@@ -10,6 +10,7 @@ import { ORDER_ACCESS_MODULE } from "../../modules/order-access"
 import { PAYMENT_PENDING_MESSAGE } from "../../modules/stripe-checkout/errors"
 import { closeRateLimitRedis } from "../../lib/rate-limit/redis"
 import { evaluatePriceFloor } from "../../lib/store-pricing/price-floor"
+import { isMarketPurchasable } from "../../lib/markets/shipping"
 
 /**
  * R-032: the checkout start route's error and fallback branches, with Medusa's
@@ -31,6 +32,17 @@ jest.mock("../../lib/store-pricing/price-floor", () => ({
   loadPriceFloorInput: jest.fn(async () => ({})),
   evaluatePriceFloor: jest.fn(() => null),
 }))
+// B172-06: the market gate has its own unit spec (lib/markets); the real
+// check runs here unless a test turns a market off for one call.
+jest.mock("../../lib/markets/shipping", () => {
+  const actual = jest.requireActual("../../lib/markets/shipping")
+  return {
+    ...actual,
+    isMarketPurchasable: jest.fn((...args: unknown[]) =>
+      (actual.isMarketPurchasable as (...a: unknown[]) => boolean)(...args)
+    ),
+  }
+})
 // The paused/archived store check (AG-014-02) has its own unit test
 // (lib/checkout/__tests__/store-active.unit.spec.ts); here every store is open.
 jest.mock("../../lib/checkout/store-active", () => ({
@@ -647,6 +659,16 @@ describe("start: validation codes", () => {
     expect(JSON.stringify(world.logger.warn.mock.calls)).toContain(
       "start.below_store_price"
     )
+    expect(mockFlows.createSessions).not.toHaveBeenCalled()
+    expect(world.orderAccess.rotateToken).not.toHaveBeenCalled()
+  })
+
+  it("a market without an enabled shipping rate is refused (B172-06), nothing is started", async () => {
+    setup([validCart()])
+    ;(isMarketPurchasable as jest.Mock).mockReturnValueOnce(false)
+    const r = await start()
+    expect(r.code).toBe(400)
+    expect(r.body.code).toBe("market_not_purchasable")
     expect(mockFlows.createSessions).not.toHaveBeenCalled()
     expect(world.orderAccess.rotateToken).not.toHaveBeenCalled()
   })
