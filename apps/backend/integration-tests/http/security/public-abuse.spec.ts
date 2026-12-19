@@ -198,11 +198,13 @@ medusaIntegrationTestRunner({
       expect((await reset()).status).toBe(429)
       delete process.env.AUTH_IP_RATE_LIMIT
 
+      // A password that passes the AG-015 password policy (min 12, not common),
+      // so the register calls reach the identifier limiter.
       process.env.AUTH_IDENTIFIER_RATE_LIMIT = "1"
       const register = () =>
         api.post(
           "/auth/customer/emailpass/register",
-          { email: `r-${email}`, password: "pw-" + ipSeq },
+          { email: `r-${email}`, password: "Vq7-registr8-" + ipSeq },
           { ...ok, headers: { "x-forwarded-for": nextIp() } }
         )
       // The first creates the identity (not a failure); the second fails

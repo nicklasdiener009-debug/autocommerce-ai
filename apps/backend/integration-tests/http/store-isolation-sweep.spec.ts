@@ -159,6 +159,7 @@ const GLOBAL_READS = new Set([
   "/admin/ac/suppliers/products/[link_id]",
   "/admin/ac/suppliers/quality",
   "/admin/ac/suppliers/research-export",
+  "/admin/ac/suppliers/stock-holds", // B130-08: supplier feed holds, counts only, no store data
   "/admin/ac/suppliers/runs/[run_id]",
 ])
 

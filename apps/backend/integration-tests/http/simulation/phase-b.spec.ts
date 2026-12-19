@@ -783,10 +783,16 @@ medusaIntegrationTestRunner({
         const c = await paidOrder("DEMO-MUG-STD", 2)
         const { data } = await query().graph({
           entity: "order",
-          fields: ["items.id"],
+          fields: ["items.id", "items.unit_price"],
           filters: { id: c.order_id },
         })
         const line_id = data[0].items[0].id as string
+        // B119-08: a return-linked refund is capped at what the returned
+        // unit was paid (no shipping on a partial return); its unit price
+        // never exceeds that.
+        const unitPaidMinor = Math.round(
+          Number(data[0].items[0].unit_price) * 100
+        )
         const created = await rpost("/returns", {
           store_id: STORE_A,
           order_id: c.order_id,
@@ -825,7 +831,10 @@ medusaIntegrationTestRunner({
           (await tr("received", { evidence_ref: "scan:sim-1" })).data
             .return_request.status
         ).toBe("received")
-        const amount = Math.floor((await capturedMinor(c.order_id)) / 2)
+        const amount = Math.min(
+          unitPaidMinor,
+          Math.floor((await capturedMinor(c.order_id)) / 2)
+        )
         const refund = await rpost(
           "/refunds",
           refundBody(c.order_id, amount, {
@@ -870,7 +879,13 @@ medusaIntegrationTestRunner({
         expect(r.data.assessment).toMatchObject({
           order_id: order.id,
           decision: "risk_review",
-          reasons: ["address_mismatch", "high_value"],
+          // B135-03: a first order from a new e-mail above the
+          // new-customer threshold adds new_customer_high_value.
+          reasons: [
+            "new_customer_high_value",
+            "address_mismatch",
+            "high_value",
+          ],
         })
         expect(JSON.stringify(r.data.assessment)).not.toContain("example.test")
         const opened = (await exceptionsOf("risk_review", STORE_A)).filter(
