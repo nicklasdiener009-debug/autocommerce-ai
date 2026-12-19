@@ -87,6 +87,10 @@ import { preReleaseCancelStock } from "./guards/stock-release-cancel"
 import { orderMoneyLock } from "./guards/order-money-lock"
 import { refuseHeldPaymentRefund } from "./guards/refund-hold"
 import { guestCustomerLock } from "./guards/guest-customer-lock"
+import {
+  CUSTOMER_ACCOUNT_PATHS,
+  refuseCustomerAccounts,
+} from "./guards/customer-accounts"
 import { storeResponseFilter } from "./guards/store-response-filter"
 import { READY_PATH, readyRateLimit } from "./ready/shared"
 import {
@@ -656,6 +660,12 @@ export default defineMiddlewares({
       matcher: "/store/carts/:id/line-items",
       middlewares: [capCartLines],
     },
+    // Guest checkout only (D-016, B182-01): customer accounts answer 404
+    // before the auth limits and any database read.
+    ...CUSTOMER_ACCOUNT_PATHS.map((matcher) => ({
+      matcher,
+      middlewares: [refuseCustomerAccounts],
+    })),
     ...[
       "/auth/:actor_type/:auth_provider",
       "/auth/:actor_type/:auth_provider/register",
