@@ -254,6 +254,39 @@ moduleIntegrationTestRunner<OrderOpsModuleService>({
       deps = build()
     })
 
+    it("B167-04: holds a paid order without calling a supplier in outage, uncounted, then submits once it ends", async () => {
+      facts.set("order_out1", fact("order_out1"))
+      let outage: Date | null = new Date(now.getTime() - 20 * 60_000)
+      deps = build({
+        supplier: {
+          ...build().supplier,
+          outage: async (id) => (id === "sup_sim" ? outage : null),
+        },
+      })
+      expect((await ingestOrder(deps, { order_id: "order_out1" })).status).toBe(
+        "routed"
+      )
+      expect(supplier.submits).toBe(0)
+      const held = await service.get("order_out1", STORE)
+      expect(held.attempts).toBe(0)
+      // backoff = half the outage so far (10 min), within 1..15 min
+      const wait = held.next_attempt_at!.getTime() - now.getTime()
+      expect(wait).toBeGreaterThanOrEqual(10 * 60_000 - 1_000)
+      expect(wait).toBeLessThanOrEqual(10 * 60_000 + 1_000)
+      for (let i = 0; i < 3; i++) {
+        await dueNow("order_out1")
+        await advanceOrder(deps, { order_id: "order_out1" })
+      }
+      expect(supplier.submits).toBe(0)
+      expect((await service.get("order_out1", STORE)).attempts).toBe(0)
+      outage = null
+      await dueNow("order_out1")
+      expect(
+        (await advanceOrder(deps, { order_id: "order_out1" })).status
+      ).toBe("in_fulfilment")
+      expect(supplier.submits).toBe(1)
+    })
+
     it("runs a paid order to completed and sends each fulfilment notice exactly once", async () => {
       facts.set("order_h1", fact("order_h1"))
       expect((await ingestOrder(deps, { order_id: "order_h1" })).status).toBe(
