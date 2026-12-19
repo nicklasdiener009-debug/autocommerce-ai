@@ -60,6 +60,14 @@ medusaIntegrationTestRunner({
         { ...ok, ...admin }
       )
 
+    /** B127-07: default handles are random, so tests look them up. */
+    async function importedHandle(source: string, ext: string) {
+      const p = (await productsOf(source)).find(
+        (x: any) => x.external_id === `${source}:${ext}`
+      )
+      return p!.handle as string
+    }
+
     async function productsOf(source: string) {
       const query = container.resolve(ContainerRegistrationKeys.QUERY)
       const { data } = await query.graph({
@@ -249,7 +257,14 @@ medusaIntegrationTestRunner({
         })
 
         // Storefront view: the published product shows in NL with its price; the draft never does.
-        const handle = "imp-first-src-first-src-ds-1001"
+        const imported = await productsOf("first-src")
+        const handleFor = (ext: string) =>
+          imported.find((p: any) => p.external_id === `first-src:${ext}`)!
+            .handle as string
+        const handle = handleFor("first-src-DS-1001")
+        // B127-07: the default handle never carries the source or supplier id.
+        for (const p of imported)
+          expect(p.handle).not.toMatch(/first-src|ds-100/)
         const nl = await storeGet(
           `/store/products?handle=${handle}&region_id=${seed.region_ids.nl}&fields=*variants.calculated_price`
         )
@@ -265,7 +280,7 @@ medusaIntegrationTestRunner({
         )
         expect(de.data.products[0].title).toBe("Import-Testbecher")
         const draft = await storeGet(
-          `/store/products?handle=imp-first-src-first-src-ds-1002`
+          `/store/products?handle=${handleFor("first-src-DS-1002")}`
         )
         expect(draft.data.products).toHaveLength(0)
         expect(await stockOf("FIRST-SRC-DS-1001-WHT")).toBe(25)
@@ -346,7 +361,7 @@ medusaIntegrationTestRunner({
         )
         expect(price(p)).toBe(11.5)
         const nl = await storeGet(
-          `/store/products?handle=imp-upd-src-upd-src-ds-1001&region_id=${seed.region_ids.nl}`
+          `/store/products?handle=${await importedHandle("upd-src", "upd-src-DS-1001")}&region_id=${seed.region_ids.nl}`
         )
         expect(nl.data.products[0].title).toBe("Import-testbeker (nieuw)")
         // Variants absent from a later feed are kept.
@@ -441,7 +456,7 @@ medusaIntegrationTestRunner({
         expect(failed.status).toBe("draft")
         expect(channelsOf(failed)).toEqual([])
         const hidden = await storeGet(
-          `/store/products?handle=imp-fail-src-fail-src-ds-1001&region_id=${seed.region_ids.nl}`
+          `/store/products?handle=${await importedHandle("fail-src", "fail-src-DS-1001")}&region_id=${seed.region_ids.nl}`
         )
         expect(hidden.data.products).toHaveLength(0)
 
@@ -454,7 +469,7 @@ medusaIntegrationTestRunner({
         expect(second.data.report.records[1].action).toBe("unchanged")
         expect(await productsOf("fail-src")).toHaveLength(2)
         const nl = await storeGet(
-          `/store/products?handle=imp-fail-src-fail-src-ds-1001&region_id=${seed.region_ids.nl}`
+          `/store/products?handle=${await importedHandle("fail-src", "fail-src-DS-1001")}&region_id=${seed.region_ids.nl}`
         )
         expect(nl.data.products[0].title).toBe("Import-testbeker")
         const repaired = (await productsOf("fail-src")).find((x) =>
@@ -564,7 +579,7 @@ medusaIntegrationTestRunner({
         expect(p2.status).toBe("draft")
         expect(channelsOf(p2)).toEqual([])
         const nl = await storeGet(
-          `/store/products?handle=imp-link-src-link-src-ds-1001&region_id=${seed.region_ids.nl}`
+          `/store/products?handle=${await importedHandle("link-src", "link-src-DS-1001")}&region_id=${seed.region_ids.nl}`
         )
         expect(nl.data.products).toHaveLength(1)
 

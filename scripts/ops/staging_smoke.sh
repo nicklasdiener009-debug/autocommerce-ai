@@ -6,19 +6,23 @@
 # fake secrets, Stripe is NOT configured (no key, no webhook, no network
 # calls to Stripe), and nothing is deployed. Docs: docs/operations/staging-bootstrap.md
 #
-# Usage: scripts/ops/staging_smoke.sh [--keep] [--skip-build]
+# Usage: scripts/ops/staging_smoke.sh [--keep] [--skip-build] [--fixture-stripe]
 #   --keep        leave the stack running afterwards (default: remove it, volumes too)
+#   --fixture-stripe  implies --keep; after the checks start the Stripe FIXTURE (test only, see
+#                 scripts/ops/rehearsal_fixture.sh) so a launch rehearsal can pay without Stripe
 #   --skip-build  reuse the backend image autocommerce-backend:smoke (the storefront is
 #                 always rebuilt: it bakes in the publishable key, which is new on every run)
 # Env: DOCKER_EXTRA_CA=/path/ca.pem   CA bundle for builds behind a TLS-intercepting proxy
+#      DOCKER_BUILD_PROXY=http://host:port  build-time proxy (host network), never baked into the image
 #      SMOKE_DIR=/path                work dir, must not exist yet (default: mktemp); removed unless --keep
 set -euo pipefail
 
-KEEP=0; SKIP_BUILD=0
+KEEP=0; SKIP_BUILD=0; FIXTURE=0
 for a in "$@"; do
   case "$a" in
     --keep) KEEP=1 ;;
     --skip-build) SKIP_BUILD=1 ;;
+    --fixture-stripe) FIXTURE=1; KEEP=1 ;;
     *) echo "unknown argument: $a" >&2; exit 2 ;;
   esac
 done
@@ -72,6 +76,12 @@ ok "docker daemon, curl, openssl, ports 8000/9000/8025 free"
 step "1. Build images (from the clean checkout at $(git -C "$REPO" rev-parse --short HEAD))"
 SECRET_ARGS=()
 [ -n "${DOCKER_EXTRA_CA:-}" ] && SECRET_ARGS=(--secret "id=extra_ca,src=$DOCKER_EXTRA_CA")
+# Behind a local egress proxy (cloud sessions): DOCKER_BUILD_PROXY=http://127.0.0.1:PORT
+# builds on the host network and passes the proxy to RUN steps (not stored in the image).
+if [ -n "${DOCKER_BUILD_PROXY:-}" ]; then
+  SECRET_ARGS+=(--network host --build-arg "HTTPS_PROXY=$DOCKER_BUILD_PROXY" --build-arg "HTTP_PROXY=$DOCKER_BUILD_PROXY" \
+    --build-arg "https_proxy=$DOCKER_BUILD_PROXY" --build-arg "http_proxy=$DOCKER_BUILD_PROXY")
+fi
 if [ "$SKIP_BUILD" = 0 ]; then
   docker build ${SECRET_ARGS[@]+"${SECRET_ARGS[@]}"} -f "$REPO/apps/backend/Dockerfile" -t "$BACKEND_IMAGE" "$REPO" >"$SMOKE_DIR/backend-build.log" 2>&1 \
     || die "backend image build failed (log: $SMOKE_DIR/backend-build.log)"
@@ -91,8 +101,11 @@ cp "$REPO/docker-compose.staging.yml" "$REPO/Caddyfile.staging" "$SMOKE_DIR/"
   sed -e "s/REPLACE_POSTGRES_PASSWORD/$(cat secrets/postgres_password)/" \
       -e "s/REPLACE_REDIS_PASSWORD/$(cat secrets/redis_password)/" \
       "$REPO/docs/operations/staging/staging.env.example" > staging.env
-  for v in JWT_SECRET COOKIE_SECRET AUTH_MFA_ENCRYPTION_KEY PII_HASH_SECRET ORDER_LINK_SECRET; do
-    sed -i "s/^$v=.*/$v=$(openssl rand -hex 32)/" staging.env
+  # Every REPLACE_RANDOM_64_HEX placeholder gets its own fresh value, so a
+  # secret added to the example later is covered too (B131-04: the run
+  # failed on CHECKOUT_RETURN_SECRET, added after this list was written).
+  while grep -q 'REPLACE_RANDOM_64_HEX' staging.env; do
+    sed -i "0,/REPLACE_RANDOM_64_HEX/s//$(openssl rand -hex 32)/" staging.env
   done
   # No Stripe at all in the smoke run (checkout is out of scope here).
   sed -i '/^STRIPE_TEST_SECRET_KEY=/d; /^STRIPE_WEBHOOK_SECRET=/d' staging.env
@@ -170,11 +183,47 @@ P1=$(store_products "$PK"); P2=$(store_products "$PK2")
 [ "$(code http://127.0.0.1:8000/nl)" = 200 ] && ok "storefront /nl 200" || bad "storefront /nl"
 [ "$(code http://127.0.0.1:8000/de)" = 200 ] && ok "storefront /de 200" || bad "storefront /de"
 [ "$(code http://127.0.0.1:8025/)" = 200 ] && ok "mail catcher UI 200" || bad "mail catcher UI"
-dc logs worker 2>&1 | grep -q "Server is ready" && ok "worker started (Server is ready, worker mode)" || bad "worker did not log ready"
+# Worker mode has no HTTP server and may not print "Server is ready" (B181-07 G1): it is
+# up when its container is healthy, or when it logs readiness or has started processing events.
+WSTATE="$(docker inspect -f '{{.State.Health.Status}}' "${PROJECT}-worker-1" 2>/dev/null || true)"
+{ [ "$WSTATE" = healthy ] || dc logs worker 2>&1 | grep -qiE "Server is ready|Processing .* subscribers"; } \
+  && ok "worker started (healthy or processing events, worker mode)" || bad "worker did not start (health: ${WSTATE:-unknown})"
 [ "$(dc --profile mail ps --format '{{.Service}} {{.State}}' | grep -c ' running')" = 7 ] && ok "all 7 containers running (incl. mailpit)" || bad "a container is not running"
 RESTARTS=$(for c in $(dc --profile mail ps -q); do docker inspect -f '{{.RestartCount}}' "$c"; done | awk '{s+=$1} END{print s+0}')
 [ "$RESTARTS" = 0 ] && ok "restart count 0 (incl. mailpit)" || bad "containers restarted $RESTARTS times"
 
+step "7. Container hardening (B131-04)"
+for IMG in "$BACKEND_IMAGE" "$STOREFRONT_IMAGE"; do
+  [ "$(docker run --rm --entrypoint id "$IMG" -u)" != 0 ] && ok "$IMG runs as non-root" || bad "$IMG runs as root"
+  docker run --rm --entrypoint sh "$IMG" -c 'test ! -w /app && test ! -w /app/package.json' \
+    && ok "$IMG code not writable by the runtime user" || bad "$IMG code writable by the runtime user"
+  # No secret-looking values baked into layers or the image environment.
+  if { docker history --no-trunc --format '{{.CreatedBy}}' "$IMG"; docker image inspect -f '{{json .Config.Env}}' "$IMG"; } \
+    | grep -Eiq 'sk_(test|live)_|rk_(test|live)_|whsec_|(PASSWORD|SECRET)=[^"$ ]'; then
+    bad "$IMG has a secret-looking value in a layer or ENV"
+  else ok "$IMG: no secrets in layers or ENV"; fi
+  [ -n "$(docker image inspect -f '{{if .Config.Healthcheck}}yes{{end}}' "$IMG")" ] \
+    && ok "$IMG has a HEALTHCHECK" || bad "$IMG has no HEALTHCHECK"
+done
+for svc in backend worker storefront caddy; do
+  c=$(dc --profile mail ps -q "$svc")
+  [ "$(docker inspect -f '{{.HostConfig.ReadonlyRootfs}}' "$c")" = true ] \
+    && ok "$svc root file system read-only" || bad "$svc root file system writable"
+done
+for c in $(dc --profile mail ps -q); do
+  n=$(docker inspect -f '{{.Name}}' "$c")
+  [ "$(docker inspect -f '{{.HostConfig.LogConfig.Type}} {{index .HostConfig.LogConfig.Config "max-size"}}' "$c")" = "json-file 10m" ] \
+    && ok "$n log rotation (json-file 10m)" || bad "$n log rotation missing"
+  [ "$(docker inspect -f '{{.HostConfig.Memory}}' "$c")" != 0 ] && ok "$n memory limit" || bad "$n no memory limit"
+  [ "$(docker inspect -f '{{.HostConfig.PidsLimit}}' "$c")" -gt 0 ] 2>/dev/null && ok "$n pids limit" || bad "$n no pids limit"
+  [ "$(docker inspect -f '{{index .HostConfig.SecurityOpt 0}}' "$c")" = "no-new-privileges:true" ] \
+    && ok "$n no-new-privileges" || bad "$n may gain privileges"
+done
+
 echo
 echo "RESULT: $PASS passed, $FAIL failed"
-[ "$FAIL" = 0 ] && echo "STAGING SMOKE OK" || { echo "STAGING SMOKE FAILED" >&2; exit 1; }
+[ "$FAIL" = 0 ] || { echo "STAGING SMOKE FAILED" >&2; exit 1; }
+echo "STAGING SMOKE OK"
+if [ "$FIXTURE" = 1 ]; then
+  "$REPO/scripts/ops/rehearsal_fixture.sh" start "$SMOKE_DIR"
+fi

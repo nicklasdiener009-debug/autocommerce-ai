@@ -33,6 +33,10 @@ import {
 } from "../supplier-orders/sources"
 import { resolveExceptionPort, supplierOrders } from "../supplier-orders/steps"
 import { DEAD } from "./rules"
+import { outageSince, type OutageView } from "../../lib/supplier/outage"
+
+/** PIPELINE_MODULES.registry (lib/supplier/orchestrator/wiring.ts); not imported to keep order-ops light. */
+const SUPPLIER_REGISTRY_MODULE = "supplier"
 
 /**
  * Everything the order operations flows reach, behind one object so unit
@@ -71,6 +75,12 @@ export type OrderOpsDeps = {
       supplier_order_id: string
       store_id: string
     }): Promise<unknown>
+    /**
+     * B167-04: start of the supplier's current outage, or null. While set,
+     * the sweep does not call the connector (no attempt used up). Optional:
+     * without it every submission goes ahead as before.
+     */
+    outage?(supplier_id: string): Promise<Date | null>
   }
   /**
    * Risk screening (contract 4.8, AG-009-03 `screenOrderRisk`). Optional so a
@@ -307,6 +317,18 @@ export function orderOpsDeps(
       createForOrder: (i) => createSupplierOrdersForOrder(container, i),
       submit: (i) => submitSupplierOrder(container, i),
       sync: (i) => syncShipmentsFromSupplier(container, i),
+      outage: async (supplier_id) => {
+        // Fails open: a registry that cannot be read never holds an order.
+        try {
+          const registry = resolve<{
+            getSupplier(id: string): Promise<unknown>
+          }>(SUPPLIER_REGISTRY_MODULE)
+          const s = await registry.getSupplier(supplier_id)
+          return s ? outageSince(s as OutageView) : null
+        } catch {
+          return null
+        }
+      },
     },
     risk: {
       screen: async (i) => (await screenOrderRisk(container, i)).assessment,

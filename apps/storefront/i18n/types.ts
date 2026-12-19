@@ -286,9 +286,19 @@ export interface Dictionary {
     carrier: string
     trackingNumber: string
     trackParcel: string
+    opensInNewTab: string
     expectedDelivery: string
     deliveredOn: string
     shipmentStatus: Record<string, string>
+    returnsTitle: string
+    returnNumber: string
+    returnRequestedOn: string
+    returnReceivedOn: string
+    returnClosedOn: string
+    returnSteps: Record<string, string>
+    returnProgress: string
+    returnCurrentStep: string
+    returnRefund: { processing: string; refunded: string }
     requestsTitle: string
     cancelCta: string
     returnCta: string

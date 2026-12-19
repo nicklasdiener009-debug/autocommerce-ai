@@ -33,6 +33,11 @@ export function applyTestEnv() {
   for (const [k, v] of Object.entries(TEST_ENV)) {
     process.env[k] = v
   }
+  // B171-01: one event-bus queue per test process. Runs share one Redis but
+  // each has its own database; a delayed webhook job left by an earlier or a
+  // parallel run must never reach this run's worker (it failed with
+  // "PaymentSession ... was not found" and its own run lost the order).
+  process.env.AC_EVENTS_QUEUE ??= `ac-test-events-${process.pid}-${randomBytes(4).toString("hex")}`
 }
 
 export const WEBHOOK_PATH = "/hooks/payment/stripe-checkout_stripe-checkout"

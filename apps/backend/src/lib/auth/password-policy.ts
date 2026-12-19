@@ -23,11 +23,7 @@ const COMMON = [
 ]
 
 export type PasswordProblem =
-  | "too_short"
-  | "too_long"
-  | "single_character"
-  | "common"
-  | "contains_email"
+  "too_short" | "too_long" | "single_character" | "common" | "contains_email"
 
 export function passwordProblem(
   password: unknown,
