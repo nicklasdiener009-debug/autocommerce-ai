@@ -220,6 +220,14 @@ export async function stripeWebhookGuard(
       action: dispute.action,
       reason: dispute.action === "not_supported" ? dispute.reason : undefined,
     })
+    if (dispute.action === "not_supported" && dispute.reason === "livemode") {
+      // B139-01 / IR-W2-152 M1: a live-mode dispute stays with Stripe
+      // (redelivered), never acked and dropped while live payments are off.
+      res
+        .status(503)
+        .json({ code: "live_not_enabled", message: "Try again later" })
+      return
+    }
     if (dispute.action !== "dispute") {
       res.status(200).json({ received: true })
       return

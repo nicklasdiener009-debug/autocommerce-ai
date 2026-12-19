@@ -11,6 +11,7 @@ import {
   chargebackKey,
   chargebackReversalKey,
   disputeEntries,
+  orderDisputeState,
   recordStripeDispute,
 } from "../disputes"
 
@@ -380,5 +381,42 @@ describe("recordStripeDispute (B157-02)", () => {
     expect(t.logs.some((l) => l.includes("dispute.exception_failed"))).toBe(
       true
     )
+  })
+})
+
+describe("orderDisputeState (B139-01 refund guard on the B157-02 ledger, B163-04)", () => {
+  const e = (over: Record<string, unknown>) =>
+    ({
+      id: "fe_1",
+      kind: "chargeback",
+      amount_minor: -1000,
+      status: "confirmed",
+      corrects_entry_id: null,
+      ...over,
+    }) as any
+
+  it("no entries: not disputed", () => {
+    expect(orderDisputeState([])).toEqual({ disputed: false, outstanding_minor: 0n })
+  })
+  it("a confirmed chargeback blocks with its amount", () => {
+    expect(orderDisputeState([e({})])).toEqual({ disputed: true, outstanding_minor: 1000n })
+  })
+  it("a reversal of the full amount unblocks", () => {
+    const s = orderDisputeState([
+      e({}),
+      e({ id: "fe_2", kind: "chargeback_reversal", amount_minor: 1000 }),
+    ])
+    expect(s.disputed).toBe(false)
+  })
+  it("an unconfirmed chargeback blocks (fail closed); other kinds are ignored", () => {
+    expect(orderDisputeState([e({ status: "pending" })]).disputed).toBe(true)
+    expect(orderDisputeState([e({ kind: "refund" })]).disputed).toBe(false)
+  })
+  it("a correction that cancels the chargeback unblocks", () => {
+    const s = orderDisputeState([
+      e({}),
+      e({ id: "fe_c", kind: "correction", amount_minor: 1000, corrects_entry_id: "fe_1" }),
+    ])
+    expect(s.disputed).toBe(false)
   })
 })

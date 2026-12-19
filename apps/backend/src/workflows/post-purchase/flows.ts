@@ -45,6 +45,7 @@ import {
   type ReturnReasonCode,
 } from "../../lib/post-purchase/returns"
 import { supplierSubmissionBlockers } from "../../lib/post-purchase/supplier-gate"
+import { orderIsDisputed } from "../finance/disputes"
 import { FINANCE_LEDGER_MODULE } from "../../modules/finance-ledger"
 import { ORDER_OPS_MODULE } from "../../modules/order-ops"
 import { POST_PURCHASE_MODULE } from "../../modules/post-purchase"
@@ -327,6 +328,17 @@ async function executeRefundLocked(
       "payment_ref_missing",
       409,
       "the payment has no provider reference to refund"
+    )
+  // B139-01: no further refund on an order with an unrecovered chargeback
+  // without an owner action (a governance approval). Fails closed.
+  if (
+    !input.approval_id &&
+    (await orderIsDisputed(container, refund.store_id, refund.order_id))
+  )
+    throw new PostPurchaseError(
+      "order_disputed",
+      409,
+      "the order has an unrecovered chargeback; a refund needs an owner approval"
     )
   const attempt = refund.attempt + 1
   // SEC-0915-58: refuse a self-approved approval before governance consumes it.

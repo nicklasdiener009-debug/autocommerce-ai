@@ -289,11 +289,12 @@ medusaIntegrationTestRunner({
       ])
     })
 
-    it("a live-mode dispute is refused and books nothing", async () => {
+    it("a live-mode dispute is refused with 503 (Stripe redelivers) and books nothing", async () => {
       const pi = `pi_test_disp_f_${Date.now()}`
       const o = await disputedOrder(pi)
       const d = dispute(`dp_test_f_${Date.now()}`, pi, { livemode: true })
-      expect((await deliver("charge.dispute.created", d)).status).toBe(200)
+      // B139-01 / IR-W2-152 M1 (B163-04): never ack-and-drop a live dispute.
+      expect((await deliver("charge.dispute.created", d)).status).toBe(503)
       expect(await rowsOf(o.order_id)).toHaveLength(0)
       expect(await exceptionsOf(o.order_id)).toHaveLength(0)
     })

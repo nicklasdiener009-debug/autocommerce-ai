@@ -1,5 +1,7 @@
 import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
 import { KEY_VERSION, type EntryInput } from "../../lib/finance"
+import { netOfBig } from "../../lib/finance/entries"
+import type { LedgerEntry } from "../../lib/finance/types"
 import { STRIPE_CHECKOUT_PROVIDER_ID } from "../../lib/checkout/constants"
 import { formatLog } from "../../lib/log"
 import type { OpenExceptionInput } from "../../lib/ops/exception-port"
@@ -273,4 +275,53 @@ export async function recordStripeDispute(
     conflicts,
     exception,
   }
+}
+
+export type OrderDisputeState = {
+  disputed: boolean
+  /** Unrecovered chargeback money (positive minor units; 0 when none). */
+  outstanding_minor: bigint
+}
+
+/**
+ * B139-01 refund guard (ported onto the B157-02 ledger by B163-04): whether
+ * an order has an unrecovered chargeback, from its ledger entries
+ * (chargeback, chargeback_reversal and corrections of them). A chargeback
+ * that is not reversed blocks refunds (Stripe already took the money back);
+ * a reversal (won, or funds reinstated) unblocks. Only confirmed entries
+ * count; an unconfirmed chargeback entry blocks as well (fail closed).
+ */
+export function orderDisputeState(
+  entries: readonly LedgerEntry[]
+): OrderDisputeState {
+  let net = 0n
+  for (const e of entries) {
+    if (e.kind !== "chargeback" && e.kind !== "chargeback_reversal") continue
+    if (e.kind === "chargeback" && e.status !== "confirmed") {
+      net -= 1n // unknown size: block
+      continue
+    }
+    if (e.status !== "confirmed") continue
+    net += netOfBig(e, entries)
+  }
+  return { disputed: net < 0n, outstanding_minor: net < 0n ? -net : 0n }
+}
+
+/** Reads the order's chargebacks; a ledger error propagates (the refund does not run). */
+export async function orderIsDisputed(
+  container: { resolve(key: string): unknown },
+  store_id: string,
+  order_id: string
+): Promise<boolean> {
+  const ledger = container.resolve(FINANCE_LEDGER_MODULE) as {
+    chargebackEntriesForOrders(f: {
+      store_id: string
+      order_ids: string[]
+    }): Promise<LedgerEntry[]>
+  }
+  const entries = await ledger.chargebackEntriesForOrders({
+    store_id,
+    order_ids: [order_id],
+  })
+  return orderDisputeState(entries).disputed
 }
