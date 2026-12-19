@@ -72,7 +72,9 @@ export function adminWriteAudit(
   res: MedusaResponse,
   next: MedusaNextFunction
 ): void {
-  if (!WRITE.has(req.method)) {
+  // /admin/ac/* writes are already recorded (persisted) by adminMutationAudit.
+  const rawPath = String(req.originalUrl ?? req.path).split("?")[0]
+  if (!WRITE.has(req.method) || rawPath.startsWith("/admin/ac/")) {
     next()
     return
   }
@@ -116,6 +118,15 @@ export function passwordPolicy(
   res: MedusaResponse,
   next: MedusaNextFunction
 ): void {
+  // Fail closed: only the decoded customer actor keeps Medusa's own rules
+  // (req.params is percent-decoded, so us%65r cannot dodge the policy).
+  const actor = String(
+    (req.params as { actor_type?: unknown } | undefined)?.actor_type ?? ""
+  )
+  if (actor === "customer") {
+    next()
+    return
+  }
   const body = (req.body ?? {}) as { password?: unknown; email?: unknown }
   const problem = passwordProblem(
     body.password,

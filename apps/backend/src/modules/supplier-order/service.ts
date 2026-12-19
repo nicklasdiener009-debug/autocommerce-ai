@@ -623,6 +623,29 @@ class SupplierOrderModuleService extends MedusaService({
     return { ...order, items }
   }
 
+  /**
+   * B165-06: every item of the customer order's supplier orders with its
+   * supplier order's status (post-purchase reads supplier-cancelled lines
+   * for the shipping refund). Store scoped; empty when there are none.
+   */
+  @InjectManager()
+  async listOrderLineStatuses(
+    order_id: string,
+    store_id: string,
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<{ order_line_id: string; quantity: number; status: string }[]> {
+    const sql = sharedContext.manager as unknown as Sql
+    const rows = await sql.execute(
+      `select i."order_line_id", i."quantity", o."status" from "supplier_order_item" i join "supplier_order" o on o."id" = i."supplier_order_id" where o."order_id" = ? and o."store_id" = ? and o."deleted_at" is null and i."deleted_at" is null`,
+      [id(order_id, "order_id"), id(store_id, "store_id")]
+    )
+    return rows.map((r: any) => ({
+      order_line_id: String(r.order_line_id),
+      quantity: Number(r.quantity),
+      status: String(r.status),
+    }))
+  }
+
   @InjectManager()
   async listScoped(
     filter: {

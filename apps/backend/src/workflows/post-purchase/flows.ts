@@ -48,7 +48,7 @@ import {
   evaluateReturn,
   resolveReturnPolicy,
   returnPoliciesFromEnv,
-  supplierCancelledUnits,
+  supplierCancelledQuantities,
   type ReturnReasonCode,
 } from "../../lib/post-purchase/returns"
 import { supplierSubmissionBlockers } from "../../lib/post-purchase/supplier-gate"
@@ -135,6 +135,8 @@ async function openException(
     reason_code: string
     evidence: Record<string, unknown>
     recommended_action: string
+    /** IR-W2-219 M1: true when a plain retry is safe (default false). */
+    retry_eligible?: boolean
   }
 ): Promise<string | null> {
   const port = resolveExceptionPort(container)
@@ -149,7 +151,7 @@ async function openException(
     const r = await port.open({
       ...e,
       responsible_role: "operations",
-      retry_eligible: false,
+      retry_eligible: e.retry_eligible ?? false,
       approval_required: false,
     })
     return r.id
@@ -198,50 +200,72 @@ function singlePayment(
   return list[0]
 }
 
+// ----- refunds --------------------------------------------------------------------
+
 /**
- * B125-07: units of the order that the supplier cancelled (every supplier
- * order holding the line is `cancelled`). The module counts them towards a
- * full withdrawal only when the customer got an `order_cancelled` refund. A
- * failed read answers none: no early shipping refund (fail safe).
+ * B165-06: units per order line the supplier cancelled (and no live supplier
+ * order covers). The one reader of this rule (B170-09 merged B125-07 into it):
+ * the module counts them only when the order has a committed
+ * `order_cancelled` refund (B125-07). No supplier-order module registered =
+ * none (the shipping refund then waits for every unit to be returned, the
+ * safe direction; logged). A read error refuses the refund rather than
+ * guessing (IR-W2-219 M1): it opens one `refund_failed` exception per order
+ * and return (dedupe key), retry-eligible, and answers 503
+ * `supplier_orders_unreadable`. Nothing is persisted before the read, so a
+ * retry once the read recovers refunds exactly once.
  */
-async function cancelledUnits(
+async function supplierCancelledLines(
   container: Resolver,
-  store_id: string,
-  order_id: string
+  input: { order_id: string; store_id: string; return_request_id: string },
+  ordered: readonly { order_line_id: string; quantity: number }[]
 ): Promise<{ order_line_id: string; quantity: number }[]> {
+  let so: {
+    listOrderLineStatuses(
+      o: string,
+      s: string
+    ): Promise<{ order_line_id: string; quantity: number; status: string }[]>
+  }
   try {
-    const so = container.resolve(SUPPLIER_ORDER_MODULE) as {
-      listScoped: (
-        f: { store_id: string; order_id: string },
-        p: { limit: number }
-      ) => Promise<{ supplier_orders: { id: string; status: string }[] }>
-      getSupplierOrder: (
-        id: string,
-        store_id: string
-      ) => Promise<{
-        status: string
-        items: { order_line_id: string; quantity: number }[]
-      }>
-    }
-    const { supplier_orders } = await so.listScoped(
-      { store_id, order_id },
-      { limit: 100 }
-    )
-    if (!supplier_orders.some((o) => o.status === "cancelled")) return []
-    const full = await Promise.all(
-      supplier_orders.map((o) => so.getSupplierOrder(o.id, store_id))
-    )
-    return supplierCancelledUnits(full)
-  } catch (e) {
-    warn(container, "supplier_orders_unreadable", {
-      order_id,
-      code: (e as { code?: string })?.code ?? "unknown",
+    so = container.resolve(SUPPLIER_ORDER_MODULE) as typeof so
+  } catch {
+    warn(container, "supplier_order_module_missing", {
+      order_id: input.order_id,
     })
     return []
   }
+  let rows: Awaited<ReturnType<typeof so.listOrderLineStatuses>>
+  try {
+    rows = await so.listOrderLineStatuses(input.order_id, input.store_id)
+  } catch (e) {
+    const code = String((e as { code?: unknown })?.code ?? "unknown").slice(
+      0,
+      64
+    )
+    warn(container, "supplier_orders_unreadable", {
+      order_id: input.order_id,
+      code,
+    })
+    await openException(container, {
+      kind: "refund_failed",
+      severity: "high",
+      store_id: input.store_id,
+      order_id: input.order_id,
+      subject_type: "return_request",
+      subject_id: input.return_request_id,
+      dedupe_key: `refund_supplier_read:${input.order_id}:${input.return_request_id}`,
+      reason_code: "supplier_orders_unreadable",
+      evidence: { code },
+      recommended_action: "retry_refund_when_supplier_orders_readable",
+      retry_eligible: true,
+    })
+    throw new PostPurchaseError(
+      "supplier_orders_unreadable",
+      503,
+      "the order's supplier orders could not be read; nothing was refunded, retry is safe"
+    )
+  }
+  return supplierCancelledQuantities(ordered, rows)
 }
-
-// ----- refunds --------------------------------------------------------------------
 
 export async function createRefund(
   container: Resolver,
@@ -282,10 +306,11 @@ export async function createRefund(
               total_minor: l.total_minor ?? null,
             })),
             shipping_total_minor: facts.shipping_total_minor ?? null,
-            cancelled: await cancelledUnits(
+            // B165-06: supplier-cancelled units count as returned for shipping.
+            cancelled: await supplierCancelledLines(
               container,
-              input.store_id,
-              input.order_id
+              { ...input, return_request_id: input.return_request_id },
+              facts.lines
             ),
           },
         }
@@ -1397,9 +1422,110 @@ export async function advanceReturn(
     actor: Actor
   }
 ) {
-  const advanced = await postPurchase(container).advanceReturn(input)
+  const advanced =
+    input.to === "closed"
+      ? await closeReturn(container, input)
+      : await postPurchase(container).advanceReturn(input)
   await emitReturnChanged(container, advanced)
   return advanced
+}
+
+/** Ordinary admin refusals: no money was due yet, nothing for operations. */
+const CLOSE_PLAIN_REFUSALS = new Set([
+  "invalid_state",
+  "invalid_transition",
+  "invalid_request",
+  "return_not_found",
+  "admin_required",
+  // supplierCancelledLines already opened its own retry-eligible exception.
+  "supplier_orders_unreadable",
+])
+
+/**
+ * B171-11 (DEC return-close-refund): closing a received return creates its
+ * refund through the capped return refund (module closeReturn: one
+ * transaction, idempotent per return). The flow reads the order's payment
+ * and paid line and shipping totals, as createRefund does. If the refund
+ * cannot be created, nothing is closed and one `refund_failed` exception
+ * opens per return (dedupe key), retry-eligible: a retry of the close is
+ * safe. A return that already has a refund (admin-created) closes by the
+ * old rule; any other state answers the module's 409.
+ */
+async function closeReturn(
+  container: Resolver,
+  input: {
+    return_request_id: string
+    store_id: string
+    reason_code: string
+    evidence_ref?: string | null
+    actor: Actor
+  }
+) {
+  const service = postPurchase(container)
+  const ret = await service.getReturn(input.return_request_id, input.store_id)
+  if (ret.status !== "received" || ret.refund_request_id)
+    return service.advanceReturn({ ...input, to: "closed" })
+  try {
+    const facts = await orderFacts(container, ret.order_id, input.store_id)
+    const payment = singlePayment(facts)
+    if (payment.currency !== "eur")
+      throw new PostPurchaseError(
+        "currency_unsupported",
+        409,
+        "refunds run in EUR only (Stripe TEST store)"
+      )
+    const { return_request } = await service.closeReturn({
+      return_request_id: input.return_request_id,
+      store_id: input.store_id,
+      reason_code: input.reason_code,
+      evidence_ref: input.evidence_ref ?? null,
+      payment,
+      return_value: {
+        ordered: facts.lines.map((l) => ({
+          order_line_id: l.order_line_id,
+          quantity: l.quantity,
+          total_minor: l.total_minor ?? null,
+        })),
+        shipping_total_minor: facts.shipping_total_minor ?? null,
+        cancelled: await supplierCancelledLines(
+          container,
+          {
+            order_id: ret.order_id,
+            store_id: input.store_id,
+            return_request_id: input.return_request_id,
+          },
+          facts.lines
+        ),
+      },
+      actor: input.actor,
+    })
+    return return_request
+  } catch (e) {
+    const code = String((e as { code?: unknown })?.code ?? "unknown").slice(
+      0,
+      64
+    )
+    if (!CLOSE_PLAIN_REFUSALS.has(code)) {
+      warn(container, "return_close_refund_failed", {
+        return_request_id: input.return_request_id,
+        code,
+      })
+      await openException(container, {
+        kind: "refund_failed",
+        severity: "high",
+        store_id: input.store_id,
+        order_id: ret.order_id,
+        subject_type: "return_request",
+        subject_id: input.return_request_id,
+        dedupe_key: `return_close_refund:${input.return_request_id}`,
+        reason_code: "return_close_refund_failed",
+        evidence: { code },
+        recommended_action: "fix_cause_then_close_return_again",
+        retry_eligible: true,
+      })
+    }
+    throw e
+  }
 }
 
 // ----- risk -----------------------------------------------------------------------
