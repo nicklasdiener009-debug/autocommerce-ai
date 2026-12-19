@@ -117,6 +117,7 @@ export async function applyCreate(
           status: ProductStatus.DRAFT,
           metadata: {
             ac_import: importMeta(ctx, p, rec.target_status === "published"),
+            ...(p.safety ? { ac_safety: p.safety } : {}),
           },
           thumbnail: p.images[0],
           images: imagesWithAlt(p.images, base.title),
@@ -222,6 +223,12 @@ export async function applyUpdate(
   const base = p.content[BASE_LOCALE]
   const publishAtEnd =
     rec.target_status === "published" && existing.status !== "published"
+  // GPSR safety info (B162-04b) travels in product metadata; every metadata
+  // write below starts from this merged value so none drops it.
+  const metadata: Record<string, unknown> =
+    fields.has("safety") && p.safety
+      ? { ...existing.metadata, ac_safety: p.safety }
+      : existing.metadata
   if (publishAtEnd) {
     // Mark the pending publish first, so a failed run can finish it as a repair.
     await updateProductsWorkflow(ctx.container).run({
@@ -230,12 +237,16 @@ export async function applyUpdate(
           {
             id: existing.id,
             metadata: {
-              ...existing.metadata,
+              ...metadata,
               ac_import: importMeta(ctx, p, true),
             },
           },
         ],
       },
+    })
+  } else if (fields.has("safety")) {
+    await updateProductsWorkflow(ctx.container).run({
+      input: { products: [{ id: existing.id, metadata }] },
     })
   }
 
@@ -340,7 +351,7 @@ export async function applyUpdate(
   await syncStock(ctx, existing.id, p)
   await syncTranslations(ctx, existing.id, p)
   if (publishAtEnd) {
-    await publishLast(ctx, existing.id, p, existing.metadata)
+    await publishLast(ctx, existing.id, p, metadata)
   }
 }
 

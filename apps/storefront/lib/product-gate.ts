@@ -14,7 +14,7 @@ export async function productGate(
 ): Promise<"ok" | "missing"> {
   try {
     const raw = await find(locale, handle)
-    return raw && toProductView(raw) ? "ok" : "missing"
+    return raw && toProductView(raw, locale) ? "ok" : "missing"
   } catch (error) {
     // An outage must not turn live products into 404s for crawlers.
     if (error instanceof BackendUnavailableError) return "ok"

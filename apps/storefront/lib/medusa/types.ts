@@ -37,6 +37,8 @@ export interface StoreProduct {
     | { id: string; title: string; values?: { id: string; value: string }[] }[]
     | null
   variants?: StoreVariant[] | null
+  /** Only metadata.ac_safety is read (B162-04b); never render the rest. */
+  metadata?: Record<string, unknown> | null
 }
 
 export interface StoreLineItem {

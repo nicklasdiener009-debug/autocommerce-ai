@@ -176,6 +176,11 @@ export interface Dictionary {
     inclVat: string
     backToCatalogue: string
     imageAlt: string
+    safetyHeading: string
+    safetyManufacturer: string
+    safetyResponsible: string
+    safetyWarnings: string
+    safetyIdentifiers: string
     addError: string
     addUnavailable: string
     addPaymentPending: string

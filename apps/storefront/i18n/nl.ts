@@ -195,6 +195,11 @@ export const nl: Dictionary = {
     inclVat: "incl. btw",
     backToCatalogue: "Terug naar alle producten",
     imageAlt: "Afbeelding van {title}",
+    safetyHeading: "Productveiligheid",
+    safetyManufacturer: "Fabrikant",
+    safetyResponsible: "Verantwoordelijke persoon in de EU",
+    safetyWarnings: "Waarschuwingen en veiligheidsinformatie",
+    safetyIdentifiers: "Artikelnummer",
     addError: "Het product kon niet worden toegevoegd. Probeer het opnieuw.",
     addUnavailable: "Dit product is niet beschikbaar in deze winkel.",
     addPaymentPending:

@@ -3,6 +3,7 @@
 import { toImageSrc } from "./catalogue-image"
 import { readMoney } from "./money"
 import type { StoreProduct, StoreVariant } from "./medusa/types"
+import { gpsrRequired, readSafety, type SafetyView } from "./product-safety"
 
 export interface Money {
   amount: number
@@ -16,6 +17,8 @@ export interface VariantView {
   price: Money | null
   /** option id -> value */
   optionValues: Record<string, string>
+  /** Product identifier shown with the safety information (GPSR Art. 19). */
+  sku: string
 }
 
 export interface ProductView {
@@ -30,6 +33,8 @@ export interface ProductView {
   /** Lowest variant price, for "from" display only. */
   fromPrice: Money | null
   available: boolean
+  /** GPSR safety information; null when the product has none. */
+  safety: SafetyView | null
 }
 
 export function variantPrice(variant: StoreVariant): Money | null {
@@ -50,7 +55,11 @@ export function isVariantAvailable(variant: StoreVariant): boolean {
  * requested locale, at least one image, and every variant with a SKU and a
  * price. Published status and sales channel are enforced by the backend.
  */
-export function toProductView(product: StoreProduct): ProductView | null {
+export function toProductView(
+  product: StoreProduct,
+  locale: "nl" | "de" = "nl",
+  env: Record<string, string | undefined> = process.env
+): ProductView | null {
   const title = product.title?.trim()
   const description = product.description?.trim()
   if (!title || !description || !product.handle) return null
@@ -63,6 +72,11 @@ export function toProductView(product: StoreProduct): ProductView | null {
     .filter((path): path is string => path !== null)
   const uniqueImages = [...new Set(images)]
   if (uniqueImages.length === 0) return null
+
+  // GPSR Art. 19 (B162-04b): once required, a product without complete
+  // safety information is not displayable, so it cannot be bought.
+  const safety = readSafety(product.metadata, locale)
+  if (!safety && gpsrRequired(env)) return null
 
   const rawVariants = product.variants ?? []
   if (rawVariants.length === 0) return null
@@ -81,6 +95,7 @@ export function toProductView(product: StoreProduct): ProductView | null {
       available: isVariantAvailable(variant),
       price,
       optionValues,
+      sku: variant.sku,
     })
   }
 
@@ -111,12 +126,16 @@ export function toProductView(product: StoreProduct): ProductView | null {
     variants,
     fromPrice,
     available: variants.some((v) => v.available),
+    safety,
   }
 }
 
-export function toProductViews(products: StoreProduct[]): ProductView[] {
+export function toProductViews(
+  products: StoreProduct[],
+  locale: "nl" | "de" = "nl"
+): ProductView[] {
   return products
-    .map(toProductView)
+    .map((p) => toProductView(p, locale))
     .filter((product): product is ProductView => product !== null)
 }
 

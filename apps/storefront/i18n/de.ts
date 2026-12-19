@@ -198,6 +198,11 @@ export const de: Dictionary = {
     inclVat: "inkl. MwSt.",
     backToCatalogue: "Zurück zu allen Produkten",
     imageAlt: "Bild von {title}",
+    safetyHeading: "Produktsicherheit",
+    safetyManufacturer: "Hersteller",
+    safetyResponsible: "Verantwortliche Person in der EU",
+    safetyWarnings: "Warn- und Sicherheitshinweise",
+    safetyIdentifiers: "Artikelnummer",
     addError:
       "Das Produkt konnte nicht hinzugefügt werden. Bitte versuche es erneut.",
     addUnavailable: "Dieses Produkt ist in diesem Shop nicht verfügbar.",
