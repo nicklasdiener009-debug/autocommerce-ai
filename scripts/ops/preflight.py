@@ -83,6 +83,9 @@ SPECS = [
     ("SUPPORT_INTAKE_SWEEP", "enum", False, ("off", "dry", "on"), "branch: support intake sweep"),
     ("FINANCE_LEDGER_BACKFILL", "enum", False, ("off", "dry", "on"), "branch: ledger backfill job"),
     ("COMMERCE_CEO_SCHEDULE", "enum", False, ("off", "on"), "gates the two commerce-ceo jobs"),
+    ("BIGBUY_ENABLED", "enum", False, ("0", "1"), "optional: BigBuy order adapter, off unless 1 (B174-08)"),
+    ("BIGBUY_API_BASE_URL", "text", False, None, "optional: BigBuy API base URL, host also in SUPPLIER_API_HOSTS"),
+    ("BIGBUY_API_TOKEN", "secret", False, None, "optional: BigBuy API token (name only, never commit)"),
 ]
 
 # Names read on main that need no go-live check (tuning, fixtures, tests, import helpers).
