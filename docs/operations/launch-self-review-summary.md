@@ -1,9 +1,13 @@
 # Launch self-review summary (owner one-pager)
 
-Status: DRAFT, 2026-12-19 (B172-03). Self-reviewed by AI against quoted sources. Not legal or tax advice.
+Status: DRAFT, 2026-12-19, refreshed 10:05Z on main a60a32f8 (B178-01; first version B172-03). Self-reviewed by AI against quoted sources. Not legal or tax advice.
 Owner: CEO
 
 Plain-words summary for the owner. It adds no new legal claim: every line points to the document it comes from. Documents marked "on branch" are not on `main` yet (their paths are code, not links, until they merge).
+
+## Since 09:30Z (merged to main, evidence: ledger)
+- PR 153 (docs and queue tooling, `a9eb5f8b`), PR 149 (main e2e fix, `d6ace9f2`), PR 146 (`7a8061c2`), PR 157 (the first version of this summary, `3ffbde2f`), PR 160 (B166-03, `a60a32f8`, review IR-239 ACCEPT).
+- Still open and waiting on green CI or the merge train: PR 128 (security, review IR-240 ACCEPT), PR 131 (payments), PR 132 (stock, review accepted), PR 143 (legal chain, B168-10), PR 145 (admin dependencies, IR-238 ACCEPT), PR 148 (return, close, refund). Until PR 131 merges, the payment and invoice items below are on branches, not on main.
 
 ## What was checked, and against what
 - **Consumer law, checkout and e-mails** against EU Directive 2011/83 (consumer rights), 2000/31 (e-commerce), GDPR, GPSR 2023/988. Source doc: `docs/legal/self-review-B162-04.md` (on branch task/B168-10-legal-chain).
