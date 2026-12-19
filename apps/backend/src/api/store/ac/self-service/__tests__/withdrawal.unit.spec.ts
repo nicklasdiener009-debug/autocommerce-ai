@@ -62,11 +62,12 @@ let returns: {
 let cases: unknown[]
 let opsStatus: string | null
 let opened: any[]
-let portFails = false
+let portFails: boolean | string = false
 let transitions: unknown[]
 let logger: Record<string, jest.Mock>
 let ipSeq = 0
 let orderItems: Record<string, unknown>[]
+let itemsThrow = false
 /** A per-key mutex like Medusa's locking module (unit fake). */
 let held: Map<string, Promise<void>>
 let lockCalls: { key: string; args: any }[]
@@ -100,7 +101,8 @@ const scope = () => {
       graph: async (cfg: any) => {
         if (cfg.entity === "order_cart" && cfg.filters.order_id)
           return { data: [{ cart_id: "cart_1" }] }
-        if (cfg.entity === "order" && cfg.fields.includes("items.id"))
+        if (cfg.entity === "order" && cfg.fields.includes("items.id")) {
+          if (itemsThrow) throw new Error("order read failed")
           return {
             data: orders
               .filter(
@@ -110,6 +112,7 @@ const scope = () => {
               )
               .map((o) => ({ ...o, items: orderItems })),
           }
+        }
         if (cfg.entity === "order_cart")
           return {
             data:
@@ -135,6 +138,7 @@ const scope = () => {
     },
     [EXCEPTION_PORT_KEY]: {
       open: async (i: unknown) => {
+        if (typeof portFails === "string") throw portFails
         if (portFails) throw new Error("port down")
         opened.push(i)
         return { id: "exc_1", created: true }
@@ -256,6 +260,7 @@ const created = {
 describe("POST withdrawal-request", () => {
   beforeEach(() => {
     orderItems = ITEMS
+    itemsThrow = false
     mocks.ack.mockResolvedValue("sent")
   })
 
@@ -263,6 +268,12 @@ describe("POST withdrawal-request", () => {
     expect(SELF_SERVICE_PATHS).toContain(
       "/store/ac/self-service/withdrawal-request"
     )
+  })
+
+  it("needs a key with exactly one store first", async () => {
+    const r = await send(withdraw, { order: proof(), name: "A" }, [])
+    expect([r.code, r.body.code]).toEqual([400, "store_scope_required"])
+    expect(mocks.ack).not.toHaveBeenCalled()
   })
 
   it("receives the statement, opens a return without a reason and acknowledges with content and time", async () => {
@@ -340,6 +351,15 @@ describe("POST withdrawal-request", () => {
     expect(r.code).toBe(202)
     expect(mocks.ack).toHaveBeenCalledTimes(1)
     expect(logs()).toMatch(/return_not_possible/)
+  })
+
+  it("still receives and acknowledges the statement when the order items cannot be read", async () => {
+    itemsThrow = true
+    const r = await send(withdraw, { order: proof(), name: "A" })
+    expect(r.code).toBe(202)
+    expect(mocks.createReturn).not.toHaveBeenCalled()
+    expect(mocks.ack).toHaveBeenCalledTimes(1)
+    expect(mocks.ack.mock.calls[0][1]).toMatchObject({ items: [] })
   })
 
   it("reports a pending acknowledgement when the e-mail could not be sent", async () => {
@@ -427,6 +447,28 @@ describe("POST withdrawal-request", () => {
         severity: "high",
         reason_code: "withdrawal_ack_not_sent",
       })
+    })
+
+    it("never puts a free-form error code into the exception evidence", async () => {
+      mocks.createReturn.mockRejectedValue(
+        Object.assign(new Error("x"), { code: "Not Safe: buyer@example.test" })
+      )
+      await send(withdraw, { order: proof(), name: "A" })
+      expect(opened[0]).toMatchObject({
+        evidence: { return_outcome: "return_failed" },
+      })
+      expect(JSON.stringify(opened[0])).not.toContain("buyer@example.test")
+    })
+
+    it("logs a generic error name when the port throws a non-Error", async () => {
+      mocks.createReturn.mockResolvedValue(created)
+      mocks.ack.mockResolvedValue("failed")
+      portFails = "string"
+      const r = await send(withdraw, { order: proof(), name: "A" })
+      expect(r.code).toBe(202)
+      expect(JSON.stringify(logger.error.mock.calls)).toContain(
+        "withdrawal.exception_failed"
+      )
     })
 
     it("still answers 202 when the exception cannot be opened", async () => {

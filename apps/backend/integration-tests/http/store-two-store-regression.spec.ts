@@ -14,6 +14,7 @@ import {
 import { applyTestEnv, NL_ADDRESS, TEST_EMAIL, TEST_ENV } from "../helpers"
 import { SupplierTestServer, acmeCatalogue } from "../fixtures/supplier-server"
 import { translateOptionTitles } from "../fixtures/option-titles"
+import { withGpsr } from "../fixtures/gpsr"
 import { seedDemo, type SeedResult } from "../../src/scripts/seed-demo"
 import lifecycleBackfill from "../../src/scripts/lifecycle-backfill"
 import researchGenerate from "../../src/scripts/research-generate"
@@ -342,7 +343,9 @@ medusaIntegrationTestRunner({
 
       await server.start()
       server.requireHeader = { name: "X-Api-Key", value: "fixture-only-secret" }
-      server.products = acmeCatalogue(1).map((p, i) => ({
+      server.products = withGpsr({
+        products: acmeCatalogue(1),
+      }).products.map((p, i) => ({
         ...p,
         updated_at: new Date(Date.now() - 60_000).toISOString(),
         description_de: `Synthetisches Testprodukt Nummer ${i + 1}, ein stabiler Becher aus Keramik für den Alltag.`,
