@@ -590,6 +590,14 @@ describe("start: validation codes", () => {
         [{ id: "so_1" }],
       ],
       [
+        "a geo zone without a country code",
+        validCart(),
+        undefined,
+        "no_shipping_method",
+        "The shipping method is not available for this country",
+        [{ id: "so_1", service_zone: { geo_zones: [{}] } }],
+      ],
+      [
         "an unknown shipping option",
         validCart(),
         undefined,
