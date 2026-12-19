@@ -11,6 +11,9 @@ jest.mock("../../../modules/stripe-checkout/signature", () => ({
 const mapped = jest.fn()
 jest.mock("../../../modules/stripe-checkout/webhook", () => ({
   mapStripeEvent: (...a: unknown[]) => mapped(...a),
+  // B157-02 (disputes, merged to main): these events are not exercised here.
+  isDisputeEventType: () => false,
+  mapDisputeEvent: jest.fn(),
 }))
 
 import { stripeWebhookGuard } from "../../../api/guards/stripe-webhook"
