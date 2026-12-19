@@ -22,6 +22,20 @@ import type { Alert, AlertSink, Signals } from "./types"
  * (tables ops_alert_kv and ops_job_failure, ops-exception module), so dedupe
  * and the banner survive restarts and work without a Redis cache.
  */
+/**
+ * Log-safe code of a sink failure (B167-06). The error message can carry
+ * recipient addresses or provider text, so only an identifier-shaped `code`
+ * or the error class name is logged, never the message.
+ */
+export function sinkErrorCode(e: unknown): string {
+  const code = (e as { code?: unknown } | null)?.code
+  if (typeof code === "string" && /^[A-Za-z0-9_.-]{1,40}$/.test(code))
+    return code
+  const name = (e as { name?: unknown } | null)?.name
+  if (typeof name === "string" && /^[A-Za-z0-9_]{1,40}$/.test(name)) return name
+  return "unknown"
+}
+
 export const STATE_KEY = "state"
 export const ACTIVE_KEY = "active"
 export const READYFAIL_KEY = "readyfail"
@@ -268,7 +282,7 @@ async function runLockedPass(
       logger.warn(
         formatLog("alerts", "sink.failed", {
           sink,
-          code: (e as Error)?.message?.slice(0, 40) ?? "unknown",
+          code: sinkErrorCode(e),
         })
       ),
   })
