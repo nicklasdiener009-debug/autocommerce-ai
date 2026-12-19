@@ -29,8 +29,10 @@ NOW = dt.datetime(2026, 12, 19, 2, 0, tzinfo=dt.timezone.utc)
 
 
 class FakeBackend:
-    def __init__(self, exceptions=None, alerts=0, health=200):
+    def __init__(self, exceptions=None, alerts=0, health=200, stores=None):
         self.exceptions = exceptions or {}
+        self.stores = [{"id": "acstore_a"}, {"id": "acstore_b"}] if stores is None else stores
+        self.raw = {}
         self.alerts = alerts
         self.health = health
         self.paths = []
@@ -62,11 +64,16 @@ class FakeBackend:
                     return self._send(fake.health, {})
                 if self.headers.get("Authorization") != "Bearer t0k":
                     return self._send(401, {})
+                for prefix, body in fake.raw.items():
+                    if self.path.startswith(prefix):
+                        return self._send(200, body)
                 if self.path == "/admin/ac/stores":
-                    return self._send(200, {"stores": [{"id": "acstore_a"}, {"id": "acstore_b"}]})
+                    return self._send(200, {"stores": fake.stores})
                 if self.path.startswith("/admin/ac/exceptions"):
-                    kind = self.path.split("kind=")[1].split("&")[0]
-                    return self._send(200, {"count": fake.exceptions.get(kind, 0), "exceptions": []})
+                    q = dict(kv.split("=", 1) for kv in self.path.split("?", 1)[1].split("&"))
+                    n = fake.exceptions.get((q["kind"], q["status"]), fake.exceptions.get(q["kind"], 0)
+                                            if q["status"] == "open" else 0)
+                    return self._send(200, {"count": n, "exceptions": []})
                 if self.path == "/admin/ac/alerts":
                     return self._send(200, {"count": fake.alerts, "alerts": []})
                 self._send(404, {})
@@ -100,7 +107,8 @@ class BackendGatesTest(Tmp):
         try:
             g = glc.gate_ledger_recon(fb.backend())
             self.assertTrue(g.go, g)
-            self.assertEqual(sum(1 for m, p in fb.paths if "exceptions" in p), 6)
+            # 2 stores x 3 money kinds x 3 unresolved statuses
+            self.assertEqual(sum(1 for m, p in fb.paths if "exceptions" in p), 18)
         finally:
             fb.close()
 
@@ -114,6 +122,47 @@ class BackendGatesTest(Tmp):
         finally:
             fb.close()
 
+    def test_recon_in_progress_and_waiting_approval_are_unresolved(self):
+        # IR-189 M1
+        for status in ("in_progress", "waiting_approval"):
+            fb = FakeBackend(exceptions={("refund_failed", status): 1})
+            try:
+                g = glc.gate_ledger_recon(fb.backend())
+                self.assertFalse(g.go, status)
+                self.assertIn("refund_failed=2", g.detail)
+            finally:
+                fb.close()
+
+    def test_recon_unreadable_or_no_stores_is_nogo(self):
+        # IR-189 M2
+        cases = [
+            ({"/admin/ac/exceptions": {"exceptions": []}}, None, "unreadable"),
+            ({"/admin/ac/exceptions": {"count": "0"}}, None, "unreadable"),
+            ({"/admin/ac/exceptions": {"count": True}}, None, "unreadable"),
+            ({"/admin/ac/stores": {"items": []}}, None, "unreadable"),
+            ({"/admin/ac/stores": {"stores": [{"name": "x"}]}}, None, "unreadable"),
+            ({}, [], "no stores"),
+        ]
+        for raw, stores, want in cases:
+            fb = FakeBackend(stores=stores)
+            fb.raw = raw
+            try:
+                g = glc.gate_ledger_recon(fb.backend())
+                self.assertFalse(g.go, raw)
+                self.assertIn(want, g.detail)
+            finally:
+                fb.close()
+
+    def test_alerts_unreadable_count_is_nogo(self):
+        fb = FakeBackend()
+        fb.raw = {"/admin/ac/alerts": {"alerts": []}}
+        try:
+            g = glc.gate_alerts(fb.backend(), None, self.dir)
+            self.assertFalse(g.go)
+            self.assertIn("unreadable", g.detail)
+        finally:
+            fb.close()
+
     def test_backend_gates_nogo_without_login(self):
         self.assertFalse(glc.gate_ledger_recon(None).go)
         self.assertFalse(glc.gate_alerts(None, None, self.dir).go)
@@ -121,22 +170,34 @@ class BackendGatesTest(Tmp):
     def test_alerts(self):
         fb = FakeBackend(alerts=1)
         try:
-            self.assertFalse(glc.gate_alerts(fb.backend(), None, self.dir).go)
-            fb.alerts = 0
-            self.assertTrue(glc.gate_alerts(fb.backend(), None, self.dir).go)
+            jobs = [f"{j}=1" for j in glc_probe_jobs()]
             log = self.dir / "app.log"
+            log.write_text("[checkout] start.created x=1\n")
+            self.assertFalse(glc.gate_alerts(fb.backend(), log, self.dir, jobs).go)
+            fb.alerts = 0
+            # IR-189 M3: no backend log is NO-GO, also when stated explicitly
+            g = glc.gate_alerts(fb.backend(), None, self.dir, jobs)
+            self.assertFalse(g.go)
+            self.assertIn("--backend-log", g.fix)
+            g = glc.gate_alerts(fb.backend(), None, self.dir, jobs, no_backend_log=True)
+            self.assertFalse(g.go)
+            self.assertIn("--no-backend-log", g.detail)
+            # IR-189 M3: every runbook job needs its last-run age
+            g = glc.gate_alerts(fb.backend(), log, self.dir, jobs[:1])
+            self.assertFalse(g.go)
+            self.assertIn("no last-run age", g.detail)
             log.write_text("[stripe-webhook] payment.orphaned id=1\n")
-            g = glc.gate_alerts(fb.backend(), log, self.dir)
+            g = glc.gate_alerts(fb.backend(), log, self.dir, jobs)
             self.assertFalse(g.go)
             self.assertIn("payment_orphaned", g.detail)
             log.write_text("[checkout] start.created x=1\n")
-            g = glc.gate_alerts(fb.backend(), log, self.dir)
-            self.assertFalse(g.go)  # job ages unknown: cannot prove the jobs run
+            stale = [f"{j}=999" for j in glc_probe_jobs()]
+            g = glc.gate_alerts(fb.backend(), log, self.dir, stale)
+            self.assertFalse(g.go)
             self.assertIn("stale_job", g.detail)
-            jobs = [f"{j}=1" for j in glc_probe_jobs()]
             self.assertTrue(glc.gate_alerts(fb.backend(), log, self.dir, jobs).go)
             fb.health = 503
-            self.assertFalse(glc.gate_alerts(fb.backend(), None, self.dir).go)
+            self.assertFalse(glc.gate_alerts(fb.backend(), log, self.dir, jobs).go)
         finally:
             fb.close()
 
@@ -263,6 +324,11 @@ class MainTest(Tmp):
         with stack:
             for p in patches:
                 stack.enter_context(p)
+            stack.enter_context(mock.patch.dict(os.environ, {"SMOKE_ADMIN_EMAIL": "o@x.test",
+                                                              "SMOKE_ADMIN_PASSWORD": "pw"}))
+            stack.enter_context(mock.patch.object(glc.Backend, "login", return_value=True))
+            stack.enter_context(mock.patch.object(glc, "store_ids",
+                                                  return_value=(["acstore_a", "acstore_b"], "")))
             code, out = self.run_main("--backend-url", "https://api.shop.example")
             self.assertEqual(code, 0)
             self.assertIn("VERDICT: GO", out)
@@ -288,6 +354,23 @@ class MainTest(Tmp):
             code, out = self.run_main("--switches-out", str(sw), "--approve", "GO LIVE acstore_a")
             self.assertEqual(code, 1)
             self.assertIn("refusing to overwrite", out)
+
+            # IR-189 M2: an approved store id must exist in GET /admin/ac/stores
+            sw2 = self.dir / "sw2.env"
+            code, out = self.run_main("--backend-url", "https://api.shop.example", "--switches-out",
+                                      str(sw2), "--approve", "GO LIVE acstore_a,acstore_zz")
+            self.assertEqual(code, 1)
+            self.assertIn("acstore_zz", out)
+            self.assertFalse(sw2.exists())
+            # without a backend login the ids cannot be checked: refused
+            code, out = self.run_main("--switches-out", str(sw2), "--approve", "GO LIVE acstore_a")
+            self.assertEqual(code, 1)
+            self.assertFalse(sw2.exists())
+
+    def test_plain_http_backend_refused(self):
+        code, out = self.run_main("--backend-url", "http://api.shop.example")
+        self.assertEqual(code, 2)
+        self.assertIn("https", out)
 
     def test_approval_refused_when_any_gate_nogo(self):
         sw = self.dir / "sw.env"

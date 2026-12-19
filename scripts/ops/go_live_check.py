@@ -45,7 +45,10 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 sys.path.insert(0, str(HERE))
+import launch_probe  # noqa: E402
 import preflight as pf  # noqa: E402
+
+PROBE_JOBS = tuple(launch_probe.JOB_MAX_AGE)
 
 GUARD_TS = ROOT / "apps/backend/src/modules/stripe-checkout/guard.ts"
 DRILL_MAX_AGE_DAYS = 30
@@ -198,7 +201,8 @@ class Backend:
         try:
             with urllib.request.urlopen(req, timeout=self.timeout) as r:
                 raw = r.read()
-                return r.status, (json.loads(raw) if raw else {})
+                body = json.loads(raw) if raw else {}
+                return r.status, (body if isinstance(body, dict) else {})
         except urllib.error.HTTPError as e:
             return e.code, {}
         except (urllib.error.URLError, TimeoutError, OSError):
@@ -212,31 +216,65 @@ class Backend:
         return bool(self.token)
 
 
+# Every exception status the service counts as unresolved (not resolved/dismissed).
+UNRESOLVED_STATUSES = ("open", "in_progress", "waiting_approval")
+MONEY_KINDS = ("reconciliation_discrepancy", "refund_failed", "payment_uncertain")
+UNREADABLE = "response unreadable"
+
+
+def count_of(body: dict) -> int | None:
+    """The response's `count` when it is a non-negative integer, else None (fail closed)."""
+    c = body.get("count") if isinstance(body, dict) else None
+    if isinstance(c, bool) or not isinstance(c, int) or c < 0:
+        return None
+    return c
+
+
+def store_ids(be: Backend) -> tuple[list[str] | None, str]:
+    """Store ids from GET /admin/ac/stores; None with a reason when unusable."""
+    s, b = be.call("GET", "/admin/ac/stores")
+    if s != 200:
+        return None, f"GET /admin/ac/stores -> {s}"
+    stores = b.get("stores") if isinstance(b, dict) else None
+    if not isinstance(stores, list):
+        return None, f"stores: {UNREADABLE}"
+    ids = [st.get("id") for st in stores if isinstance(st, dict)]
+    if len(ids) != len(stores) or not all(isinstance(i, str) and i for i in ids):
+        return None, f"stores: {UNREADABLE}"
+    if not ids:
+        return None, "no stores"
+    return ids, ""
+
+
 def gate_ledger_recon(be: Backend | None) -> Gate:
     if be is None:
         return Gate("ledger_recon", False, "not run: no backend or admin login",
                     "pass --backend-url and set SMOKE_ADMIN_EMAIL/SMOKE_ADMIN_PASSWORD")
-    s, b = be.call("GET", "/admin/ac/stores")
-    if s != 200:
-        return Gate("ledger_recon", False, f"GET /admin/ac/stores -> {s}", "check backend and admin login")
-    open_by_kind = {"reconciliation_discrepancy": 0, "refund_failed": 0, "payment_uncertain": 0}
-    for st in b.get("stores", []):
-        sid = urllib.parse.quote(str(st.get("id", "")))
-        for kind in open_by_kind:
-            s, r = be.call("GET", f"/admin/ac/exceptions?store_id={sid}&status=open&kind={kind}&limit=1")
-            if s != 200:
-                return Gate("ledger_recon", False, f"exceptions query -> {s}", "check backend")
-            open_by_kind[kind] += int(r.get("count", 0))
+    ids, why = store_ids(be)
+    if ids is None:
+        return Gate("ledger_recon", False, why, "check backend, admin login and that the stores exist")
+    open_by_kind = {k: 0 for k in MONEY_KINDS}
+    for store_id in ids:
+        sid = urllib.parse.quote(store_id)
+        for kind in MONEY_KINDS:
+            for status in UNRESOLVED_STATUSES:
+                s, r = be.call("GET", f"/admin/ac/exceptions?store_id={sid}&status={status}&kind={kind}&limit=1")
+                if s != 200:
+                    return Gate("ledger_recon", False, f"exceptions query -> {s}", "check backend")
+                n = count_of(r)
+                if n is None:
+                    return Gate("ledger_recon", False, f"exceptions: {UNREADABLE}", "check backend version")
+                open_by_kind[kind] += n
     bad = {k: v for k, v in open_by_kind.items() if v}
     if not bad:
-        return Gate("ledger_recon", True, f"{len(b.get('stores', []))} store(s), no open money exceptions")
+        return Gate("ledger_recon", True, f"{len(ids)} store(s), no unresolved money exceptions")
     detail = ",".join(f"{k}={v}" for k, v in bad.items())
-    return Gate("ledger_recon", False, "open: " + detail,
+    return Gate("ledger_recon", False, "unresolved: " + detail,
                 "resolve them in the admin exceptions queue (runbook: docs/operations/go-live.md section 3)")
 
 
 def gate_alerts(be: Backend | None, backend_log: Path | None, log_dir: Path,
-                jobs: list[str] | None = None) -> Gate:
+                jobs: list[str] | None = None, no_backend_log: bool = False) -> Gate:
     if be is None:
         return Gate("alerts", False, "not run: no backend or admin login",
                     "pass --backend-url and set SMOKE_ADMIN_EMAIL/SMOKE_ADMIN_PASSWORD")
@@ -244,20 +282,30 @@ def gate_alerts(be: Backend | None, backend_log: Path | None, log_dir: Path,
     s, b = be.call("GET", "/admin/ac/alerts")
     if s != 200:
         return Gate("alerts", False, f"GET /admin/ac/alerts -> {s}", "check backend and admin login")
-    firing = int(b.get("count", 0))
-    probe = "no backend log given"
-    if backend_log is not None:
-        if not backend_log.exists():
-            return Gate("alerts", False, f"{backend_log} not found", "pass a readable --backend-log")
-        code, lines = run_script(py("launch_probe.py", "--health", "ok" if hs == 200 else "fail",
-                                    *[x for j in (jobs or []) for x in ("--job", j)]),
-                                 log_dir, "launch_probe",
-                                 stdin=backend_log.read_text(encoding="utf-8", errors="replace"))
-        if code != 0:
-            return Gate("alerts", False, f"probe: {len(lines)} rule(s), " + (lines[0] if lines else ""),
-                        "follow docs/operations/launch-week-alerts.md for each rule; "
-                        "pass each job's last-run age with --probe-job NAME=MINUTES")
-        probe = "probe quiet"
+    firing = count_of(b)
+    if firing is None:
+        return Gate("alerts", False, f"alerts: {UNREADABLE}", "check backend version")
+    if backend_log is None:
+        why = "launch probe not run (--no-backend-log)" if no_backend_log else "no --backend-log"
+        return Gate("alerts", False, why,
+                    "pass --backend-log <recent backend log> and --probe-job for each job: "
+                    + " ".join(f"--probe-job {j}=<minutes>" for j in PROBE_JOBS))
+    if not backend_log.exists():
+        return Gate("alerts", False, f"{backend_log} not found", "pass a readable --backend-log")
+    given = {j.split("=", 1)[0] for j in (jobs or [])}
+    missing_jobs = [j for j in PROBE_JOBS if j not in given]
+    if missing_jobs:
+        return Gate("alerts", False, "no last-run age for: " + ",".join(missing_jobs),
+                    " ".join(f"--probe-job {j}=<minutes>" for j in missing_jobs))
+    code, lines = run_script(py("launch_probe.py", "--health", "ok" if hs == 200 else "fail",
+                                *[x for j in (jobs or []) for x in ("--job", j)]),
+                             log_dir, "launch_probe",
+                             stdin=backend_log.read_text(encoding="utf-8", errors="replace"))
+    if code != 0:
+        return Gate("alerts", False, f"probe: {len(lines)} rule(s), " + (lines[0] if lines else ""),
+                    "follow docs/operations/launch-week-alerts.md for each rule; "
+                    "pass each job's last-run age with --probe-job NAME=MINUTES")
+    probe = f"probe quiet ({len(jobs or [])} job ages)"
     if hs != 200:
         return Gate("alerts", False, f"/health -> {hs}", "start the backend")
     if firing:
@@ -349,6 +397,8 @@ def main(argv: list[str] | None = None, now: dt.datetime | None = None) -> int:
     ap.add_argument("--backend-url")
     ap.add_argument("--drill-report", type=Path)
     ap.add_argument("--backend-log", type=Path)
+    ap.add_argument("--no-backend-log", action="store_true",
+                    help="state that no backend log is available (the alerts gate stays NO-GO)")
     ap.add_argument("--probe-job", action="append", default=[], metavar="NAME=MINUTES",
                     help="last-run age of a scheduled job, passed to launch_probe.py")
     ap.add_argument("--max-drill-age-days", type=int, default=DRILL_MAX_AGE_DAYS)
@@ -363,6 +413,11 @@ def main(argv: list[str] | None = None, now: dt.datetime | None = None) -> int:
     except SystemExit as e:
         return 0 if e.code == 0 else 2
     now = now or dt.datetime.now(dt.timezone.utc)
+    if a.backend_url:
+        u = urllib.parse.urlsplit(a.backend_url)
+        if u.scheme != "https" and not (u.scheme == "http" and u.hostname in ("localhost", "127.0.0.1")):
+            print("usage error: --backend-url must be https (http only for localhost)")
+            return 2
 
     approve_stores = None
     if a.approve is not None:
@@ -400,7 +455,7 @@ def main(argv: list[str] | None = None, now: dt.datetime | None = None) -> int:
         if a.skip_smoke else gate_smoke(a.backend_url, log_dir),
         gate_ledger_recon(be),
         gate_drill(a.drill_report, now, a.max_drill_age_days),
-        gate_alerts(be, a.backend_log, log_dir, a.probe_job),
+        gate_alerts(be, a.backend_log, log_dir, a.probe_job, a.no_backend_log),
     ]
     print(table(gates))
     print(f"logs: {log_dir}")
@@ -419,6 +474,12 @@ def main(argv: list[str] | None = None, now: dt.datetime | None = None) -> int:
         print("  " + cmd_text("go_live_check.py", *(argv or sys.argv[1:]),
                               "--approve", '"GO LIVE <acstore ids, comma separated>"'))
         return 0
+    known, why = store_ids(be) if be is not None else (None, "no admin login")
+    unknown = [i for i in approve_stores.split(",") if known is None or i not in known]
+    if unknown:
+        print(f"REFUSED approval: store id(s) not in GET /admin/ac/stores: {','.join(unknown)}"
+              + (f" ({why})" if known is None else "") + "; nothing written")
+        return 1
     write_switches(a.switches_out, approve_stores)
     print(f"\nAPPROVED for {approve_stores}. Switches written to {a.switches_out} (not applied). Next:")
     for ln in next_commands(a.env_file, a.backend_url or "<backend url>", a.switches_out):

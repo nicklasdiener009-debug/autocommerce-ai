@@ -11,11 +11,13 @@ One command runs every go-live gate and prints a GO / NO-GO table. Each NO-GO ro
 export SMOKE_ADMIN_EMAIL=... SMOKE_ADMIN_PASSWORD=...   # admin login for the backend gates
 python3 -I scripts/ops/go_live_check.py --env-file apps/backend/.env.production \
   --backend-url https://<backend origin> --drill-report drill.json \
-  --backend-log backend.log --probe-job ac-detect-unreconciled-payments=10 ... \
+  --backend-log backend.log \
+  --probe-job ac-detect-unreconciled-payments=<min> --probe-job ac-notification-retries=<min> \
+  --probe-job ac-supplier-sync-scheduler=<min> \
   --json go-live.json
 ```
 
-Exit 0 means every gate is GO, 1 means at least one NO-GO. The output of each gate script goes to a log folder (printed as `logs:`); the table holds only names, counts and statuses, never a secret value. `--json` writes the same rows for the launch status page.
+`--backend-url` must be https (http only for localhost), because the admin login goes over it. `<min>` is each job's last-run age in minutes (the job list is `JOB_MAX_AGE` in [launch_probe.py](../../scripts/ops/launch_probe.py)). Exit 0 means every gate is GO, 1 means at least one NO-GO. The output of each gate script goes to a log folder (printed as `logs:`); the table holds only names, counts and statuses, never a secret value. `--json` writes the same rows for the launch status page.
 
 ## 2. Gates
 
@@ -27,9 +29,9 @@ Exit 0 means every gate is GO, 1 means at least one NO-GO. The output of each ga
 | `live_guard` | the backend has the per-store live-payment policy (`AC_ALLOW_LIVE_PAYMENTS`, `AC_LIVE_PAYMENT_STORES`) | owner decision superseding D-020, then merge the live guard branch (B115-02, IR-101) |
 | `webhook_events` | the Stripe TEST endpoint for this backend subscribes exactly the handled events (read only, via `stripe_webhook_setup.py`, B162-01) | `python3 -I scripts/ops/stripe_webhook_setup.py --backend-url <url> --apply --secret-out <file>` |
 | `smoke` | `smoke.py` (B161-05) passes against the backend | fix the failing step, re-run smoke |
-| `ledger_recon` | no open `reconciliation_discrepancy`, `refund_failed` or `payment_uncertain` exception in any store | resolve them in the admin exceptions queue |
+| `ledger_recon` | no unresolved (open, in progress or waiting for approval) `reconciliation_discrepancy`, `refund_failed` or `payment_uncertain` exception in any store; an unreadable answer or zero stores is NO-GO | resolve them in the admin exceptions queue |
 | `backup_drill` | the last [restore drill](backup-restore.md) report passed and is at most 30 days old (`--max-drill-age-days`) | `python3 -I scripts/ops/restore_test.py drill --db ac_restore_golive --report drill.json` on a sandbox copy |
-| `alerts` | `/health` answers, no active admin alert, and [launch_probe.py](../../scripts/ops/launch_probe.py) is quiet on the backend log with each job's last-run age | follow [launch-week-alerts.md](launch-week-alerts.md) per rule |
+| `alerts` | `/health` answers, no active admin alert, and [launch_probe.py](../../scripts/ops/launch_probe.py) is quiet on the backend log with every job's last-run age; without `--backend-log` (or with `--no-backend-log`) it is NO-GO | follow [launch-week-alerts.md](launch-week-alerts.md) per rule |
 
 A gate that could not run (no URL, no login, script not merged yet) is NO-GO, never GO. A script that is not on the current branch is named with the branch that brings it.
 
@@ -45,7 +47,7 @@ When every gate is GO the script prints the prepared command. The owner types th
 python3 -I scripts/ops/go_live_check.py <same flags> --approve "GO LIVE acstore_<id>[,acstore_<id>]"
 ```
 
-It re-runs every gate, refuses unless all are GO and the phrase matches exactly, and writes `go-live.switches.env` (mode 0600, never overwritten) with `AC_ALLOW_LIVE_PAYMENTS=true`, `AC_LIVE_PAYMENT_STORES`, `NODE_ENV=production` and `AC_ENVIRONMENT=production`. It prints the remaining commands, which it does not run: create the live webhook (`stripe_webhook_setup.py --live ...`), add the switches, live key and live webhook secret to the env file, run preflight with `--owner-approved-live`, restart, smoke. Signing in to Stripe live mode and copying the live key stay with the owner.
+It re-runs every gate, refuses unless all are GO, the phrase matches exactly and every store id exists in `GET /admin/ac/stores`, and writes `go-live.switches.env` (mode 0600, never overwritten) with `AC_ALLOW_LIVE_PAYMENTS=true`, `AC_LIVE_PAYMENT_STORES`, `NODE_ENV=production` and `AC_ENVIRONMENT=production`. It prints the remaining commands, which it does not run: create the live webhook (`stripe_webhook_setup.py --live ...`), add the switches, live key and live webhook secret to the env file, run preflight with `--owner-approved-live`, restart, smoke. After creating the live webhook, run `stripe_webhook_setup.py --live --key-env STRIPE_LIVE_SECRET_KEY --backend-url <url>` once more without `--apply`: it must print `plan=noop`. Signing in to Stripe live mode and copying the live key stay with the owner.
 
 ## 5. Rollback
 
