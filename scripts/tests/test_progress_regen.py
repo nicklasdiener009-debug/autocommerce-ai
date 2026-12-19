@@ -44,6 +44,29 @@ class ProgressRegen(unittest.TestCase):
         p = self.ledger({"ev": "ROW", "id": "P012-06", "v": "FAIL", "why": "gap"})
         self.assertEqual(pr.read_ledger_rows(p)[0]["P012-06"][0], "REVISION REQUIRED")
 
+    def test_later_pass_clears_fail_and_keeps_base_status(self):
+        # Real ledger 19 Dec: FINAL-03 FAIL at 14:43Z, PASS after fix at 15:14Z.
+        p = self.ledger(
+            {"ev": "ROW", "id": "P012-06", "v": "FAIL", "why": "gap", "rep": "r.md"},
+            {"ev": "ROW", "id": "P012-06", "v": "PASS", "why": "fixed-c471983a"},
+            {"ev": "ROW", "id": "P009-24", "v": "PASS", "why": "reviewed"},
+        )
+        lrows, warn = pr.read_ledger_rows(p)
+        self.assertEqual(warn, [])
+        rows, unknown = pr.regenerate(BASE, lrows, {})
+        by = {r["id"]: r for r in rows}
+        self.assertEqual(by["P012-06"]["new"], "IMPLEMENTED")
+        self.assertIn("PASS: fixed-c471983a", by["P012-06"]["evidence"])
+        # PASS never raises a row: P009-24 stays IN PROGRESS.
+        self.assertEqual(by["P009-24"]["new"], "IN PROGRESS")
+        self.assertEqual(unknown, [])
+        # A FAIL after a PASS wins again.
+        p = self.ledger(
+            {"ev": "ROW", "id": "P012-06", "v": "PASS"},
+            {"ev": "ROW", "id": "P012-06", "v": "FAIL", "why": "regressed"},
+        )
+        self.assertEqual(pr.read_ledger_rows(p)[0]["P012-06"][0], "REVISION REQUIRED")
+
     def test_bad_lines_and_unknown_verdicts_warn_not_crash(self):
         p = self.ledger({"ev": "ROW", "id": "P012-06", "v": "MAYBE"}, extra="not json\n")
         rows, warn = pr.read_ledger_rows(p)

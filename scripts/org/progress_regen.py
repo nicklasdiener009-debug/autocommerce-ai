@@ -9,7 +9,8 @@ One command for the final run (FINAL-10):
 Inputs (all read only):
   --base       previous reconciliation JSON ({date, main, rows[{id, old, new, evidence}]})
   --ledger     state/ledger.jsonl; the latest ROW event per id wins:
-               {"ev":"ROW","id":"P012-06","v":"VERIFIED|FAIL|<status>","why":...,"rep":...}
+               {"ev":"ROW","id":"P012-06","v":"VERIFIED|FAIL|PASS|<status>","why":...,"rep":...}
+               PASS clears an earlier FAIL and keeps the row's base status.
   --reports    stage reports directory; a stage row (P009-24 ...) is lifted to at least
                IMPLEMENTED when its stage report is no longer a draft and says "accepted".
                It is never lifted to VERIFIED from a report alone, and never lowered.
@@ -37,6 +38,10 @@ WEIGHTS = {
 }
 # Ledger ROW verdicts that are not statuses.
 VERDICTS = {"VERIFIED": "VERIFIED", "FAIL": "REVISION REQUIRED"}
+# PASS: a re-review accepted the fix for an earlier FAIL. It clears the FAIL
+# (the latest ROW event wins) and the row keeps its base status: a review
+# pass alone never raises a row (to VERIFIED it needs a ROW VERIFIED).
+PASS = "PASS"
 STAGE_ROWS = {
     "009": "P009-24",
     "010": "P010-11",
@@ -69,7 +74,10 @@ def round_half_up(x):
 
 
 def read_ledger_rows(path):
-    """Latest ROW event per id, in ledger order. Returns ({id: (status, evidence)}, [warnings])."""
+    """Latest ROW event per id, in ledger order. Returns ({id: (status, evidence)}, [warnings]).
+
+    status is None for PASS: keep the base status, replace the evidence.
+    """
     rows, warnings = {}, []
     p = Path(path)
     if not p.exists():
@@ -86,8 +94,8 @@ def read_ledger_rows(path):
         if not isinstance(e, dict) or e.get("ev") != "ROW" or not isinstance(e.get("id"), str):
             continue
         v = e.get("v")
-        status = VERDICTS.get(v, v)
-        if status not in WEIGHTS:
+        status = None if v == PASS else VERDICTS.get(v, v)
+        if status is not None and status not in WEIGHTS:
             warnings.append("ROW %s: unknown verdict %r ignored" % (e["id"], v))
             continue
         ev = "ledger ROW %s" % v
@@ -123,7 +131,8 @@ def regenerate(base, ledger_rows, accepted):
     for r in base["rows"]:
         old, new, evidence = r["new"], r["new"], r.get("evidence", "")
         if r["id"] in ledger_rows:
-            new, evidence = ledger_rows[r["id"]]
+            status, evidence = ledger_rows[r["id"]]
+            new = status if status is not None else old
         else:
             for stage, row_id in STAGE_ROWS.items():
                 if r["id"] == row_id and stage in accepted and WEIGHTS[new] < WEIGHTS["IMPLEMENTED"]:
