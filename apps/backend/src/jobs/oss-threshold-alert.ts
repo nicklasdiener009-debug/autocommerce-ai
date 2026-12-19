@@ -101,7 +101,7 @@ export async function runOssThresholdAlert(
       recommended_action:
         c === "unknown"
           ? "set_supplier_dispatch_countries"
-          : "destination_vat_via_oss_from_first_euro",
+          : "dispatch_outside_home_route_check_supply_chain",
       retry_eligible: false,
       approval_required: false,
     })
