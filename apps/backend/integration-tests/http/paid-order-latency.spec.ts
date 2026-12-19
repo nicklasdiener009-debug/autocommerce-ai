@@ -156,7 +156,8 @@ medusaIntegrationTestRunner({
       const lat = [...paidAt]
         .map(([c, t]) => (orderAt.get(c) ?? Date.now()) - t)
         .sort((a, b) => a - b)
-      const pct = (p: number) => lat[Math.min(lat.length - 1, Math.ceil(p * lat.length) - 1)]
+      const pct = (p: number) =>
+        lat[Math.min(lat.length - 1, Math.ceil(p * lat.length) - 1)]
       const summary = {
         paid: total,
         orders: orderAt.size,
