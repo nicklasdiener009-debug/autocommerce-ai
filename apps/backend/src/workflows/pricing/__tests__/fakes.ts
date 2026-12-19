@@ -351,7 +351,12 @@ export class FakePricing {
       (a) => a.store_id === f.store_id && (!f.status || a.status === f.status)
     )
     const offset = f.offset ?? 0
-    return f.limit === undefined ? rows : rows.slice(offset, offset + f.limit)
+    // mirrors PricingService limitOf: default 50, capped at 200
+    const limit =
+      Number.isSafeInteger(f.limit) && (f.limit as number) > 0
+        ? Math.min(f.limit as number, 200)
+        : 50
+    return rows.slice(offset, offset + limit)
   }
   async raiseAlert(input: any) {
     const open = this.alerts.find(

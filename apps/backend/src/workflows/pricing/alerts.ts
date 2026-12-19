@@ -107,7 +107,7 @@ export async function runPricingAlerts(
 }
 
 /** Page size of the open-alert read in runStoreChecks. */
-const ALERT_PAGE = 500
+const ALERT_PAGE = 200
 
 type Key = { store_id: string; variant_id: string; region_id: string | null }
 const keyOf = (k: Key) => `${k.store_id}|${k.variant_id}|${k.region_id ?? ""}`
