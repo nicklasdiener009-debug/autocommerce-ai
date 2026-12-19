@@ -250,6 +250,8 @@ beforeAll(() => {
   delete process.env.REDIS_URL
   process.env.START_RATE_LIMIT = "100000"
   process.env.START_IP_RATE_LIMIT = "100000"
+  // B135-03 per-buyer limiter: same e-mail across the whole spec, so lift it like the others
+  process.env.START_EMAIL_RATE_LIMIT = "100000"
 })
 
 afterAll(async () => {

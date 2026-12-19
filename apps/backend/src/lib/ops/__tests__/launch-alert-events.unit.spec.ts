@@ -6,6 +6,7 @@
 const verify = jest.fn()
 jest.mock("../../../modules/stripe-checkout/signature", () => ({
   verifyStripeEvent: (...a: unknown[]) => verify(...a),
+  verifyStripeEventAny: (...a: unknown[]) => verify(...a),
 }))
 
 const mapped = jest.fn()

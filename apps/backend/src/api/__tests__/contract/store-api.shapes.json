@@ -2,9 +2,7 @@
   "storefront-config GET 200": {
     "storefront_config": {
       "brand": "string",
-      "currencies": [
-        "string"
-      ],
+      "currencies": ["string"],
       "default_locale": "string",
       "legal_pages": {
         "imprint": "string",
@@ -12,12 +10,8 @@
         "returns": "string",
         "terms": "string"
       },
-      "locales": [
-        "string"
-      ],
-      "markets": [
-        "string"
-      ],
+      "locales": ["string"],
+      "markets": ["string"],
       "status": "string",
       "store_id": "string",
       "theme": {

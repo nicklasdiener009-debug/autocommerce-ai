@@ -27,7 +27,11 @@ const flush = () => new Promise((r) => setImmediate(r))
 
 describe("store read cache, two stores at once", () => {
   it("never mixes answers when fills overlap, and coalesces only within a store", async () => {
-    const cache = new StoreReadCache({ ttlMs: 10_000, maxEntries: 100, maxBytes: 1_000_000 })
+    const cache = new StoreReadCache({
+      ttlMs: 10_000,
+      maxEntries: 100,
+      maxBytes: 1_000_000,
+    })
     const mw = makeStoreReadCacheMiddleware(() => cache)
     const releases: Record<string, () => void> = {}
     const routed: string[] = []
@@ -56,7 +60,11 @@ describe("store read cache, two stores at once", () => {
   })
 
   it("an invalidation during one store's fill drops that fill, not a later read of the other store", async () => {
-    const cache = new StoreReadCache({ ttlMs: 10_000, maxEntries: 100, maxBytes: 1_000_000 })
+    const cache = new StoreReadCache({
+      ttlMs: 10_000,
+      maxEntries: 100,
+      maxBytes: 1_000_000,
+    })
     const mw = makeStoreReadCacheMiddleware(() => cache)
     let release!: () => void
     const outA = res()

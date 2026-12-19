@@ -16,7 +16,13 @@ function deps(clock: () => number): CycleDeps {
 
 describe("cycle under clock skew", () => {
   it("a frozen clock never trips the runtime limit; the plan completes", async () => {
-    const r = await runCycleSteps(planCycle(), LIMITS, STORE, START, deps(() => START))
+    const r = await runCycleSteps(
+      planCycle(),
+      LIMITS,
+      STORE,
+      START,
+      deps(() => START)
+    )
     expect(r.status).toBe("completed")
     expect(r.steps_done).toBe(planCycle().length)
   })
@@ -32,7 +38,10 @@ describe("cycle under clock skew", () => {
     }
     const r = await runCycleSteps(planCycle(), LIMITS, STORE, START, d)
     expect(calls).toBe(1)
-    expect(r).toMatchObject({ status: "limit_reached", stop_reason: "max_runtime" })
+    expect(r).toMatchObject({
+      status: "limit_reached",
+      stop_reason: "max_runtime",
+    })
     expect(r.log[r.log.length - 1]?.step).toBe(stepName(planCycle()[1]))
   })
 
@@ -63,11 +72,23 @@ describe("cycle under clock skew", () => {
       START,
       deps(() => START - 3_600_000)
     )
-    expect(r).toMatchObject({ status: "limit_reached", stop_reason: "max_steps", steps_done: 2 })
+    expect(r).toMatchObject({
+      status: "limit_reached",
+      stop_reason: "max_steps",
+      steps_done: 2,
+    })
   })
 
   it("log timestamps follow the injected clock as ISO strings", async () => {
-    const r = await runCycleSteps(planCycle(), LIMITS, STORE, START, deps(() => START))
-    expect(r.log.every((l) => l.at === new Date(START).toISOString())).toBe(true)
+    const r = await runCycleSteps(
+      planCycle(),
+      LIMITS,
+      STORE,
+      START,
+      deps(() => START)
+    )
+    expect(r.log.every((l) => l.at === new Date(START).toISOString())).toBe(
+      true
+    )
   })
 })

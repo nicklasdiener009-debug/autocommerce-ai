@@ -239,7 +239,10 @@ describe("honourPaidOverrun (decision F1)", () => {
     const { svc } = fakeModule({ limit: 1, used: 1 })
     const other = honourPaidOverrun(
       async () => {
-        throw new MedusaError(MedusaError.Types.NOT_ALLOWED, "Promotion X is not active.")
+        throw new MedusaError(
+          MedusaError.Types.NOT_ALLOWED,
+          "Promotion X is not active."
+        )
       },
       () => jest.fn()
     )
