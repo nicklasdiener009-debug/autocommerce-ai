@@ -42,12 +42,14 @@ import {
   evaluateReturn,
   resolveReturnPolicy,
   returnPoliciesFromEnv,
+  supplierCancelledQuantities,
   type ReturnReasonCode,
 } from "../../lib/post-purchase/returns"
 import { supplierSubmissionBlockers } from "../../lib/post-purchase/supplier-gate"
 import { FINANCE_LEDGER_MODULE } from "../../modules/finance-ledger"
 import { ORDER_OPS_MODULE } from "../../modules/order-ops"
 import { POST_PURCHASE_MODULE } from "../../modules/post-purchase"
+import { SUPPLIER_ORDER_MODULE } from "../../modules/supplier-order"
 import {
   AC_REFUND_SUCCEEDED,
   AC_RETURN_STATE_CHANGED,
@@ -190,6 +192,32 @@ function singlePayment(
 
 // ----- refunds --------------------------------------------------------------------
 
+/**
+ * B165-06: units per order line the supplier cancelled (and no live supplier
+ * order covers). No supplier-order module registered = none (the shipping
+ * refund then waits for every unit to be returned, the safe direction); any
+ * other read error propagates, so the refund is refused rather than guessed.
+ */
+async function supplierCancelledLines(
+  container: Resolver,
+  input: { order_id: string; store_id: string }
+): Promise<{ order_line_id: string; quantity: number }[]> {
+  let so: {
+    listOrderLineStatuses(
+      o: string,
+      s: string
+    ): Promise<{ order_line_id: string; quantity: number; status: string }[]>
+  }
+  try {
+    so = container.resolve(SUPPLIER_ORDER_MODULE) as typeof so
+  } catch {
+    return []
+  }
+  return supplierCancelledQuantities(
+    await so.listOrderLineStatuses(input.order_id, input.store_id)
+  )
+}
+
 export async function createRefund(
   container: Resolver,
   input: {
@@ -229,6 +257,8 @@ export async function createRefund(
               total_minor: l.total_minor ?? null,
             })),
             shipping_total_minor: facts.shipping_total_minor ?? null,
+            // B165-06: supplier-cancelled units count as returned for shipping.
+            cancelled: await supplierCancelledLines(container, input),
           },
         }
       : {}),

@@ -225,6 +225,13 @@ export function returnRefundCap(input: {
    * refunded (coordinator rule on IR-W2-109 L3). The service always passes it.
    */
   other_refunds_minor?: number
+  /**
+   * B165-06: units of each line the supplier cancelled (never delivered),
+   * from supplierCancelledQuantities. They count as returned for the
+   * completeness test only (coordinator decision 12 Dec): they add nothing
+   * to lines_minor, and the shipping stays capped by the order room above.
+   */
+  cancelled?: readonly QtyLine[]
 }): { lines_minor: number; shipping_minor: number; max_minor: number } {
   const unreadable = () =>
     new PostPurchaseError(
@@ -251,9 +258,10 @@ export function returnRefundCap(input: {
     const after = Math.min(before + r.quantity, o.quantity)
     lines_minor += value(o, after) - value(o, before)
   }
-  const all = sumQty([...input.earlier, input.lines])
-  const complete = input.ordered.every(
-    (o) => (all.get(o.order_line_id) ?? 0) >= o.quantity
+  const complete = withdrawalComplete(
+    input.ordered,
+    [...input.earlier, input.lines],
+    input.cancelled ?? []
   )
   let shipping_minor = 0
   if (complete) {
@@ -278,4 +286,63 @@ export function returnRefundCap(input: {
     shipping_minor,
     max_minor: lines_minor + shipping_minor,
   }
+}
+
+// ----- supplier-cancelled lines (B165-06) -----------------------------------------
+
+/**
+ * B165-06: true when every unit of the order is back (in `returned`) or was
+ * cancelled by the supplier (in `cancelled`, never delivered). Coordinator
+ * decision 12 Dec: supplier-cancelled lines count as returned for the
+ * shipping refund, so a withdrawal of every delivered unit refunds the
+ * standard shipping. Cancelled units are clamped to the ordered quantity.
+ */
+export function withdrawalComplete(
+  ordered: readonly QtyLine[],
+  returned: readonly (readonly QtyLine[])[],
+  cancelled: readonly QtyLine[]
+): boolean {
+  const back = sumQty(returned)
+  const gone = sumQty([cancelled])
+  return ordered.every(
+    (o) =>
+      (back.get(o.order_line_id) ?? 0) +
+        Math.min(gone.get(o.order_line_id) ?? 0, o.quantity) >=
+      o.quantity
+  )
+}
+
+/** Supplier-order statuses that never deliver the goods and are not cancelled. */
+const NOT_DELIVERING = ["cancelled", "rejected"] as const
+
+/**
+ * B165-06: units per order line the supplier cancelled and that no other
+ * supplier order still covers. Input: every item of every supplier order of
+ * the customer order, with its supplier order's status. A unit counts only
+ * on a supplier order in status `cancelled` (a parked
+ * `cancellation_requested` does not), minus units on a supplier order that
+ * still delivers (re-sourced lines). `rejected` neither counts nor covers
+ * (conservative: no shipping refund on it). Lines with 0 are left out.
+ */
+export function supplierCancelledQuantities(
+  items: readonly { order_line_id: string; quantity: number; status: string }[]
+): QtyLine[] {
+  const cancelled = new Map<string, number>()
+  const live = new Map<string, number>()
+  for (const i of items) {
+    if (!(Number.isSafeInteger(i.quantity) && i.quantity > 0)) continue
+    const m =
+      i.status === "cancelled"
+        ? cancelled
+        : (NOT_DELIVERING as readonly string[]).includes(i.status)
+          ? null
+          : live
+    if (m) m.set(i.order_line_id, (m.get(i.order_line_id) ?? 0) + i.quantity)
+  }
+  const out: QtyLine[] = []
+  for (const [order_line_id, n] of cancelled) {
+    const q = n - (live.get(order_line_id) ?? 0)
+    if (q > 0) out.push({ order_line_id, quantity: q })
+  }
+  return out
 }

@@ -216,6 +216,16 @@ const createRefundSchema = z.strictObject({
         )
         .max(500),
       shipping_total_minor: minor.nullable(),
+      /** B165-06: units the supplier cancelled per line (count as returned for shipping). */
+      cancelled: z
+        .array(
+          z.strictObject({
+            order_line_id: id,
+            quantity: z.number().int().min(0),
+          })
+        )
+        .max(500)
+        .optional(),
     })
     .optional(),
   idempotency_key: clientKey,
@@ -537,6 +547,7 @@ class PostPurchaseModuleService extends MedusaService({
           other_refunds_minor: await this.committedMinor(sql, x.order_id, null),
           ordered: x.return_value.ordered,
           shipping_total_minor: x.return_value.shipping_total_minor,
+          cancelled: x.return_value.cancelled,
           earlier,
           lines: r0.lines,
         })

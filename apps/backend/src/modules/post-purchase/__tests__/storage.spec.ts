@@ -1265,6 +1265,62 @@ moduleIntegrationTestRunner<PostPurchaseModuleService>({
         expect(refund.amount_minor).toBe(3_300)
       })
 
+      it("B165-06: a supplier-cancelled line counts as returned for the shipping; idempotent; never above the cap", async () => {
+        const o = order()
+        // line_2 (10.00) cancelled by the supplier and refunded in full.
+        await create(o, { amount_minor: 1_000, reason_code: "order_cancelled" })
+        const { return_request: r } = await createReturn(o, {
+          lines: [{ order_line_id: "line_1", quantity: 2 }],
+          idempotency_key: `b16506-${o}`,
+        })
+        await receive(r.id)
+        const value = {
+          ...VALUE,
+          cancelled: [{ order_line_id: "line_2", quantity: 1 }],
+        }
+        // Without the cancellation: lines only.
+        expect(
+          (await failure(refundOf(o, r.id, 2_500))) as unknown
+        ).toMatchObject({
+          code: "refund_exceeds_return",
+          details: { lines_minor: 2_000, shipping_minor: 0, max_minor: 2_000 },
+        })
+        // With it: lines plus the whole shipping, and not one cent more.
+        expect(
+          (await failure(refundOf(o, r.id, 2_501, value))) as unknown
+        ).toMatchObject({
+          code: "refund_exceeds_return",
+          details: {
+            lines_minor: 2_000,
+            shipping_minor: 500,
+            max_minor: 2_500,
+          },
+        })
+        const key = `b16506-refund-${o}`
+        const first = await create(o, {
+          return_request_id: r.id,
+          amount_minor: 2_500,
+          reason_code: "customer_return",
+          return_value: value,
+          idempotency_key: key,
+        })
+        expect(first.refund.amount_minor).toBe(2_500)
+        // Same request again: the same refund, nothing new.
+        const again = await create(o, {
+          return_request_id: r.id,
+          amount_minor: 2_500,
+          reason_code: "customer_return",
+          return_value: value,
+          idempotency_key: key,
+        })
+        expect(again.created).toBe(false)
+        expect(again.refund.id).toBe(first.refund.id)
+        // A second refund for the same return is refused.
+        expect((await failure(refundOf(o, r.id, 1, value))).code).toBe(
+          "invalid_state"
+        )
+      })
+
       it("IR-W2-109 L2: a return without the order's quantities is refused", async () => {
         expect(
           (await failure(createReturn(order(), { ordered: undefined }))).code
