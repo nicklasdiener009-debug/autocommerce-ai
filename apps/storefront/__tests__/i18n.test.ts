@@ -28,6 +28,13 @@ describe("dictionaries", () => {
     expect(Object.keys(flatNl).sort()).toEqual(Object.keys(flatDe).sort())
   })
 
+  it("nl and de differ per key (no copied text); only shared words allowed", () => {
+    const same = Object.keys(flatNl).filter(
+      (k) => flatNl[k] === flatDe[k] && !/^(\{\w+\}|Land|Cookies|AutoCommerce[\w ]*)$/.test(flatNl[k])
+    )
+    expect(same).toEqual([])
+  })
+
   it("have no empty strings", () => {
     for (const [key, value] of [
       ...Object.entries(flatNl),
