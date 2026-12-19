@@ -1,0 +1,3 @@
+#!/bin/sh
+# Wrapper for scripts/ops/daily_digest.py (B166-03). Read-only.
+exec python3 -I "$(dirname "$0")/daily_digest.py" "$@"
