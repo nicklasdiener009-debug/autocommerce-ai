@@ -104,9 +104,10 @@ class OrderAccessModuleService extends MedusaService({
     const [record] = await this.listOrderAccesses({ order_ref: orderRef })
     if (isLinkToken(token)) {
       // Signed link from the order e-mails (AG-016-05): no stored token.
-      return record && verifyOrderLink(orderRef, token, Date.now() / 1000)
-        ? record.cart_id
-        : null
+      // B182-01: verify before looking at the record, so an unknown
+      // order_ref costs the same HMAC work as a known one (no timing hint).
+      const valid = verifyOrderLink(orderRef, token, Date.now() / 1000)
+      return record && valid ? record.cart_id : null
     }
     const ok = tokenMatches(token, record?.token_hash ?? "0".repeat(64))
     return record && ok ? record.cart_id : null
