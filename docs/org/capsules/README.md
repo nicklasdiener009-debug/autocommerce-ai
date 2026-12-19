@@ -19,6 +19,24 @@ Short per-module briefs (max 60 lines): entry points, key files, invariants, tes
 | [jobs_schedule](jobs_schedule.md) | Scheduled jobs: list, cadence, flags, idempotency. |
 | [admin_authz_audit](admin_authz_audit.md) | Admin route auth, actor recording, audit trail, governance. |
 | [store_api_guards](store_api_guards.md) | Public store API guards: money lock, abuse limits, channels, hardening. |
+| [disputes_accountant_export](disputes_accountant_export.md) | Stripe disputes in the finance ledger; monthly accountant export. |
+
+## Capsules still to write (not on main yet)
+A capsule describes merged code only. Write each one in the PR that lands the feature (or the first docs PR after it) and move the row into the table above. Source: `bash /mnt/project-files/state/ledger.sh grep <ID>` and `scripts/org/pr-board.sh` (once B172-02 exists).
+
+| Feature | Brief or PR | Capsule to write |
+|---|---|---|
+| Dead-letter queue for failed jobs/mails | not on main | `dead_letter` |
+| Withdrawal (14-day right) flow | not on main | `withdrawal` |
+| GPSR product-safety data | not on main | `gpsr` |
+| Image mirror pipeline | PR 144 (B169-11 follow-ups) | `image_mirror` |
+| Supplier outage mode | PR 146 (B171-10) | extend `supplier_orders` |
+| Markets gate (no shipping rate = unpurchasable) | B172-06 f3ce97f5 | extend `store_api_guards` |
+| EU OSS threshold alert | not on main | extend `jobs_schedule` |
+| Admin approvals self-confirm | not on main | extend `admin_authz_audit` |
+
+## Checks
+`bash scripts/org/docs_check.sh` runs check_docs.py, the 60-line capsule limit and the capsule and operations index coverage.
 
 ## Update rule
 The worker that changes a module updates its capsule and bumps `Last verified` to its head sha in the same PR. Keep each file at 60 lines or fewer. Code refs only as `path:line@sha`, never pasted code.
