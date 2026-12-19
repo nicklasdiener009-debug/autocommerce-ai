@@ -205,7 +205,7 @@ describe("credit note mandatory content", () => {
         issued_at: "2026-12-20T09:00:00.000Z",
       })
       const meta = text(l.meta)
-      expect(l.title).toMatch(/Creditnota|Gutschrift/)
+      expect(l.title).toMatch(/Creditnota|Rechnungskorrektur/)
       expect(meta).toContain("AC-CN-2026-000007")
       expect(meta).toContain("AC-2026-000042 (2026-12-14)")
       expect(meta).toContain("2026-12-20")

@@ -28,6 +28,7 @@ Every environment variable read by the backend and storefront source. A test (`s
 | `DATABASE_URL` | `apps/backend/medusa-config.ts` | Postgres connection string; secret |
 | `DATA_RETENTION` | `apps/backend/src/lib/retention/policy.ts` | off|dry|on; run dry first |
 | `DISABLE_MEDUSA_ADMIN` | `apps/backend/medusa-config.ts` | see source and go-live checklist |
+| `DROPSHIP_TRANSPORT_BY` | `apps/backend/src/lib/invoicing/vat-scheme.ts` | seller|supplier; unset = OSS review ([vat-oss.md](vat-oss.md)) |
 | `FINANCE_LEDGER_BACKFILL` | `apps/backend/src/jobs/finance-ledger-backfill.ts` | see source and go-live checklist |
 | `FINANCE_LEDGER_BACKFILL_DAYS` | `apps/backend/src/jobs/finance-ledger-backfill.ts` | see source and go-live checklist |
 | `IMAGE_MIRROR_BACKFILL_APPLY` | `apps/backend/src/scripts/image-mirror-backfill.ts` | `1` writes the backfill; default is a dry run ([image-mirror.md](image-mirror.md)) |
@@ -37,6 +38,8 @@ Every environment variable read by the backend and storefront source. A test (`s
 | `IMAGE_MIRROR_SOURCE_HOSTS` | `apps/backend/src/lib/image-mirror/index.ts` | hosts the import may download supplier images from, once; unset = every supplier image is dropped |
 | `JWT_SECRET` | `apps/backend/medusa-config.ts` | secret; never commit |
 | `LATE_SHIPMENT_SLA_DAYS` | `apps/backend/src/lib/order-ops/late-shipment.ts` | days (1 to 30, default 5) before an accepted supplier order without shipment counts as late |
+| `LEGAL_SELLER_COUNTRY` | `apps/backend/src/jobs/oss-threshold-alert.ts` | seller EU member state, ISO alpha-2; required |
+| `LEGAL_SELLER_VAT_SCHEME` | `apps/backend/src/lib/invoicing/vat-scheme.ts` | oss_union|none; unset = undecided |
 | `MAIL_ENV_LABEL` | `apps/backend/src/modules/notifications/providers/email/options.ts` | see source and go-live checklist |
 | `MAIL_FROM` | `apps/backend/src/modules/notifications/providers/email/options.ts` | see source and go-live checklist |
 | `MAIL_SUPPORT_CONTACT` | `apps/backend/src/modules/notifications/providers/email/options.ts` | see source and go-live checklist |
@@ -52,6 +55,7 @@ Every environment variable read by the backend and storefront source. A test (`s
 | `NOTIFY_OPERATOR_EMAIL` | `apps/backend/src/modules/notifications/container.ts` | see source and go-live checklist |
 | `ORDER_LINK_SECRET` | `apps/backend/src/lib/order-link.ts` | 32+ chars; signs order-status links |
 | `ORDER_LINK_SECRET_PREVIOUS` | `apps/backend/src/lib/order-link.ts` | optional; 32+ chars; verify-only old secret during rotation (B128-02) |
+| `OSS_YEAR_TIMEZONE` | `apps/backend/src/jobs/oss-threshold-alert.ts` | OSS calendar-year cut, default Europe/Amsterdam |
 | `OWNER_ALERT_EMAIL` | `apps/backend/src/jobs/owner-digest.ts` | see source and go-live checklist |
 | `OWNER_DIGEST_EMAIL` | `apps/backend/src/jobs/owner-digest.ts` | see source and go-live checklist |
 | `PAYMENT_UNRECONCILED_MINUTES` | `apps/backend/src/api/store/ac/orders/[order_ref]/status/route.ts` | see source and go-live checklist |
@@ -85,6 +89,7 @@ Every environment variable read by the backend and storefront source. A test (`s
 | `STRIPE_TEST_SECRET_KEY` | `apps/backend/src/modules/stripe-checkout/client.ts` | Stripe TEST key only (sk_test_); a live key stops the backend (D-020) |
 | `STRIPE_WEBHOOK_SECRET` | `apps/backend/src/api/guards/stripe-webhook.ts` | secret; never commit |
 | `SUPPLIER_COST_TOLERANCE_MINOR` | `apps/backend/src/lib/supplier-orders/money-guards.ts` | minor units a supplier cost may exceed the authorised cost (default 0) |
+| `SUPPLIER_DISPATCH_COUNTRIES` | `apps/backend/src/lib/invoicing/dispatch.ts` | supplier_id=CC list; unlisted = unknown |
 | `SUPPLIER_FEED_DIR` | `apps/backend/src/lib/supplier/connectors/feed-source.ts` | see source and go-live checklist |
 | `BIGBUY_ENABLED` | `apps/backend/src/lib/supplier-orders/bigbuy.ts` | `1` enables the BigBuy order adapter; default off (B174-08) |
 | `BIGBUY_API_BASE_URL` | `apps/backend/src/lib/supplier-orders/bigbuy.ts` | BigBuy API base URL; host must also be in `SUPPLIER_API_HOSTS` |
