@@ -19,6 +19,8 @@ const NON_ADMIN: Record<string, AuthClass> = {
     "public-token",
   "store/ac/storefront-config/route.ts": "public-probe",
   "store/ac/feed/route.ts": "public-rate-limited",
+  // Read-only handle lookup scoped by the publishable key; uniform 404 (B127-07).
+  "store/ac/product-redirect/route.ts": "public-probe",
   "store/ac/checkout/[cart_id]/start/route.ts": "public-rate-limited",
   "store/ac/marketing/consent/confirm/route.ts": "public-token",
   "store/ac/marketing/consent/signup/route.ts": "public-rate-limited",

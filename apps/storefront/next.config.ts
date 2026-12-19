@@ -1,13 +1,36 @@
 import type { NextConfig } from "next"
 import { parseImageHosts, toRemotePatterns } from "./lib/image-hosts"
 
-/** Security headers for every response (security review S-01). HSTS is set by the TLS proxy. */
+/**
+ * Report-only CSP (B119-02): reports violations without blocking, so it can be
+ * tightened from real reports before it is enforced. Next.js inlines scripts
+ * and styles, hence 'unsafe-inline' until nonces are in place (GUESS: Stripe
+ * redirects need no script/connect allowance, as checkout is a hosted page).
+ */
+export const CSP_REPORT_ONLY = [
+  "default-src 'self'",
+  "script-src 'self' 'unsafe-inline'",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: https:",
+  "font-src 'self' data:",
+  "connect-src 'self'",
+  "object-src 'none'",
+  "frame-ancestors 'none'",
+  "base-uri 'self'",
+  "form-action 'self' https://checkout.stripe.com",
+].join("; ")
+
+/** One year; no includeSubDomains and no preload until the owner confirms every subdomain is https (B130-02). Ignored by browsers over plain http. */
+export const HSTS = "max-age=31536000"
+
+/** Security headers for every response (security review S-01, B119-02). HSTS only in production builds so local http dev never pins; the TLS proxy may also set it. */
 export const securityHeaders = [
   {
     key: "Content-Security-Policy",
     value:
       "frame-ancestors 'none'; base-uri 'self'; form-action 'self' https://checkout.stripe.com",
   },
+  { key: "Content-Security-Policy-Report-Only", value: CSP_REPORT_ONLY },
   { key: "X-Frame-Options", value: "DENY" },
   { key: "X-Content-Type-Options", value: "nosniff" },
   { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
@@ -15,6 +38,9 @@ export const securityHeaders = [
     key: "Permissions-Policy",
     value: "camera=(), microphone=(), geolocation=(), payment=()",
   },
+  ...(process.env.NODE_ENV === "production"
+    ? [{ key: "Strict-Transport-Security", value: HSTS }]
+    : []),
 ]
 
 /**

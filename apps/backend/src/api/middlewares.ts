@@ -8,12 +8,21 @@ import {
 import { ADMIN_AC_PATH, liveAdminActor } from "./admin/ac/live-actor"
 import { AUDITED_METHODS, adminMutationAudit } from "./admin/ac/audit"
 import {
+  adminWriteAudit,
+  liveAdminUser,
+  passwordPolicy,
+} from "./guards/admin-auth"
+import {
   blockStorePaymentCreation,
   hideCompletedCart,
   rejectMetadata,
   requireOwnOrder,
   validateLineQuantity,
 } from "./guards/store-hardening"
+import {
+  cartCreateRateLimit,
+  capCatalogueLimit,
+} from "./guards/store-read-limits"
 import {
   isAdminOrderCancelPath,
   refusePaidOrderCancel,
@@ -74,6 +83,7 @@ import { preReleaseCancelStock } from "./guards/stock-release-cancel"
 import { orderMoneyLock } from "./guards/order-money-lock"
 import { refuseHeldPaymentRefund } from "./guards/refund-hold"
 import { guestCustomerLock } from "./guards/guest-customer-lock"
+import { storeResponseFilter } from "./guards/store-response-filter"
 import { READY_PATH, readyRateLimit } from "./ready/shared"
 import {
   MEASUREMENT_PATH,
@@ -190,6 +200,19 @@ export default defineMiddlewares({
     {
       matcher: "/*",
       middlewares: [requestIdMiddleware as never],
+    },
+    // No supplier ids or internal ac_* metadata in any store response
+    // (B125-02). Registered before every other store middleware, so error
+    // bodies they write are filtered too.
+    {
+      matcher: "/store/*",
+      middlewares: [storeResponseFilter],
+    },
+    // Every admin route, core ones included (B119-03, IR-W2-105): a deleted
+    // user's token or session gets 403, and every write is audit-logged.
+    {
+      matcher: "/admin/*",
+      middlewares: [adminWriteAudit as never, liveAdminUser as never],
     },
     // Readiness probe (AG-015-21): public, so rate limited per IP, fail open.
     {
@@ -456,7 +479,7 @@ export default defineMiddlewares({
     ...STORE_PRICED_ROUTES.map((matcher) => ({
       method: ["GET" as const],
       matcher,
-      middlewares: [addStoreToPricingContext],
+      middlewares: [capCatalogueLimit, addStoreToPricingContext],
     })),
     // Store prices are written only through the store_launch service.
     ...["/admin/price-lists", "/admin/price-lists/*"].map((matcher) => ({
@@ -629,6 +652,15 @@ export default defineMiddlewares({
       matcher,
       middlewares: [authIpRateLimit, authFailureLimit],
     })),
+    // Password policy where a password is set (B138-01).
+    ...[
+      "/auth/:actor_type/:auth_provider/register",
+      "/auth/:actor_type/:auth_provider/update",
+    ].map((matcher) => ({
+      method: ["POST" as const],
+      matcher,
+      middlewares: [passwordPolicy as never],
+    })),
     // No metadata in any store cart or line-item body.
     {
       method: ["POST"],
@@ -645,7 +677,7 @@ export default defineMiddlewares({
     {
       method: ["POST"],
       matcher: "/store/carts",
-      middlewares: [requireKeyChannelOnCartCreate],
+      middlewares: [cartCreateRateLimit, requireKeyChannelOnCartCreate],
     },
     {
       method: ["POST"],
