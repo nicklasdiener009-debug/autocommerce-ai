@@ -79,7 +79,6 @@ jobs:
       SELF_SERVICE_STORE_PROOF_RATE_LIMIT: "10000"
       SELF_SERVICE_EMAIL_RATE_LIMIT: "10000"
     steps:
-    steps:
       - name: Record job start
         run: echo "JOB_STARTED=$(date +%s)" >> "$GITHUB_ENV"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -117,7 +116,6 @@ jobs:
           echo "MARKETING_MAIL_CATCHER_FILE=$RUNNER_TEMP/mail-catcher.jsonl" >> "$GITHUB_ENV"
 
       - name: Migrate and seed the demo store
-        env:
         # `pnpm --dir` everywhere (not --filter): --filter exits 0 when a script
         # is missing, which hid the absent seed in run 45826218398.
         run: |

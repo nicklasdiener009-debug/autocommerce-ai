@@ -103,7 +103,6 @@ jobs:
           done
 
       - name: Migrate and seed the demo store
-        env:
         # `pnpm --dir` everywhere (not --filter): --filter exits 0 when a script
         # is missing, which hid the absent seed in run 45826218398.
         run: |

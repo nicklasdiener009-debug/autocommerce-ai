@@ -28,6 +28,7 @@ Every environment variable read by the backend and storefront source. A test (`s
 | `FINANCE_LEDGER_BACKFILL` | `apps/backend/src/jobs/finance-ledger-backfill.ts` | see source and go-live checklist |
 | `FINANCE_LEDGER_BACKFILL_DAYS` | `apps/backend/src/jobs/finance-ledger-backfill.ts` | see source and go-live checklist |
 | `JWT_SECRET` | `apps/backend/medusa-config.ts` | secret; never commit |
+| `LATE_SHIPMENT_SLA_DAYS` | `apps/backend/src/lib/order-ops/late-shipment.ts` | days (1 to 30, default 5) before an accepted supplier order without shipment counts as late |
 | `MAIL_ENV_LABEL` | `apps/backend/src/modules/notifications/providers/email/options.ts` | see source and go-live checklist |
 | `MAIL_FROM` | `apps/backend/src/modules/notifications/providers/email/options.ts` | see source and go-live checklist |
 | `MAIL_SUPPORT_CONTACT` | `apps/backend/src/modules/notifications/providers/email/options.ts` | see source and go-live checklist |
@@ -67,9 +68,11 @@ Every environment variable read by the backend and storefront source. A test (`s
 | `STOREFRONT_SITE_URL` | `apps/storefront/lib/seo.ts` | see source and go-live checklist |
 | `STOREFRONT_URL` | `apps/backend/src/modules/stripe-checkout/client.ts` | see source and go-live checklist |
 | `STORE_CORS` | `apps/backend/medusa-config.ts` | see source and go-live checklist |
+| `STORE_READ_CACHE_TTL_MS` | `apps/backend/src/api/guards/store-read-cache.ts` | catalogue read cache TTL in ms (default 10000, max 30000, 0 = off) |
 | `STRIPE_FIXTURE_API_URL` | `apps/backend/src/modules/stripe-checkout/client.ts` | see source and go-live checklist |
 | `STRIPE_TEST_SECRET_KEY` | `apps/backend/src/modules/stripe-checkout/client.ts` | Stripe TEST key only (sk_test_); a live key stops the backend (D-020) |
 | `STRIPE_WEBHOOK_SECRET` | `apps/backend/src/api/guards/stripe-webhook.ts` | secret; never commit |
+| `SUPPLIER_COST_TOLERANCE_MINOR` | `apps/backend/src/lib/supplier-orders/money-guards.ts` | minor units a supplier cost may exceed the authorised cost (default 0) |
 | `SUPPLIER_FEED_DIR` | `apps/backend/src/lib/supplier/connectors/feed-source.ts` | see source and go-live checklist |
 | `SUPPLIER_ORDER_ALLOW_SPLIT` | `apps/backend/src/workflows/supplier-orders/sources.ts` | see source and go-live checklist |
 | `SUPPLIER_RECONCILE_SETTLE_MS` | `apps/backend/src/workflows/supplier-orders/flows.ts` | see source and go-live checklist |
