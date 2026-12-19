@@ -295,10 +295,20 @@ export function resolveOrderFacts(c: Resolver): MarketingOrderFactsSource {
             } catch {
               net = 0
             }
+            let refunded = false
+            try {
+              for (const pc of o.payment_collections ?? [])
+                for (const p of pc?.payments ?? [])
+                  for (const r of p?.refunds ?? [])
+                    if (cents(r?.amount) > 0) refunded = true
+            } catch {
+              refunded = true // unreadable refunds: fail closed, never credited
+            }
             out.set(o.id, {
               order_id: o.id,
               store_id: o.sales_channel_id ?? null,
               paid_verified: paymentVerdict(o).verified,
+              ...(refunded ? { refunded: true } : {}),
               net_sales_minor: Math.max(0, net),
               currency: String(o.currency_code ?? "").toLowerCase(),
             })

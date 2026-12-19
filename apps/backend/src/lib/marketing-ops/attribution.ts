@@ -37,6 +37,12 @@ export type VerifiedOrder = {
   order_id: string
   store_id: string | null
   paid_verified: boolean
+  /**
+   * True when our provider refunded any amount of the order (70 refund
+   * adjustment). A refunded order is never credited, in full or in part, and
+   * is counted as `refunded`, so the report shows what refunds removed.
+   */
+  refunded?: boolean
   /** Net sales of the order (ex VAT, after discounts), minor units. */
   net_sales_minor: number
   currency: string
@@ -55,6 +61,7 @@ export type ClaimStatus =
   | "verified_paid"
   | "not_found"
   | "not_paid"
+  | "refunded"
   | "other_store"
   | "currency_mismatch"
 
@@ -101,6 +108,9 @@ export function claimStatus(
 ): ClaimStatus {
   if (!order) return "not_found"
   if (order.store_id !== store_id) return "other_store"
+  // Refund adjustment (70): any refund removes the whole order from verified
+  // revenue (conservative: a partial refund is not credited pro rata).
+  if (order.refunded) return "refunded"
   if (!order.paid_verified) return "not_paid"
   if (order.currency !== currency) return "currency_mismatch"
   return "verified_paid"
@@ -128,6 +138,7 @@ export function summariseAttribution(input: {
   const unverified = {
     not_found: 0,
     not_paid: 0,
+    refunded: 0,
     other_store: 0,
     currency_mismatch: 0,
   }
