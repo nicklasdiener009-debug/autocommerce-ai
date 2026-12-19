@@ -72,6 +72,7 @@ Paths are relative to `apps/backend` unless they start with `apps/`; run command
 | launch | 10 | launch-candidates, store-launch |
 | lifecycle | 1 | lifecycle, money-lifecycle |
 | marketing | 30 | marketing-ops |
+| markets | 1 | - |
 | measurement | 5 | measurement, measurement-carts, measurement-stripe |
 | monitoring | 1 | store-monitoring |
 | order-ops | 7 | order-ops, order-ops-governance |
