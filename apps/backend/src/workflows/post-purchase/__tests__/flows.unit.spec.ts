@@ -123,6 +123,8 @@ function setup(
     createReturnRequest: jest.fn(async (i: unknown) => i),
     advanceReturn: jest.fn(async () => ({ id: "ret_1" })),
     hasPendingRefund: jest.fn(async () => false),
+    succeededRefundMinor: jest.fn(async () => 0),
+    succeededRefundsForGate: jest.fn(async () => []),
     recordRiskAssessment: jest.fn(),
     linkRiskException: jest.fn(),
     ...(opts.service as Record<string, jest.Mock>),
@@ -1156,6 +1158,238 @@ describe("risk screening and supplier gate", () => {
         })
       )
     ).toMatchObject({ code: "order_not_found" })
+  })
+})
+
+describe("B185-03 supplier gate: a succeeded refund of ours blocks the purchase", () => {
+  const input = { order_id: "order_1", store_id: STORE }
+
+  it("blocks with refund_settled once our Stripe refund of the whole payment succeeded (Medusa records none)", async () => {
+    const succeededRefundsForGate = jest.fn(async () => [
+      {
+        amount_minor: 5_000,
+        reason_code: "order_cancelled",
+        return_lines: null,
+      },
+    ])
+    const t = setup({ service: { succeededRefundsForGate } })
+    expect(
+      await fail(assertSupplierSubmissionAllowed(t.container, input))
+    ).toMatchObject({
+      code: "supplier_submission_blocked",
+      status: 409,
+      details: { reasons: ["refund_settled"] },
+    })
+    expect(succeededRefundsForGate).toHaveBeenCalledWith("order_1", "eur")
+  })
+
+  it("fails closed when our refunds cannot be read", async () => {
+    const t = setup({
+      service: {
+        succeededRefundsForGate: jest.fn(async () => {
+          throw new Error("db down")
+        }),
+      },
+    })
+    await expect(
+      assertSupplierSubmissionAllowed(t.container, input)
+    ).rejects.toThrow("db down")
+  })
+})
+
+describe("IR-263 supplier gate: only a refund that covers the line blocks the purchase", () => {
+  const twoLines = orderFacts({
+    lines: [
+      { order_line_id: "line_1", quantity: 2, total_minor: 3_000 },
+      { order_line_id: "line_2", quantity: 1, total_minor: 1_505 },
+    ],
+    shipping_total_minor: 495,
+  })
+  const so = (items: { order_line_id: string; quantity: number }[]) => ({
+    id: "so_1",
+    items,
+  })
+  const refund = (over: Record<string, unknown> = {}) => ({
+    amount_minor: 495,
+    reason_code: "other",
+    return_lines: null,
+    ...over,
+  })
+  const gate = (
+    refunds: unknown[],
+    supplier_order = so([
+      { order_line_id: "line_1", quantity: 2 },
+      { order_line_id: "line_2", quantity: 1 },
+    ]),
+    facts: unknown = twoLines
+  ) => {
+    const sum = (refunds as { amount_minor: number }[]).reduce(
+      (a, r) => a + r.amount_minor,
+      0
+    )
+    const t = setup({
+      facts,
+      service: {
+        succeededRefundMinor: jest.fn(async () => sum),
+        succeededRefundsForGate: jest.fn(async () => refunds),
+      },
+    })
+    return {
+      t,
+      run: () =>
+        assertSupplierSubmissionAllowed(t.container, {
+          order_id: "order_1",
+          store_id: STORE,
+          supplier_order,
+        }),
+    }
+  }
+
+  it("a partial shipping refund does not block the rest of the order", async () => {
+    const g = gate([refund()])
+    await expect(g.run()).resolves.toBeUndefined()
+    expect(g.t.exceptions.open).not.toHaveBeenCalled()
+    expect(g.t.service.succeededRefundsForGate).toHaveBeenCalledWith(
+      "order_1",
+      "eur"
+    )
+  })
+
+  it("a goodwill refund never blocks, even one as large as a line", async () => {
+    const g = gate([refund({ amount_minor: 3_000, reason_code: "goodwill" })])
+    await expect(g.run()).resolves.toBeUndefined()
+    expect(g.t.exceptions.open).not.toHaveBeenCalled()
+  })
+
+  it("a refund of a line on another supplier order does not block this one", async () => {
+    const g = gate(
+      [
+        refund({
+          amount_minor: 1_505,
+          reason_code: "order_cancelled",
+          return_lines: null,
+        }),
+      ],
+      so([{ order_line_id: "line_1", quantity: 2 }])
+    )
+    await expect(g.run()).resolves.toBeUndefined()
+  })
+
+  it("a refund of the whole captured amount blocks with refund_settled", async () => {
+    const g = gate([refund({ amount_minor: 5_000, reason_code: "goodwill" })])
+    expect(await fail(g.run())).toMatchObject({
+      code: "supplier_submission_blocked",
+      status: 409,
+      details: { reasons: ["refund_settled"] },
+    })
+  })
+
+  it("a return refund that covers every line of the supplier order blocks with refund_settled", async () => {
+    const g = gate(
+      [
+        refund({
+          amount_minor: 1_505,
+          reason_code: "customer_return",
+          return_lines: [{ order_line_id: "line_2", quantity: 1 }],
+        }),
+      ],
+      so([{ order_line_id: "line_2", quantity: 1 }])
+    )
+    expect(await fail(g.run())).toMatchObject({
+      details: { reasons: ["refund_settled"] },
+    })
+    expect(g.t.exceptions.open).not.toHaveBeenCalled()
+  })
+
+  it("a refund that covers only some lines of the supplier order holds it and opens an exception", async () => {
+    const g = gate([
+      refund({
+        amount_minor: 1_505,
+        reason_code: "customer_return",
+        return_lines: [{ order_line_id: "line_2", quantity: 1 }],
+      }),
+    ])
+    expect(await fail(g.run())).toMatchObject({
+      code: "supplier_submission_blocked",
+      status: 409,
+      details: { reasons: ["refund_review"] },
+    })
+    expect(g.t.exceptions.open).toHaveBeenCalledWith(
+      expect.objectContaining({
+        kind: "reconciliation_discrepancy",
+        subject_type: "supplier_order",
+        subject_id: "so_1",
+        dedupe_key: "supplier_refund_review:so_1",
+        reason_code: "refund_covers_lines",
+        evidence: expect.objectContaining({ covered_lines: ["line_2"] }),
+      })
+    )
+  })
+
+  it("cannot tell which line a refund covers: holds visibly with an exception, never silently", async () => {
+    // 3,000 could be line_1 in full; the record has no line link.
+    const g = gate([refund({ amount_minor: 3_000, reason_code: "damaged" })])
+    expect(await fail(g.run())).toMatchObject({
+      details: { reasons: ["refund_review"] },
+    })
+    expect(g.t.exceptions.open).toHaveBeenCalledWith(
+      expect.objectContaining({
+        reason_code: "refund_coverage_unclear",
+        // 3,000 also reaches line_2 (1,505): both could be the refunded one.
+        evidence: expect.objectContaining({
+          unclear_lines: ["line_1", "line_2"],
+        }),
+      })
+    )
+  })
+
+  it("an unreadable line total with a non-goodwill refund holds for review", async () => {
+    const g = gate(
+      [refund()],
+      so([{ order_line_id: "line_1", quantity: 2 }]),
+      orderFacts({ lines: [{ order_line_id: "line_1", quantity: 2 }] })
+    )
+    expect(await fail(g.run())).toMatchObject({
+      details: { reasons: ["refund_review"] },
+    })
+  })
+
+  it("a partly returned line holds for review (the supplier order would buy returned units)", async () => {
+    const g = gate(
+      [
+        refund({
+          amount_minor: 1_500,
+          reason_code: "customer_return",
+          return_lines: [{ order_line_id: "line_1", quantity: 1 }],
+        }),
+      ],
+      so([{ order_line_id: "line_1", quantity: 2 }])
+    )
+    expect(await fail(g.run())).toMatchObject({
+      details: { reasons: ["refund_review"] },
+    })
+  })
+
+  it("still holds when the exception port is down (the 409 is the visible state)", async () => {
+    const t = setup({
+      facts: twoLines,
+      exceptions: "throw",
+      service: {
+        succeededRefundMinor: jest.fn(async () => 3_000),
+        succeededRefundsForGate: jest.fn(async () => [
+          refund({ amount_minor: 3_000, reason_code: "damaged" }),
+        ]),
+      },
+    })
+    expect(
+      await fail(
+        assertSupplierSubmissionAllowed(t.container, {
+          order_id: "order_1",
+          store_id: STORE,
+          supplier_order: so([{ order_line_id: "line_1", quantity: 2 }]),
+        })
+      )
+    ).toMatchObject({ details: { reasons: ["refund_review"] } })
   })
 })
 

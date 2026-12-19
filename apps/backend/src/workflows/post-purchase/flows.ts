@@ -52,7 +52,10 @@ import {
   supplierCancelledQuantities,
   type ReturnReasonCode,
 } from "../../lib/post-purchase/returns"
-import { supplierSubmissionBlockers } from "../../lib/post-purchase/supplier-gate"
+import {
+  refundCoverage,
+  supplierSubmissionBlockers,
+} from "../../lib/post-purchase/supplier-gate"
 import { FINANCE_LEDGER_MODULE } from "../../modules/finance-ledger"
 import { ORDER_OPS_MODULE } from "../../modules/order-ops"
 import { SUPPLIER_ORDER_MODULE } from "../../modules/supplier-order"
@@ -1632,13 +1635,55 @@ async function orderOpsStatus(
  * The cancelled-order, pending-refund and risk-review check for supplier submission
  * (brief item 5). For the lead to call from the supplier order submission
  * step; refuses with 409 `supplier_submission_blocked` and the reasons.
+ *
+ * IR-263: a succeeded refund blocks only when it covers every line of the
+ * supplier order (or the whole payment): `refund_settled`. Partial, shipping
+ * and goodwill refunds that cannot cover its lines never block. A refund that
+ * covers some of its lines, or that the records cannot place on lines, holds
+ * the purchase (`refund_review`) and opens an ops exception, so a person
+ * sees it. Without `supplier_order` every order line counts as its line.
  */
 export async function assertSupplierSubmissionAllowed(
   container: Resolver,
-  input: { order_id: string; store_id: string }
+  input: {
+    order_id: string
+    store_id: string
+    supplier_order?: {
+      id: string
+      items: { order_line_id: string; quantity: number }[]
+    }
+  }
 ): Promise<void> {
   const facts = await orderFacts(container, input.order_id, input.store_id)
   const ops = await orderOpsStatus(container, input)
+  const service = postPurchase(container)
+  // B185-03: our succeeded Stripe refunds are not in Medusa's refunds, so
+  // the supplier flow's captured-minus-refunded check misses them.
+  const refunds = await service.succeededRefundsForGate(
+    input.order_id,
+    facts.currency
+  )
+  const cur = String(facts.currency ?? "").toLowerCase()
+  const captured = facts.payments
+    .filter((p) => String(p.currency ?? "").toLowerCase() === cur)
+    .reduce<number | null>(
+      (a, p) =>
+        a === null || !Number.isSafeInteger(p.captured_minor)
+          ? null
+          : a + p.captured_minor,
+      0
+    )
+  const coverage = refundCoverage({
+    captured_minor: captured,
+    refunds,
+    supplier_lines:
+      input.supplier_order?.items ??
+      facts.lines.map((l) => ({
+        order_line_id: l.order_line_id,
+        quantity: l.quantity,
+      })),
+    order_lines: facts.lines,
+  })
   const reasons = supplierSubmissionBlockers({
     risk_review_open: ops === "risk_review",
     // A customer cancel request parks supplier submission (B106-03): without
@@ -1647,15 +1692,41 @@ export async function assertSupplierSubmissionAllowed(
     cancellation_open: ops === "cancellation_requested" || ops === "cancelled",
     order_status: facts.status,
     order_canceled_at: facts.canceled_at,
-    has_pending_refund: await postPurchase(container).hasPendingRefund(
-      input.order_id
-    ),
+    has_pending_refund: await service.hasPendingRefund(input.order_id),
+    has_settled_refund: coverage.verdict === "settled",
+    refund_review_open: coverage.verdict === "review",
   })
+  if (coverage.verdict === "review") {
+    const subject = input.supplier_order
+      ? { type: "supplier_order", id: input.supplier_order.id }
+      : { type: "order", id: input.order_id }
+    await openException(container, {
+      kind: "reconciliation_discrepancy",
+      severity: "high",
+      store_id: input.store_id,
+      order_id: input.order_id,
+      subject_type: subject.type,
+      subject_id: subject.id,
+      dedupe_key: `supplier_refund_review:${subject.id}`,
+      reason_code:
+        coverage.unclear_lines.length > 0
+          ? "refund_coverage_unclear"
+          : "refund_covers_lines",
+      evidence: {
+        refunded_minor: coverage.refunded_minor,
+        captured_minor: captured,
+        currency: cur,
+        covered_lines: coverage.covered_lines.slice(0, 50),
+        unclear_lines: coverage.unclear_lines.slice(0, 50),
+      },
+      recommended_action: "remove_refunded_lines_or_release",
+    })
+  }
   if (reasons.length > 0)
     throw new PostPurchaseError(
       "supplier_submission_blocked",
       409,
-      "the order is cancelled, has a cancellation request, is held for risk review or has a refund in progress",
+      "the order is cancelled, has a cancellation request, is held for risk review, has a refund in progress, is already refunded or has a refund to review",
       { reasons }
     )
 }
