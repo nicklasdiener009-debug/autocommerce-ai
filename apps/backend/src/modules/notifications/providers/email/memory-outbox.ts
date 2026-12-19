@@ -11,6 +11,7 @@ export type OutboxMessage = {
   html: string
   template: string
   messageId: string
+  headers?: Record<string, string>
 }
 
 // Kept on globalThis so a test and the Medusa-loaded provider share it even

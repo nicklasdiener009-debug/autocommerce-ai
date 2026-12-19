@@ -51,6 +51,17 @@ class PreflightTest(unittest.TestCase):
         rows = pf.check_all(good_env())
         self.assertEqual([r for r in rows if r[0] == "BLOCK"], [])
 
+    def test_mail_transport_matches_runtime_values(self):
+        for ok in ("smtp", "noop"):
+            env = good_env()
+            env["MAIL_TRANSPORT"] = ok
+            self.assertNotEqual(statuses(pf.check_all(env))["MAIL_TRANSPORT"], "BLOCK")
+        self.assertEqual(statuses(pf.check_all({**good_env(), "MAIL_TRANSPORT": "noop"}))["MAIL_TRANSPORT"], "WARN")
+        for bad in ("log", "off", "memory"):
+            env = good_env()
+            env["MAIL_TRANSPORT"] = bad
+            self.assertEqual(statuses(pf.check_all(env))["MAIL_TRANSPORT"], "BLOCK")
+
     def test_missing_secret_blocks(self):
         env = good_env()
         del env["CHECKOUT_RETURN_SECRET"]
@@ -102,6 +113,19 @@ class PreflightTest(unittest.TestCase):
         env["MEDUSA_WORKER_MODE"] = "server"
         out = "\n".join(pf.jobs_report(env))
         self.assertNotIn("YES", out)
+
+    def test_worker_mode_warnings_name_the_topology(self):
+        """B171-04: server needs a worker instance; shared is not the production layout."""
+        for mode, text in (("server", "separate worker"), ("shared", "one server and one worker")):
+            env = good_env()
+            env["MEDUSA_WORKER_MODE"] = mode
+            rows = [r for r in pf.check_all(env) if r[1] == "MEDUSA_WORKER_MODE"]
+            self.assertEqual(rows[0][0], "WARN")
+            self.assertIn(text, rows[0][2])
+        env = good_env()
+        env["MEDUSA_WORKER_MODE"] = "worker"
+        rows = [r for r in pf.check_all(env) if r[1] == "MEDUSA_WORKER_MODE"]
+        self.assertEqual(rows[0][0], "OK")
 
     def test_parse_quotes_and_comments(self):
         env = pf.parse_env('A="short" # c\nB=v\t# c\nC="unterminated\nD=a=b\r\nexport\tE=1\nF=1\nF=2\n')
@@ -197,6 +221,19 @@ class PreflightTest(unittest.TestCase):
             names |= set(re.findall(r"process\.env\.([A-Z][A-Z0-9_]+)", f.read_text(encoding="utf-8")))
         known = {s[0] for s in pf.SPECS} | pf.IGNORED
         self.assertEqual(sorted(names - known), [], "add to SPECS or IGNORED in preflight.py")
+
+    def test_supplier_credentials_warn_never_block(self):
+        pw = "Xq7" + "Lm2Zp8Vb4Nc"  # fake, built by concatenation
+        env = {"SUPPLIER_ACME_LAUNCH__API_KEY": pw, "SUPPLIER_OTHER__TOKEN": "", "SUPPLIER_FEED_DIR": "/x"}
+        rows = pf.supplier_rows(env, ["acme-launch", "missing-one"])
+        d = {r[1]: r[0] for r in rows}
+        self.assertEqual(d["SUPPLIER_ACME_LAUNCH__API_KEY"], "OK")
+        self.assertEqual(d["SUPPLIER_OTHER__TOKEN"], "WARN")
+        self.assertEqual(d["SUPPLIER_MISSING_ONE__<NAME>"], "WARN")
+        self.assertNotIn("SUPPLIER_FEED_DIR", d)
+        self.assertEqual({r[0] for r in rows} - {"OK", "WARN"}, set())
+        self.assertEqual(pf.supplier_rows({"SUPPLIER_A__K": "changeme"}, [])[0][0], "WARN")
+        self.assertFalse(any(pw in r[2] for r in rows))
 
 
 if __name__ == "__main__":

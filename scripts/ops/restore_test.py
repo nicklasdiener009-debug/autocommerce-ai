@@ -330,6 +330,17 @@ PAUSE_REACTIVATE_SQL = (
 )
 
 
+LEDGER_BALANCE_SQL = (
+    "select currency, status, count(*), coalesce(sum(amount_minor), 0) "
+    "from financial_entry group by currency, status order by currency, status"
+)
+
+
+def ledger_balance(run: Runner, db: str) -> list[list[str]]:
+    """Per currency and status: entry count and the sum of amount_minor."""
+    return psql(run, db, LEDGER_BALANCE_SQL)
+
+
 def active_pauses(run: Runner, db: str) -> list[str]:
     return [r[0] for r in psql(run, db, ACTIVE_PAUSES_SQL)]
 
@@ -358,6 +369,7 @@ class DrillReport:
     diffs: list[str] = field(default_factory=list)
     probes: list[dict] = field(default_factory=list)
     pause_before: list[str] = field(default_factory=list)
+    ledger_before: list[list[str]] = field(default_factory=list)
     ok: bool = False
 
     def to_json(self) -> dict:
@@ -376,6 +388,7 @@ class DrillReport:
             "diffs": self.diffs,
             "append_only_probes": self.probes,
             "active_pauses_before": self.pause_before,
+            "ledger_balance": self.ledger_before,
         }
 
 
@@ -427,6 +440,7 @@ def drill(
 
         _step(report, "fingerprint_before", before)
         report.pause_before = active_pauses(run, db)
+        report.ledger_before = ledger_balance(run, db)
 
         def do_dump() -> str:
             _must(run, ["pg_dump", "-Fc", "--no-owner", "-d", db, "-f", str(dump)], "pg_dump")
@@ -477,6 +491,14 @@ def drill(
             return "identical (digest " + summary(report.after)["digest"][:16] + ")"
 
         _step(report, "compare", cmp)
+
+        def ledger() -> str:
+            after_l = ledger_balance(run, db)
+            if after_l != report.ledger_before:
+                raise DrillError(f"ledger balance differs: {report.ledger_before} -> {after_l}")
+            return "; ".join(f"{c}/{st} n={n} sum={a}" for c, st, n, a in after_l) or "no ledger rows"
+
+        _step(report, "ledger_balance", ledger)
 
         def probes() -> str:
             assert report.after is not None

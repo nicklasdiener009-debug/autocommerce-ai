@@ -34,11 +34,28 @@ x-hardened: &hardened
   cap_drop: [ALL]
   pids_limit: 512
 
+# B131-04: the Node apps run with a read-only root file system and an init
+# process (signal forwarding, zombie reaping, clean shutdown on SIGTERM).
+x-readonly-node: &readonly-node
+  read_only: true
+  init: true
+  stop_grace_period: 30s
+
 x-backend: &backend
-  <<: *hardened
+  <<: [*hardened, *readonly-node]
+  # Writable only: /tmp and Medusa's local upload dir (lost on restart; the
+  # file provider is not used for durable data in staging).
+  tmpfs:
+    - /tmp:size=256m
+    - /app/static:uid=1000,gid=1000,mode=0700,size=256m
+    # npx writes its cache and logs under HOME.
+    - /home/node:uid=1000,gid=1000,mode=0700,size=64m
   image: ${BACKEND_IMAGE:-autocommerce-backend:staging}
   env_file: ./staging.env
   restart: unless-stopped
+  # Image mirror (B169-11): the import writes here, Caddy serves it.
+  volumes:
+    - mirror-data:/app/static/mirror
   depends_on:
     postgres: { condition: service_healthy }
     redis: { condition: service_healthy }
@@ -61,6 +78,8 @@ services:
     user: "65534:65534"
     volumes:
       - ./Caddyfile.staging:/etc/caddy/Caddyfile:ro
+      # Mirrored supplier images, read-only (B169-11); URL /static/mirror/* maps to /srv/static/mirror.
+      - mirror-data:/srv/static/mirror:ro
     depends_on:
       backend: { condition: service_healthy }
       storefront: { condition: service_healthy }
@@ -69,6 +88,7 @@ services:
     security_opt: ["no-new-privileges:true"]
     cap_drop: [ALL]
     read_only: true
+    pids_limit: 128
     tmpfs: [
         "/tmp",
         "/data:uid=65534,gid=65534,mode=0700",
@@ -106,7 +126,10 @@ services:
     mem_limit: 1536m
 
   storefront:
-    <<: *hardened
+    <<: [*hardened, *readonly-node]
+    tmpfs:
+      - /tmp:size=128m
+      - /app/.next/cache:uid=1000,gid=1000,mode=0700,size=256m
     image: ${STOREFRONT_IMAGE:-autocommerce-storefront:staging}
     # Only NEXT_PUBLIC_MEDUSA_BACKEND_URL (http://backend:9000, server side),
     # NEXT_PUBLIC_MEDUSA_PUBLISHABLE_KEY, NEXT_TELEMETRY_DISABLED and
@@ -140,6 +163,9 @@ services:
     networks: [data]
     # The entrypoint starts as root and drops to the postgres user.
     security_opt: ["no-new-privileges:true"]
+    pids_limit: 256
+    # A clean shutdown checkpoints instead of crash recovery on next start.
+    stop_grace_period: 60s
     mem_limit: 2g
     shm_size: 256m
     logging: *logging
@@ -174,6 +200,9 @@ services:
       retries: 10
     networks: [data]
     security_opt: ["no-new-privileges:true"]
+    pids_limit: 128
+    # Time to finish the AOF write on shutdown.
+    stop_grace_period: 30s
     mem_limit: 512m
     logging: *logging
 
@@ -239,3 +268,4 @@ networks:
 volumes:
   postgres-data:
   redis-data:
+  mirror-data:

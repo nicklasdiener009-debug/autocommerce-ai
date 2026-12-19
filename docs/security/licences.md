@@ -33,3 +33,8 @@ Names within edit distance 1 of another production name: `@otplib/hotp`/`totp`, 
 
 ## Not covered
 Copyleft in dev-only tools (excluded by design), transitive licences for the 96 unreadable entries (platform binaries of other OSes: `@img/*`, `@next/swc-*`, `@rolldown/*`, `@swc/*`, `@tailwindcss/oxide-*`, `@msgpackr-extract/*`; they inherit their parent's licence), `connect-dynamodb` (MIT per its LICENSE file, no field in package.json). Re-run after any dependency change.
+
+## Enterprise modules: guard and decisions (B133-07, lead 23:56Z)
+- The EE packages (`@medusajs/audit`, `@medusajs/rbac`, `@medusajs/auth-oidc`) are present in the install closure but dormant: `medusa-config.ts` never resolves them, and `apps/backend/src/__tests__/licence-guard.unit.spec.ts` fails if it ever does (D-017). No licence key is set.
+- Status: accepted by the lead as dormant; the owner and a lawyer still confirm that shipping the unused packages is acceptable.
+- LGPL libvips via sharp: dynamically loaded and unmodified; accepted. Keep the licence text in the image.

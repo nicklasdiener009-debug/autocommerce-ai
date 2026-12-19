@@ -15,6 +15,18 @@ import {
 
 type Graph = (c: any) => Promise<{ data: any[] }>
 const tick = (ms = 20) => new Promise((r) => setTimeout(r, ms))
+/**
+ * Waits for a condition instead of a fixed sleep (B126-06): under a loaded
+ * full unit run the middleware can need more than a fixed 50 ms to reach the
+ * route, so fixed sleeps made these tests flaky. Fails after `ms`.
+ */
+async function until(cond: () => boolean, ms = 5000) {
+  const end = Date.now() + ms
+  while (!cond()) {
+    if (Date.now() > end) throw new Error("until: condition not met")
+    await new Promise((r) => setImmediate(r))
+  }
+}
 
 function fakeLocking(
   opts: { gate?: Promise<void>; fail?: Error; busy?: string } = {}
@@ -50,7 +62,12 @@ async function serve(
   const warn = jest.fn()
   const nextCalls: number[] = []
   const done: Promise<void>[] = []
+  /** Server-side responses whose connection closed before they ended. */
+  const aborted: number[] = []
   const server = http.createServer((req: any, res: any) => {
+    res.on("close", () => {
+      if (!res.writableFinished) aborted.push(Date.now())
+    })
     req.params = { id: "x_1" }
     req.body = body
     req.scope = {
@@ -108,7 +125,7 @@ async function serve(
     server.closeAllConnections?.()
     await new Promise((r) => server.close(r))
   }
-  return { call, warn, nextCalls, done, close }
+  return { call, warn, nextCalls, done, aborted, close }
 }
 
 const orderGraph: Graph = async () => ({ data: [] })
@@ -361,9 +378,10 @@ describe("orderMoneyLock", () => {
     const s = await serve("order", orderGraph, locking, ok)
     const { req, response } = s.call()
     response.catch(() => undefined)
-    await tick(50)
+    // Waiting for the lock: the gate holds execute.
+    await until(() => locking.execute.mock.calls.length === 1)
     req.destroy()
-    await tick(50)
+    await until(() => s.aborted.length === 1)
     open()
     await Promise.all(s.done)
     await s.close()
@@ -372,25 +390,35 @@ describe("orderMoneyLock", () => {
     expect(s.warn).toHaveBeenCalledWith(expect.stringContaining("client_gone"))
   })
 
-  it("keeps the lock after a client abort until the route ends (F2)", async () => {
-    const locking = fakeLocking()
-    let finishRoute!: () => void
-    const s = await serve("order", orderGraph, locking, (_req, res) => {
-      finishRoute = () => res.json({ ok: true })
-    })
-    const { req, response } = s.call()
-    response.catch(() => undefined)
-    await tick(50)
-    expect(s.nextCalls).toHaveLength(1)
-    req.destroy()
-    await tick(100)
-    // The workflow still runs: the lock must still be held.
-    expect(locking.held).toEqual([orderMoneyLockKey("x_1")])
-    finishRoute()
-    await Promise.all(s.done)
-    expect(locking.held).toEqual([])
-    await s.close()
-  })
+  // B126-06: also with a lookup slower than the old fixed 50 ms sleep (the
+  // full-run flake), so the test does not depend on how fast the guard is.
+  it.each([0, 120])(
+    "keeps the lock after a client abort until the route ends (F2, lookup %i ms)",
+    async (lookupMs) => {
+      const locking = fakeLocking()
+      let finishRoute!: () => void
+      const slowGraph: Graph = async () => {
+        await tick(lookupMs)
+        return { data: [] }
+      }
+      const s = await serve("order", slowGraph, locking, (_req, res) => {
+        finishRoute = () => res.json({ ok: true })
+      })
+      const { req, response } = s.call()
+      response.catch(() => undefined)
+      await until(() => s.nextCalls.length === 1)
+      req.destroy()
+      // The server has seen the abort (and its close handlers have run).
+      await until(() => s.aborted.length === 1)
+      await tick(20)
+      // The workflow still runs: the lock must still be held.
+      expect(locking.held).toEqual([orderMoneyLockKey("x_1")])
+      finishRoute()
+      await Promise.all(s.done)
+      expect(locking.held).toEqual([])
+      await s.close()
+    }
+  )
 
   it("releases after the maximum hold when the route never ends", async () => {
     process.env.ORDER_LOCK_MAX_HOLD_SECONDS = "1"
@@ -401,7 +429,7 @@ describe("orderMoneyLock", () => {
     })
     const { req, response } = s.call()
     response.catch(() => undefined)
-    await tick(50)
+    await until(() => s.nextCalls.length === 1)
     req.destroy()
     await Promise.all(s.done)
     expect(locking.held).toEqual([])

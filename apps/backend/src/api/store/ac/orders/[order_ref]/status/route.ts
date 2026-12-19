@@ -128,7 +128,7 @@ function isCaptured(order: any): boolean {
   )
 }
 
-function presentOrder(order: any) {
+export function presentOrder(order: any) {
   const a = order.shipping_address ?? {}
   return {
     display_id: order.display_id,

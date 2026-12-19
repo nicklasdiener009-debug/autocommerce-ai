@@ -187,6 +187,12 @@ const DETAIL_KEYS = [
   "capacity_minor",
   "refund",
   "attempt",
+  // B119-08: refund_exceeds_return / quantity_exceeds_returnable
+  "lines_minor",
+  "shipping_minor",
+  "max_minor",
+  "order_line_id",
+  "returnable",
 ]
 
 /**
