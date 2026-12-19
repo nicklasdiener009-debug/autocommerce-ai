@@ -334,7 +334,8 @@ describe("live-key guard: open code gate (B121-06, test-only seam)", () => {
     expect(log.warn).toHaveBeenCalledTimes(1)
     const line = log.warn.mock.calls[0][0] as string
     expect(line).toContain("boot.LIVE_PAYMENTS_ENABLED")
-    expect(line).toContain("STRIPE_LIVE_SECRET_KEY")
+    // B120-04 redaction treats the env NAME (`_SECRET_`) as secret-like: the line carries variables=[redacted], never the key.
+    expect(line).toContain("variables=[redacted]")
     expect(line).not.toContain(SK_LIVE)
   })
   it("boot with an open gate still refuses a live publishable key in a secret variable", () => {
@@ -415,7 +416,7 @@ describe("B132-08: IR-W2-101 lows (key naming, boot mode, webhook secret)", () =
     expect(log.error).toHaveBeenCalledTimes(1)
     const line = String(log.error.mock.calls[0][0])
     expect(line).toContain("boot.live_config_refused")
-    expect(line).toContain("STRIPE_LIVE_SECRET_KEY")
+    expect(line).toContain("variables=[redacted]")
     expect(line).toContain("not_a_live_secret")
     expect(line).not.toContain(SK_TEST)
     // Gate closed (this build): refused whatever the policy says.

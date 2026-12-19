@@ -5,7 +5,7 @@
  */
 const verify = jest.fn()
 jest.mock("../../../modules/stripe-checkout/signature", () => ({
-  verifyStripeEvent: (...a: unknown[]) => verify(...a),
+  verifyStripeEventAny: (...a: unknown[]) => verify(...a),
 }))
 
 const mapped = jest.fn()
@@ -56,11 +56,7 @@ describe("webhook guard alert lines", () => {
       headers: { "stripe-signature": "x" },
       scope: {
         resolve: (k: string) =>
-          k === "logger"
-            ? logger
-            : k === "query"
-              ? query
-              : orderAccess,
+          k === "logger" ? logger : k === "query" ? query : orderAccess,
       },
     }) as any
 
