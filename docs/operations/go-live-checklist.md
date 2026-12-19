@@ -21,6 +21,8 @@ Generate each secret with `openssl rand -hex 32`, different per environment, sto
 
 **Verify all of section B at once** with the preflight (section C). It prints names and statuses, never values.
 
+**Generate the secrets** with `python3 scripts/ops/gen_secrets.py` (B162-02): it writes `apps/backend/.env.production.template` (mode 600, git-ignored) with strong random values for every required secret (`ORDER_LINK_SECRET`, `SUPPORT_EMAIL_HASH_KEY`, `MARKETING_CONSENT_HASH_KEY`, JWT, cookie, MFA, log and PII hash keys), prints only names, and refuses to overwrite an existing file. Fill the empty lines (Stripe, mail, seller data) yourself.
+
 ### Backend: required
 | Variable | What | Note |
 |---|---|---|
