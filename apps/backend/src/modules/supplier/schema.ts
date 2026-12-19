@@ -118,6 +118,22 @@ const authSchema = z.discriminatedUnion("method", [
   }),
 ])
 
+/**
+ * Where a customer sends goods back for this supplier (B169-09). Optional:
+ * a return still authorises without it (an ops exception asks an admin to
+ * fill it in). Plain text only; shown to the customer in the approval mail.
+ */
+export const returnInfoSchema = z.strictObject({
+  name: line(1, 120),
+  address_line1: line(1, 200),
+  address_line2: line(1, 200).optional(),
+  postal_code: line(1, 20),
+  city: line(1, 100),
+  country_code: z.string().regex(/^[A-Z]{2}$/),
+  /** Short customer-facing note, for example how to label the parcel. */
+  note: line(1, 300).optional(),
+})
+
 const capabilitiesSchema = z.strictObject({
   products: z.boolean(),
   product_updates: z.boolean(),
@@ -325,6 +341,7 @@ const configurable = {
   mapping: mappingSchema,
   rate_limit: rateLimitSchema,
   schedule: scheduleSchema,
+  return_info: returnInfoSchema.nullable().optional(),
 }
 
 export const createSupplierSchema = z.strictObject({
@@ -357,6 +374,7 @@ export const updateSupplierSchema = z
     mapping: configurable.mapping.optional(),
     rate_limit: configurable.rate_limit.optional(),
     schedule: configurable.schedule.optional(),
+    return_info: configurable.return_info,
   })
   .refine((p) => Object.keys(p).length > 0, { message: "no fields to update" })
 
@@ -380,6 +398,7 @@ export const storedSupplierSchema = z.strictObject({
   id: z.string().regex(SUPPLIER_ID),
   ...configurable,
   external_account_ref: line(1, 120).nullable(),
+  return_info: returnInfoSchema.nullable(),
   status: statusSchema,
   health: z.enum(["healthy", "degraded", "failing", "unknown"]),
   last_attempted_sync_at: perDomainTime,

@@ -1,4 +1,6 @@
 import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
+import { RETURN_INSTRUCTIONS_MISSING } from "../../lib/post-purchase/return-instructions"
+import { returnInstructionsFor } from "../../lib/post-purchase/return-suppliers"
 import { formatLog } from "../../lib/log"
 import {
   EXCEPTION_PORT_KEY,
@@ -1052,6 +1054,23 @@ export async function decideReturn(
       })
   }
   const decided = await service.decideReturn({ ...input, authorization })
+  if (decided.status === "authorised" && decided.supplier_return_required) {
+    // B169-09: the return stands without an address; an admin is asked to add it.
+    const ins = await returnInstructionsFor(container, decided)
+    if (ins.status === "missing")
+      await openException(container, {
+        kind: "supplier_rejected",
+        severity: "medium",
+        store_id: decided.store_id,
+        order_id: decided.order_id,
+        subject_type: "return_request",
+        subject_id: decided.id,
+        dedupe_key: `${RETURN_INSTRUCTIONS_MISSING}:${decided.id}`,
+        reason_code: RETURN_INSTRUCTIONS_MISSING,
+        evidence: { supplier_ids: ins.supplier_ids.slice(0, 10) },
+        recommended_action: "set_supplier_return_address",
+      })
+  }
   await emitReturnChanged(container, decided)
   return decided
 }

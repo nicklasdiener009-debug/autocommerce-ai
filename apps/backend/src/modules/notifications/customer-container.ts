@@ -1,4 +1,9 @@
 import type { MedusaContainer } from "@medusajs/framework/types"
+import {
+  addressLines,
+  rejectionText,
+} from "../../lib/post-purchase/return-instructions"
+import { returnInstructionsFor } from "../../lib/post-purchase/return-suppliers"
 import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
 import { formatLog } from "../../lib/log"
 import { createHash } from "node:crypto"
@@ -337,7 +342,19 @@ export async function prepareReturnNotice(
   }
   const order = await loadOrder(query, ret.order_id)
   if (!order) return { kind: "skip", reason: "order_not_found" }
-  return ready(order.email, base(order), pause(order.sales_channel_id ?? null))
+  const data = base(order)
+  if (template === RETURN_APPROVED && ret.supplier_return_required) {
+    const ins = await returnInstructionsFor(c, ret)
+    if (ins.status === "known")
+      data.return_addresses = ins.addresses.map(addressLines)
+  }
+  if (template === RETURN_REJECTED) {
+    const t = (ret.transitions ?? [])
+      .filter((x: any) => x.to_status === "rejected")
+      .pop()
+    data.reason = rejectionText(t?.reason_code, data.locale)
+  }
+  return ready(order.email, data, pause(order.sales_channel_id ?? null))
 }
 
 /** Privacy request completed: subject id = `store:request_id`. */

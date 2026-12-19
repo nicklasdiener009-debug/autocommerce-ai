@@ -133,6 +133,17 @@ export type ScheduleConfig = Partial<
   Record<SyncDomain, { every_minutes: number }>
 >
 
+/** Where a customer returns goods for a supplier (B169-09); plain text. */
+export type ReturnInfo = {
+  name: string
+  address_line1: string
+  address_line2?: string
+  postal_code: string
+  city: string
+  country_code: string
+  note?: string
+}
+
 export type SupplierConfig = {
   id: SupplierId
   name: string
@@ -148,6 +159,7 @@ export type SupplierConfig = {
   mapping: MappingConfig
   rate_limit: RateLimitConfig
   schedule: ScheduleConfig
+  return_info?: ReturnInfo | null
   health: SupplierHealth
   last_attempted_sync_at: Partial<Record<SyncDomain, string>>
   last_successful_sync_at: Partial<Record<SyncDomain, string>>

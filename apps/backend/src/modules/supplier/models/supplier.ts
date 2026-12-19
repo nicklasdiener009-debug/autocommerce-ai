@@ -24,6 +24,7 @@ const Supplier = model
     mapping: model.json(),
     rate_limit: model.json(),
     schedule: model.json(),
+    return_info: model.json().nullable(),
     health: model
       .enum(["healthy", "degraded", "failing", "unknown"])
       .default("unknown"),

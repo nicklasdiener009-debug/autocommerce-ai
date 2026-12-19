@@ -38,6 +38,7 @@ const JSON_COLUMNS = new Set([
   "mapping",
   "rate_limit",
   "schedule",
+  "return_info",
   "last_attempted_sync_at",
   "last_successful_sync_at",
 ])

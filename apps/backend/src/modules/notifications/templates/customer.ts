@@ -50,6 +50,8 @@ export type CustomerEmailData = {
   status_url?: string | null
   /** Short reason shown for a rejected return. */
   reason?: string | null
+  /** Where to send an approved return (B169-09): plain lines, one block per supplier. */
+  return_addresses?: string[][]
   /** Newsletter confirmation link (https only). */
   confirm_url?: string
   reference?: string
@@ -151,7 +153,14 @@ function copyFor(
             heading: "Retour goedgekeurd",
             lines: [
               `Je retour voor bestelling ${ref} is goedgekeurd.`,
-              "We sturen je apart de stappen voor het terugsturen.",
+              ...(d.return_addresses?.length
+                ? [
+                    "Stuur de artikelen terug naar:",
+                    ...d.return_addresses
+                      .flatMap((a) => [...a, ""])
+                      .slice(0, -1),
+                  ]
+                : ["We sturen je apart de stappen voor het terugsturen."]),
             ],
           }
         : {
@@ -159,7 +168,16 @@ function copyFor(
             heading: "Rücksendung genehmigt",
             lines: [
               `Deine Rücksendung zu Bestellung ${ref} wurde genehmigt.`,
-              "Die nächsten Schritte für den Rückversand senden wir dir separat.",
+              ...(d.return_addresses?.length
+                ? [
+                    "Sende die Artikel bitte an:",
+                    ...d.return_addresses
+                      .flatMap((a) => [...a, ""])
+                      .slice(0, -1),
+                  ]
+                : [
+                    "Die nächsten Schritte für den Rückversand senden wir dir separat.",
+                  ]),
             ],
           }
     case RETURN_REJECTED:

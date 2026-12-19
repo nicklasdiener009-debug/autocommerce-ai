@@ -58,6 +58,7 @@ export function prepareCreate(input: unknown): SupplierConfig {
   const config: SupplierConfig = {
     ...d,
     external_account_ref: d.external_account_ref ?? null,
+    return_info: d.return_info ?? null,
     status: "configured",
     health: "unknown",
     last_attempted_sync_at: {},
@@ -205,6 +206,7 @@ const STORED_KEYS = [
   "mapping",
   "rate_limit",
   "schedule",
+  "return_info",
   "health",
   "last_attempted_sync_at",
   "last_successful_sync_at",
@@ -215,6 +217,7 @@ export function fromRow(row: Record<string, unknown>): SupplierConfig {
   const picked: Record<string, unknown> = {}
   for (const k of STORED_KEYS) picked[k] = row[k]
   picked.external_account_ref = row.external_account_ref ?? null
+  picked.return_info = row.return_info ?? null
   const parsed = storedSupplierSchema.safeParse(picked)
   if (!parsed.success) {
     throw new SupplierRegistryError(

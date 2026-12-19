@@ -13,6 +13,9 @@ import {
   type Authorization,
   type AuthorizeRequest,
 } from "../../src/lib/ops/governance-port"
+import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
+import { SUPPLIER_MODULE } from "../../src/modules/supplier"
+import { acmeTestSupplier } from "../../src/lib/supplier/connectors/examples/acme-test"
 import { AC_NOTIFICATIONS_MODULE } from "../../src/modules/notifications"
 import { dispatchDeps } from "../../src/modules/notifications/container"
 import { runDueDispatches } from "../../src/modules/notifications/dispatch"
@@ -478,6 +481,138 @@ medusaIntegrationTestRunner({
       expect(mailTo(RETURN_APPROVED).map((m) => m.to)).toEqual([
         "return-pause@example.test",
       ])
+    })
+
+    // ----- B169-09: return instructions and rejection text --------------------------
+    const RETURN_SUPPLIER = "ret-instr"
+    const returnInfo = {
+      name: "Retour Warehouse BV",
+      address_line1: "Magazijnweg 7",
+      postal_code: "1000 AA",
+      city: "Amsterdam",
+      country_code: "NL",
+      note: "Mark the parcel with the order number",
+    }
+
+    async function supplierFor(orderId: string, lineId: string, info?: object) {
+      const sup = container.resolve(SUPPLIER_MODULE) as any
+      const {
+        status,
+        health,
+        last_attempted_sync_at,
+        last_successful_sync_at,
+        ...input
+      } = acmeTestSupplier("https://api.acme.example.test")
+      void [status, health, last_attempted_sync_at, last_successful_sync_at]
+      const id = `${RETURN_SUPPLIER}-${++keyN}`
+      const secret = `SUPPLIER_${id.toUpperCase().replace(/-/g, "_")}__API_KEY`
+      process.env[secret] = "zqw9"
+      await sup.createSupplier({
+        ...input,
+        id,
+        auth: {
+          method: "api_key_header",
+          header: "X-Api-Key",
+          secret_ref: secret,
+        },
+        ...(info ? { return_info: info } : {}),
+      })
+      const pg = container.resolve(
+        ContainerRegistrationKeys.PG_CONNECTION
+      ) as any
+      const soId = `suporder_${id}`
+      await pg.raw(
+        `insert into supplier_order (id, order_id, store_id, supplier_id, connector_id, connector_kind, status, idempotency_key, currency, destination_country, expected_cost_minor)
+         values (?, ?, ?, ?, 'conn', 'simulation', 'accepted', ?, 'eur', 'NL', 1000)`,
+        [soId, orderId, STORES.A, id, `idem-${id}`]
+      )
+      await pg.raw(
+        `insert into supplier_order_item (id, supplier_order_id, order_line_id, variant_id, supplier_variant_ref, quantity, expected_cost_minor)
+         values (?, ?, ?, 'var', 'ref', 1, 1000)`,
+        [`soitem_${id}`, soId, lineId]
+      )
+      return id
+    }
+    const exceptionsFor = async (returnId: string) =>
+      (
+        container.resolve(EXCEPTION_PORT_KEY) as RecordingExceptionPort
+      ).opened.filter((e) => e.subject_id === returnId)
+
+    it("return approved: the mail carries the supplier's return address and no exception opens", async () => {
+      const r = await returnRequest("A", "return-addr@example.test")
+      await supplierFor(r.order_id, r.line_id, returnInfo)
+      await decide(r.id, "A", "authorise")
+      await settle()
+      const mail = mailTo(RETURN_APPROVED)
+      expect(mail).toHaveLength(1)
+      expect(mail[0].text).toContain("Retour Warehouse BV")
+      expect(mail[0].text).toContain("Magazijnweg 7")
+      expect(mail[0].text).toContain("1000 AA Amsterdam")
+      expect(await exceptionsFor(r.id)).toHaveLength(0)
+      // A replay sends nothing more.
+      await bus().emit({
+        name: "ac.return.state_changed",
+        data: {
+          store_id: STORES.A,
+          return_request_id: r.id,
+          status: "authorised",
+        },
+      })
+      await settle()
+      expect(mailTo(RETURN_APPROVED)).toHaveLength(1)
+    })
+
+    it("return approved without a supplier address: still authorised, mail says steps follow, one exception (also on replay)", async () => {
+      const r = await returnRequest("A", "return-noaddr@example.test")
+      await supplierFor(r.order_id, r.line_id)
+      const d = await decide(r.id, "A", "authorise")
+      expect(d.data.return_request.status).toBe("authorised")
+      await settle()
+      const mail = mailTo(RETURN_APPROVED)
+      expect(mail).toHaveLength(1)
+      expect(mail[0].text).toContain("apart")
+      expect(mail[0].text).not.toContain("Magazijnweg")
+      const ex = await exceptionsFor(r.id)
+      expect(ex).toHaveLength(1)
+      expect(ex[0]).toMatchObject({
+        reason_code: "return_instructions_missing",
+        subject_type: "return_request",
+      })
+      await bus().emit({
+        name: "ac.return.state_changed",
+        data: {
+          store_id: STORES.A,
+          return_request_id: r.id,
+          status: "authorised",
+        },
+      })
+      await settle()
+      expect(mailTo(RETURN_APPROVED)).toHaveLength(1)
+      expect(await exceptionsFor(r.id)).toHaveLength(1)
+    })
+
+    it("return rejected: a known reason code reads as neutral text, an internal code or note never appears", async () => {
+      const a = await returnRequest("A", "return-rej1@example.test")
+      await post(`/returns/${a.id}/decide`, {
+        store_id: STORES.A,
+        decision: "reject",
+        reason_code: "outside_window",
+      })
+      const b = await returnRequest("A", "return-rej2@example.test")
+      await post(`/returns/${b.id}/decide`, {
+        store_id: STORES.A,
+        decision: "reject",
+        reason_code: "suspected_fraud_ring",
+      })
+      await settle()
+      const mails = mailTo(RETURN_REJECTED)
+      const to = (e: string) => mails.find((m) => m.to === e)!
+      expect(to("return-rej1@example.test").text).toContain(
+        "De retourtermijn is verstreken."
+      )
+      expect(to("return-rej2@example.test").text).not.toMatch(
+        /suspected|fraud|Reden/
+      )
     })
   },
 })
