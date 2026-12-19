@@ -1,7 +1,13 @@
 import { ConnectorError } from "../contract"
 import { RecordingExceptionPort } from "../../ops/exception-port"
 import { executeRun } from "../orchestrator/run"
-import { harness, rec, supplierConfig } from "../orchestrator/__tests__/fakes"
+import {
+  harness,
+  memoryLock,
+  rec,
+  supplierConfig,
+} from "../orchestrator/__tests__/fakes"
+import { LockContentionError, syncLockKey } from "../orchestrator/lock"
 import { createStockSync } from "../sync/stock"
 import {
   FakeInventory,
@@ -22,6 +28,7 @@ import {
   outageSince,
   runOutageWatch,
   type OutageView,
+  type OutageWatchPorts,
 } from "../outage"
 
 /** B167-04: supplier outage degraded mode. */
@@ -122,6 +129,18 @@ describe("outage rules", () => {
     expect(outageBackoffMs(since, at(600))).toBe(15 * 60_000)
   })
 })
+
+/** Ports without a concurrent run: fresh read = the listed snapshot. */
+function locked(
+  p: Pick<OutageWatchPorts, "listSuppliers" | "degradeStock">
+): OutageWatchPorts {
+  return {
+    ...p,
+    getSupplier: async (id) =>
+      (await p.listSuppliers()).find((x) => x.id === id) ?? null,
+    lock: memoryLock(),
+  }
+}
 
 /** Stock sync fakes with A (5), B (10), C (out of stock) linked and owned. */
 async function stockWorld() {
@@ -272,6 +291,8 @@ describe("supplier outage scenarios", () => {
       runOutageWatch(
         {
           listSuppliers: () => h.registry.listSuppliers(),
+          getSupplier: (id) => h.registry.getSupplier(id),
+          lock: h.lock, // the lock executeRun holds
           degradeStock: (_id, p) => w.sync.degradeForOutage(SUP, p),
         },
         exc,
@@ -319,7 +340,7 @@ describe("supplier outage scenarios", () => {
     const exc = new RecordingExceptionPort()
     const w = await stockWorld()
     const r = await runOutageWatch(
-      {
+      locked({
         listSuppliers: async () => [
           {
             id: "acme-test",
@@ -331,7 +352,7 @@ describe("supplier outage scenarios", () => {
           },
         ],
         degradeStock: (_id, p) => w.sync.degradeForOutage(SUP, p),
-      },
+      }),
       exc,
       DEFAULT_OUTAGE_POLICY,
       new Date("2026-11-27T12:05:00Z")
@@ -347,7 +368,7 @@ describe("supplier outage scenarios", () => {
   it("a degrade failure is counted and the alert still opens", async () => {
     const exc = new RecordingExceptionPort()
     const r = await runOutageWatch(
-      {
+      locked({
         listSuppliers: async () => [
           {
             id: "acme-test",
@@ -361,11 +382,111 @@ describe("supplier outage scenarios", () => {
         degradeStock: async () => {
           throw new Error("db down")
         },
-      },
+      }),
       exc,
       DEFAULT_OUTAGE_POLICY,
       new Date("2026-11-27T12:05:00Z")
     )
     expect(r).toMatchObject({ failed: 1, alerts_opened: 1 })
+  })
+})
+
+/**
+ * IR-W2-207 M1: the watch writes absolute levels, so it must not interleave
+ * with a stock run of the same supplier (the run lock syncLockKey(id,
+ * "stock") that executeRun holds), and it decides "in outage" again inside
+ * that lock.
+ */
+describe("outage watch and the stock run lock", () => {
+  const FAILING: OutageView = {
+    status: "failing",
+    health: "failing",
+    last_attempted_sync_at: { stock: "2026-11-27T11:30:00.000Z" },
+    last_successful_sync_at: { stock: "2026-11-27T11:00:00.000Z" },
+  }
+  const at = new Date("2026-11-27T11:40:00.000Z")
+
+  async function world(current: OutageView = FAILING) {
+    const w = await stockWorld()
+    const lock = memoryLock()
+    let fresh: OutageView = current
+    // a stock run as executeRun does it: under the lock, or refused
+    const stockRun = async (quantity: number, seq: string) => {
+      const key = syncLockKey(SUP, "stock")
+      await lock.acquire(key, `run_${seq}`, 300)
+      try {
+        await w.apply(
+          [stock("A", { quantity, source_sequence: seq })],
+          `ssrun_${seq}`
+        )
+      } finally {
+        await lock.release(key, `run_${seq}`)
+      }
+    }
+    const watch = () =>
+      runOutageWatch(
+        {
+          listSuppliers: async () => [{ id: SUP, ...FAILING }],
+          getSupplier: async () => ({ id: SUP, ...fresh }),
+          lock,
+          degradeStock: (_id, p) => w.sync.degradeForOutage(SUP, p),
+        },
+        null,
+        DEFAULT_OUTAGE_POLICY,
+        at
+      )
+    return { w, lock, stockRun, watch, recover: (v: OutageView) => (fresh = v) }
+  }
+
+  it("a stock run lowering a level during the watch never ends above the feed's quantity", async () => {
+    const x = await world()
+    // the run lands between the watch's read of the levels and its write
+    const load = x.w.inventory.loadVariants.bind(x.w.inventory)
+    let refused = false
+    let injected = false
+    x.w.inventory.loadVariants = async (ids: string[]) => {
+      const r = await load(ids)
+      if (!injected) {
+        injected = true
+        try {
+          await x.stockRun(1, "2")
+        } catch (e) {
+          if (!(e instanceof LockContentionError)) throw e
+          refused = true // sync_in_progress: the scheduler runs it again
+        }
+      }
+      return r
+    }
+    await x.watch()
+    if (refused) await x.stockRun(1, "2")
+    expect(x.w.inventory.level("var_A")).toBeLessThanOrEqual(1)
+  })
+
+  it("skips a supplier whose stock run holds the lock; the next pass degrades", async () => {
+    const x = await world()
+    await x.lock.acquire(syncLockKey(SUP, "stock"), "run_x", 300)
+    expect(await x.watch()).toMatchObject({
+      in_outage: 1,
+      degraded_offers: 0,
+      failed: 0,
+      busy: 1,
+    })
+    expect(x.w.inventory.level("var_A")).toBe(5)
+    await x.lock.release(syncLockKey(SUP, "stock"), "run_x")
+    expect((await x.watch()).degraded_offers).toBe(2)
+    expect(x.w.inventory.level("var_A")).toBe(2)
+    expect(x.lock.held.size).toBe(0)
+  })
+
+  it("re-checks the outage inside the lock: a supplier that recovered meanwhile is left alone", async () => {
+    const x = await world()
+    x.recover({
+      ...FAILING,
+      health: "healthy",
+      status: "active",
+      last_successful_sync_at: { stock: "2026-11-27T11:35:00.000Z" },
+    })
+    expect((await x.watch()).degraded_offers).toBe(0)
+    expect(x.w.inventory.level("var_A")).toBe(5)
   })
 })

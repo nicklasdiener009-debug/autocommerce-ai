@@ -1,4 +1,11 @@
+import { randomUUID } from "node:crypto"
 import type { SupplierConfig, SupplierId } from "./contract"
+import {
+  LockContentionError,
+  SYNC_LOCK_TTL_SECONDS,
+  syncLockKey,
+  type LockPort,
+} from "./orchestrator/lock"
 import type { OpenExceptionInput, ExceptionPort } from "../ops/exception-port"
 
 /**
@@ -126,6 +133,10 @@ export const OUTAGE_ALERT_STORE_ID = "global"
 
 export type OutageWatchPorts = {
   listSuppliers(): Promise<(OutageView & { id: SupplierId })[]>
+  /** Fresh read of one supplier, taken inside the stock run lock. */
+  getSupplier(id: SupplierId): Promise<OutageView | null>
+  /** The run lock every stock sync holds (orchestrator/lock.ts). */
+  lock: LockPort
   /** Lowers owned levels of the supplier's in-stock offers; returns offers lowered. */
   degradeStock(
     supplierId: SupplierId,
@@ -139,6 +150,37 @@ export type OutageWatchRun = {
   degraded_offers: number
   alerts_opened: number
   failed: number
+  /** skipped: a stock run of the supplier held the lock (next pass retries) */
+  busy: number
+}
+
+/**
+ * The degrade writes absolute levels computed from the levels it reads, so it
+ * runs under the supplier's stock run lock (IR-W2-207 M1): a stock run that
+ * lowers a level can then never be overwritten by a level from before it.
+ * The outage is checked again inside the lock on a fresh read, because the
+ * run that held the lock may have ended it. "busy" when a run holds the lock.
+ */
+async function degradeUnderStockLock(
+  ports: OutageWatchPorts,
+  id: SupplierId,
+  policy: Pick<OutagePolicy, "stock_mode" | "margin_pct">
+): Promise<number | "busy"> {
+  const key = syncLockKey(id, "stock")
+  const owner = `outage-watch:${randomUUID()}`
+  try {
+    await ports.lock.acquire(key, owner, SYNC_LOCK_TTL_SECONDS)
+  } catch (e) {
+    if (e instanceof LockContentionError) return "busy"
+    throw e
+  }
+  try {
+    const fresh = await ports.getSupplier(id)
+    if (!fresh || !outageSince(fresh)) return 0
+    return await ports.degradeStock(id, policy)
+  } finally {
+    await ports.lock.release(key, owner).catch(() => undefined)
+  }
 }
 
 /** One pass: degrade stock of every supplier in outage, alert past the limit. */
@@ -154,6 +196,7 @@ export async function runOutageWatch(
     degraded_offers: 0,
     alerts_opened: 0,
     failed: 0,
+    busy: 0,
   }
   for (const s of await ports.listSuppliers()) {
     out.suppliers++
@@ -161,7 +204,9 @@ export async function runOutageWatch(
     if (!since) continue
     out.in_outage++
     try {
-      out.degraded_offers += await ports.degradeStock(s.id, policy)
+      const n = await degradeUnderStockLock(ports, s.id, policy)
+      if (n === "busy") out.busy++
+      else out.degraded_offers += n
     } catch {
       out.failed++ // the next pass retries
     }

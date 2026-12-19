@@ -7,6 +7,7 @@ import {
   runOutageWatch,
   type OutageWatchPorts,
 } from "../lib/supplier/outage"
+import { medusaLock } from "../lib/supplier/orchestrator/lock"
 import {
   pipelineModulesRegistered,
   resolvePorts,
@@ -14,7 +15,10 @@ import {
 import { supplierSyncServices } from "../lib/supplier/sync"
 import { resolveExceptionPort } from "../workflows/supplier-orders/steps"
 
-/** Real ports: registry for outage state, the stock service for levels. */
+/**
+ * Real ports: registry for outage state, the stock run lock (IR-W2-207), the
+ * stock service for levels.
+ */
 export function containerOutageWatchPorts(
   container: MedusaContainer
 ): OutageWatchPorts {
@@ -29,6 +33,8 @@ export function containerOutageWatchPorts(
   return {
     listSuppliers: () =>
       registry.listSuppliers({ status: ["active", "failing"] }),
+    getSupplier: (id) => registry.getSupplier(id),
+    lock: medusaLock(container),
     degradeStock: async (id, policy) =>
       (await stock()).degradeForOutage(id, policy),
   }
