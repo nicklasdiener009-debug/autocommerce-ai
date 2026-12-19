@@ -1,6 +1,6 @@
 import type { MedusaContainer } from "@medusajs/framework/types"
 import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
-import { supplierCancelledUnits } from "../post-purchase/returns"
+import { supplierCancelledQuantities } from "../post-purchase/returns"
 import { SUPPLIER_ORDER_MODULE } from "../../modules/supplier-order"
 import {
   reconcileReleasedStock,
@@ -28,7 +28,9 @@ type SupplierOrders = {
  * (not sellable, and for supplier-owned variants the sync keeps stocked >=
  * reserved, so the phantom reservation also pins the level). Releases the
  * reservations of the order's lines that EVERY supplier order holding them
- * cancelled (`supplierCancelledUnits`, the same rule the return cap uses).
+ * cancelled in full (`supplierCancelledQuantities`, the reader the return
+ * cap uses, equal to the ordered quantity, and no other supplier order still
+ * holding the line).
  *
  * Order as the admin cancel (B135-08 M1): supplier-owned levels are lowered
  * first with these lines left out of the floor, then the reservations are
@@ -42,42 +44,117 @@ export async function releaseSupplierCancelledReservations(
   order_id: string
 ): Promise<string[]> {
   const so = container.resolve(SUPPLIER_ORDER_MODULE) as SupplierOrders
-  const { supplier_orders } = await so.listScoped(
-    { store_id, order_id },
-    { limit: 100 }
-  )
-  if (!supplier_orders.some((o) => o.status === "cancelled")) return []
-  const full = await Promise.all(
-    supplier_orders.map((o) => so.getSupplierOrder(o.id, store_id))
-  )
-  // Routing assigns whole lines to one supplier order (routing.ts), so a
-  // line cancelled at every supplier holding it is cancelled in full and its
-  // whole reservation goes (IR-W2-172 L1).
-  const lines = supplierCancelledUnits(full).map((l) => l.order_line_id)
-  if (!lines.length) return []
+  const first = await cancelledInFull(container, so, store_id, order_id, null)
+  if (!first) return []
+  const { lines, items } = first
   const inventory = container.resolve(Modules.INVENTORY) as any
   const held = (await inventory.listReservationItems(
     { line_item_id: lines },
     { take: null }
   )) as { line_item_id: string; inventory_item_id: string }[]
   if (!held.length) return []
-  const { data } = await (
-    container.resolve(ContainerRegistrationKeys.QUERY) as any
-  ).graph({
-    entity: "order",
-    fields: ["items.id", "items.variant_id"],
-    filters: { id: order_id },
+  const variantOf = (ids: string[]) =>
+    items
+      .filter((i) => ids.includes(i.id) && typeof i.variant_id === "string")
+      .map((i) => i.variant_id as string)
+  await reconcileReleasedStock(container, variantOf(lines), {
+    releasing: lines,
   })
-  const variantIds = ((data?.[0]?.items ?? []) as any[])
-    .filter((i) => lines.includes(i?.id) && typeof i?.variant_id === "string")
-    .map((i) => i.variant_id as string)
-  await reconcileReleasedStock(container, variantIds, { releasing: lines })
   const keys = [...new Set(held.map((r) => r.inventory_item_id))]
-  const released = [...new Set(held.map((r) => r.line_item_id))]
+  let released: string[] = []
   await (container.resolve(Modules.LOCKING) as any).execute(keys, async () => {
-    await inventory.deleteReservationItemsByLineItem(released)
+    // Read the supplier orders again under the lock that the re-route
+    // reservation (reReserveRoutedLines) also holds: a generation created
+    // since the first read keeps its line reserved (fail closed).
+    const again = await cancelledInFull(
+      container,
+      so,
+      store_id,
+      order_id,
+      items
+    )
+    const still = new Set(again?.lines ?? [])
+    const now = (await inventory.listReservationItems(
+      { line_item_id: lines },
+      { take: null }
+    )) as { line_item_id: string }[]
+    released = [
+      ...new Set(now.map((r) => r.line_item_id).filter((l) => still.has(l))),
+    ]
+    if (released.length)
+      await inventory.deleteReservationItemsByLineItem(released)
   })
+  // Lines pre-lowered above but kept: raise their levels back to the
+  // reservations (B135-08 floor, never above).
+  const kept = lines.filter((l) => !released.includes(l))
+  if (kept.length) await restoreReservedFloor(container, variantOf(kept))
   return released
+}
+
+type OrderItem = { id: string; variant_id?: string; quantity: unknown }
+
+/**
+ * The order's lines cancelled at the supplier for their whole ordered
+ * quantity (`supplierCancelledQuantities`, the reader the return cap uses)
+ * and held by no supplier order that is not cancelled. Null when none.
+ */
+async function cancelledInFull(
+  container: MedusaContainer,
+  so: SupplierOrders,
+  store_id: string,
+  order_id: string,
+  known: OrderItem[] | null
+): Promise<{ lines: string[]; items: OrderItem[] } | null> {
+  const { supplier_orders } = await so.listScoped(
+    { store_id, order_id },
+    { limit: 100 }
+  )
+  if (!supplier_orders.some((o) => o.status === "cancelled")) return null
+  const full = await Promise.all(
+    supplier_orders.map((o) => so.getSupplierOrder(o.id, store_id))
+  )
+  let items = known
+  if (!items) {
+    const { data } = await (
+      container.resolve(ContainerRegistrationKeys.QUERY) as any
+    ).graph({
+      entity: "order",
+      fields: ["items.id", "items.variant_id", "items.quantity"],
+      filters: { id: order_id },
+    })
+    items = ((data?.[0]?.items ?? []) as any[]).filter(
+      (i) => typeof i?.id === "string"
+    ) as OrderItem[]
+  }
+  const ordered = items
+    .map((i) => ({ order_line_id: i.id, quantity: Number(i.quantity) }))
+    .filter((o) => Number.isSafeInteger(o.quantity) && o.quantity > 0)
+  const stillHeld = new Set(
+    full
+      .filter((o) => o.status !== "cancelled")
+      .flatMap((o) => o.items.map((i) => i.order_line_id))
+  )
+  // Routing assigns whole lines to one supplier order (routing.ts), so only a
+  // line cancelled for its whole ordered quantity releases, and then its whole
+  // reservation goes (IR-W2-172 L1).
+  const want = new Map(ordered.map((o) => [o.order_line_id, o.quantity]))
+  const lines = supplierCancelledQuantities(
+    ordered,
+    full.flatMap((o) =>
+      o.items.map((i) => ({
+        order_line_id: i.order_line_id,
+        quantity: i.quantity,
+        status: o.status,
+      }))
+    )
+  )
+    .filter(
+      (l) =>
+        l.quantity === want.get(l.order_line_id) &&
+        !stillHeld.has(l.order_line_id)
+    )
+    .map((l) => l.order_line_id)
+  return lines.length ? { lines, items } : null
 }
 
 /**

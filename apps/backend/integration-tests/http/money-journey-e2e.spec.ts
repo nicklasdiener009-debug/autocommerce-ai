@@ -765,9 +765,26 @@ medusaIntegrationTestRunner({
       await waitFor(async () =>
         (await reservations([lineB])).get(lineB) === 2 ? true : null
       )
+      // Order-ops routes the placed order on its own (order.placed): wait
+      // until it has, or its routing would run after the cancel below and
+      // create the next generation itself, racing the manual re-route.
+      const PRE_ROUTING = [
+        "received",
+        "payment_pending",
+        "payment_verified",
+        "eligibility_pending",
+        "ready_for_routing",
+      ]
+      await waitFor(async () => {
+        const s = (
+          await aget(`/admin/ac/order-ops/${order_id}?store_id=${store()}`)
+        ).data?.order_ops?.status
+        return typeof s === "string" && !PRE_ROUTING.includes(s) ? s : null
+      })
 
+      // Routed already: the create is idempotent and returns them (200).
       const created = await apost(SO, { store_id: store(), order_id })
-      expect(created.status).toBe(201)
+      expect(created.status).toBe(200)
       let soB: any
       for (const so of created.data.supplier_orders as any[]) {
         const read = await aget(`${SO}/${so.id}?store_id=${store()}`)
