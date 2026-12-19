@@ -952,8 +952,17 @@ medusaIntegrationTestRunner({
         ).data.trace.supplier_orders
         expect(trace).toHaveLength(1)
         expect(connector().sendCount(trace[0].idempotency_key)).toBe(1)
-        const detail = (await aget(`${OO}/${c.order_id}?store_id=${STORE_A}`))
-          .data
+        // The notice sender runs asynchronously after the order advances: read
+        // the detail once every notice has left pending/sending (a notice that
+        // is still queued has no effect_mode yet; red on slow CI runners).
+        const detail = await waitFor(async () => {
+          const d = (await aget(`${OO}/${c.order_id}?store_id=${STORE_A}`)).data
+          return d.notices.every(
+            (n: any) => n.status !== "pending" && n.status !== "sending"
+          )
+            ? d
+            : null
+        })
         const to = detail.transitions.map((t: any) => t.to)
         expect(new Set(to).size).toBe(to.length)
         expect(to).toEqual(
