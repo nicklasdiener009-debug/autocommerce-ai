@@ -240,5 +240,19 @@ export function imageMirrorFor(
         `image-mirror sha256=${a.sha256} bytes=${a.bytes} original=${a.original_url}`
       ),
   }
-  return async (urls) => (await mirrorImages(urls, deps)).urls
+  return async (urls) => {
+    // Our own files (relative paths such as /demo/x.svg or an earlier mirror
+    // copy) are already ours: kept in place, never fetched.
+    const out: string[] = []
+    for (const u of urls) {
+      if (isOwnImagePath(u)) out.push(u)
+      else out.push(...(await mirrorImages([u], deps)).urls)
+    }
+    return out
+  }
+}
+
+/** A site-relative path (not protocol-relative): served by us, not a supplier. */
+export function isOwnImagePath(url: string): boolean {
+  return url.startsWith("/") && !url.startsWith("//") && !url.includes("..")
 }

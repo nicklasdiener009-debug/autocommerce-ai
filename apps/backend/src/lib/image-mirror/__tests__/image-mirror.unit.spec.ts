@@ -5,6 +5,8 @@ import {
   foreignImageHosts,
   mirrorImage,
   mirrorImages,
+  imageMirrorFor,
+  isOwnImagePath,
   sharpEncoder,
   sniffType,
   type MirrorDeps,
@@ -183,5 +185,25 @@ describe("sharpEncoder (real decode)", () => {
     expect(out.map((o: { width: number }) => o.width)).toEqual([480, 1200])
     expect((await sharp(out[0].data).metadata()).format).toBe("webp")
     await expect(sharpEncoder(Buffer.from("not an image"))).rejects.toThrow()
+  })
+})
+
+describe("own image paths (B169-11)", () => {
+  it("relative paths are ours; protocol-relative, absolute and traversal are not", () => {
+    expect(isOwnImagePath("/demo/mug.svg")).toBe(true)
+    expect(isOwnImagePath("/static/mirror/a.webp")).toBe(true)
+    expect(isOwnImagePath("//cdn.example/a.jpg")).toBe(false)
+    expect(isOwnImagePath("https://cdn.example/a.jpg")).toBe(false)
+    expect(isOwnImagePath("/static/../etc/x")).toBe(false)
+  })
+  it("the import mirror keeps own paths and drops an unreachable supplier URL", async () => {
+    const mirror = imageMirrorFor(
+      "t",
+      { IMAGE_MIRROR_SOURCE_HOSTS: "" },
+      () => {}
+    )
+    expect(
+      await mirror(["/demo/mug.svg", "https://sup.example/a.jpg"])
+    ).toEqual(["/demo/mug.svg"])
   })
 })
