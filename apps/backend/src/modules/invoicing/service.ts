@@ -217,6 +217,22 @@ class InvoicingModuleService extends MedusaService({
     return rows.map(toRow)
   }
 
+  /** Documents of a store issued in [from, to), read-only (accountant export). */
+  @InjectManager()
+  async listForPeriod(
+    store_id: string,
+    from: Date,
+    to: Date,
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<InvoiceRow[]> {
+    const sql = sharedContext.manager as unknown as Sql
+    const rows = await sql.execute(
+      `select * from "ac_invoice" where "store_id" = ? and "issued_at" >= ? and "issued_at" < ? and "deleted_at" is null order by "series" asc, "number" asc`,
+      [store_id, from.toISOString(), to.toISOString()]
+    )
+    return rows.map(toRow)
+  }
+
   /** One document by id; with a store it is scoped to that store (404 otherwise). */
   @InjectManager()
   async getDocument(
