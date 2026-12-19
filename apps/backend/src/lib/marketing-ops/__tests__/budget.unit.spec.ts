@@ -68,6 +68,37 @@ describe("budget versions", () => {
     )
   })
 
+  it.each(["2026-02-29", "2024-02-30", "2100-02-29", "2026-04-31"])(
+    "rejects %s instead of rolling it into the next month",
+    (date) => {
+      expect(() => assertDay(date)).toThrow("invalid_day")
+      expect(() => assertDay(date, "launch")).toThrow("invalid_launch")
+    }
+  )
+
+  it.each([
+    ["2026-04-31", "2026-05-02", "invalid_from"],
+    ["2026-02-28", "2026-02-29", "invalid_to"],
+  ])("rejects campaign range %s through %s", (from, to, error) => {
+    expect(() => assertCampaignRange(from, to)).toThrow(error)
+  })
+
+  it.each([
+    ["2100-02-29", "2100-03-01", "invalid_from"],
+    ["2026-06-30", "2026-06-31", "invalid_to"],
+  ])("refuses a reservation from %s through %s", (from, to, error) => {
+    expect(() => reservationFor(100, from, to)).toThrow(error)
+  })
+
+  it.each(["2000", "2024"])("counts leap day once in %s", (year) => {
+    const leap = `${year}-02-29`
+    const end = `${year}-03-01`
+    expect(assertDay(leap)).toBe(leap)
+    expect(addDays(leap, 1)).toBe(end)
+    expect(() => assertCampaignRange(leap, end)).not.toThrow()
+    expect(reservationFor(100, `${year}-02-28`, end)).toBe(300)
+  })
+
   it("opens a version reserving daily × days and cuts earlier ones without overlap", () => {
     const [v] = v1()
     expect(v).toMatchObject({

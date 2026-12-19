@@ -29,6 +29,7 @@ import {
   governanceKeyMatches,
   parseProvider,
   providerCreateSchema,
+  providerSpendSchema,
 } from "../types"
 import {
   createGov,
@@ -496,6 +497,37 @@ describe("mock adapters", () => {
     )
   })
 
+  for (const method of ["getSpend", "getConversions"] as const) {
+    it.each([
+      { from: "2026-04-31", to: "2026-05-02" },
+      { from: "2100-02-28", to: "2100-02-29" },
+    ])(`${method} rejects nonexistent days in %j`, async (range) => {
+      const a = createMockAdapter("google_ads", { now: clock().now })
+      const s = spec()
+      const ack = await a.createCampaign(s, createGov(s))
+      await expectChannelError(
+        a[method](ack, range),
+        "invalid_request",
+        "definitely_not_sent"
+      )
+    })
+  }
+
+  it("reports a real leap day once for spend and conversions", async () => {
+    const day = "2024-02-29"
+    const c = clock(Date.parse(day))
+    const s = spec()
+    const a = createMockAdapter("google_ads", {
+      now: c.now,
+      scripts: { [s.idempotency_key]: { conversions_per_day: 2 } },
+    })
+    const ack = await a.createCampaign(s, createGov(s))
+    c.advance(D)
+    const range = { from: day, to: day }
+    expect((await a.getSpend(ack, range)).days).toMatchObject([{ day }])
+    expect((await a.getConversions(ack, range)).conversions).toBe(2)
+  })
+
   it("feed upload counts rejected items", async () => {
     const a = createMockAdapter("product_feed", {
       feed_reject_variant_ids: ["var_bad"],
@@ -568,6 +600,23 @@ describe("errors and provider parsing", () => {
       )
     }
   })
+
+  it.each(["2026-02-29", "2024-02-30", "2026-04-31"])(
+    "rejects provider spend on %s as an invalid response",
+    (day) => {
+      const raw = {
+        external_campaign_ref: "a:b_1",
+        currency: "eur",
+        days: [{ day, amount_minor: 100, final: true }],
+      }
+      expect(() => parseProvider(providerSpendSchema, raw)).toThrow(
+        expect.objectContaining({
+          code: "invalid_response",
+          outcome: "invalid_response",
+        })
+      )
+    }
+  )
 
   it("binds effect_mode to the adapter kind", () => {
     const s = spec()

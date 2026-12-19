@@ -197,7 +197,7 @@ export interface MarketingChannelAdapter {
 const minor = z.number().int().refine(Number.isSafeInteger)
 const nonNegMinor = minor.refine((n) => n >= 0)
 const currency = z.string().regex(/^[a-z]{3}$/)
-const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
+export const calendarDaySchema = z.iso.date()
 const ref = z
   .string()
   .min(1)
@@ -223,7 +223,11 @@ export const providerSpendSchema = z.strictObject({
   external_campaign_ref: ref,
   currency,
   days: z.array(
-    z.strictObject({ day, amount_minor: nonNegMinor, final: z.boolean() })
+    z.strictObject({
+      day: calendarDaySchema,
+      amount_minor: nonNegMinor,
+      final: z.boolean(),
+    })
   ),
 })
 

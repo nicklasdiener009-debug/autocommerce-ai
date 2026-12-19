@@ -2,6 +2,7 @@ import { ChannelError, notSent } from "./errors"
 import {
   assertCapability,
   assertGoverned,
+  calendarDaySchema,
   campaignSpecSchema,
   budgetSchema,
   feedUploadSchema,
@@ -140,16 +141,15 @@ function dayString(ms: number): string {
 }
 
 function validRange(range: DateRange): { from: number; to: number } {
+  if (
+    !calendarDaySchema.safeParse(range.from).success ||
+    !calendarDaySchema.safeParse(range.to).success
+  ) {
+    throw notSent("invalid_request", "invalid date range")
+  }
   const from = dayStart(range.from)
   const to = dayStart(range.to)
-  if (
-    !/^\d{4}-\d{2}-\d{2}$/.test(range.from) ||
-    !/^\d{4}-\d{2}-\d{2}$/.test(range.to) ||
-    Number.isNaN(from) ||
-    Number.isNaN(to) ||
-    to < from ||
-    (to - from) / DAY_MS > 366
-  ) {
+  if (to < from || (to - from) / DAY_MS > 366) {
     throw notSent("invalid_request", "invalid date range")
   }
   return { from, to }

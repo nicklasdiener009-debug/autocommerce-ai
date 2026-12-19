@@ -3,10 +3,11 @@ import {
   detectBudgetDrift,
   type DriftFinding,
 } from "../marketing-channels/states"
-import type {
-  CampaignSnapshot,
-  SpendDay,
-  SpendReport,
+import {
+  calendarDaySchema,
+  type CampaignSnapshot,
+  type SpendDay,
+  type SpendReport,
 } from "../marketing-channels/types"
 import { sumMinor } from "../ops/money"
 import { mulMinor } from "../pricing/int"
@@ -33,7 +34,6 @@ import { mulMinor } from "../pricing/int"
  */
 
 export const MAX_CAMPAIGN_DAYS = 90
-const DAY = /^\d{4}-\d{2}-\d{2}$/
 const DAY_MS = 86_400_000
 
 export type VersionState = "committed" | "confirmed" | "released" | "uncertain"
@@ -56,9 +56,7 @@ const bad = (message: string) =>
   new MedusaError(MedusaError.Types.INVALID_DATA, message)
 
 export function assertDay(day: string, label = "day"): string {
-  if (!DAY.test(day) || Number.isNaN(Date.parse(`${day}T00:00:00Z`))) {
-    throw bad(`invalid_${label}`)
-  }
+  if (!calendarDaySchema.safeParse(day).success) throw bad(`invalid_${label}`)
   return day
 }
 
