@@ -83,6 +83,21 @@ describe("mapRefundEvent", () => {
     ["not a refund", ev("refund.failed", { object: "charge" }), "not_a_refund"],
     ["bad refund id", ev("refund.failed", { id: "ch_1" }), "invalid_refund_id"],
     [
+      "non-string refund id",
+      ev("refund.failed", { id: 7 }),
+      "invalid_refund_id",
+    ],
+    [
+      "missing status",
+      ev("charge.refund.updated", { status: undefined }),
+      "invalid_status",
+    ],
+    [
+      "non-string currency",
+      ev("refund.failed", { currency: 5 }),
+      "invalid_currency",
+    ],
+    [
       "unknown status",
       ev("charge.refund.updated", { status: "weird" }),
       "invalid_status",
