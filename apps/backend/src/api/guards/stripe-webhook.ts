@@ -16,6 +16,11 @@ import {
 } from "../../modules/stripe-checkout/webhook"
 import { recordStripeDispute } from "../../workflows/finance/disputes"
 import { STRIPE_CHECKOUT_PROVIDER_ID } from "../../lib/checkout/constants"
+import {
+  isReplayableType,
+  relatedRef,
+  type DeadLetterReason,
+} from "../../modules/stripe-checkout/dead-letter"
 import { flagAttention, verifyBinding } from "../../lib/checkout/cart-binding"
 
 export const STRIPE_WEBHOOK_PATH =
@@ -232,6 +237,7 @@ export async function stripeWebhookGuard(
         dispute_id: dispute.dispute_id,
         code: String((err as { code?: unknown })?.code ?? "unknown"),
       })
+      await keepDeadLetter(req, event, "processing_failed")
       res.status(500).json({ code: "unavailable", message: "Try again later" })
       return
     }
@@ -253,64 +259,126 @@ export async function stripeWebhookGuard(
   })
 
   if (mapped.action === "captured") {
+    let verdict: CaptureVerdict
     try {
-      const query = req.scope.resolve(
-        ContainerRegistrationKeys.QUERY
-      ) as unknown as Query
-      const { data } = await query.graph({
-        entity: "payment_session",
-        fields: ["id", "provider_id", "amount", "currency_code", "data"],
-        filters: { id: mapped.session_id },
-      })
-      const session = data[0]
-      if (!session || session.provider_id !== STRIPE_CHECKOUT_PROVIDER_ID) {
-        log("warn", "payment.orphaned", fields)
-        res.status(200).json({ received: true })
-        return
-      }
-      if (
-        session.currency_code !== "eur" ||
-        toCents(session.amount) !== mapped.amount_cents
-      ) {
-        log("warn", "payment.amount_mismatch", fields)
-        res.status(200).json({ received: true })
-        return
-      }
-      // AG6-03: the cart must still be what checkout start validated and
-      // bound to this session; otherwise no order with the altered data.
-      const cartId = session.data?.cart_id
-      const check =
-        typeof cartId === "string"
-          ? await verifyBinding(query, orderAccess, cartId, session.id)
-          : ({ ok: false, reason: "no_record" } as const)
-      if (!check.ok) {
-        log("warn", "payment.binding_mismatch", {
-          ...fields,
-          cart_id: cartId,
-          reason: check.reason,
-          where: "webhook",
-        })
-        if (typeof cartId === "string") {
-          await flagAttention({
-            orderAccess,
-            eventBus: req.scope.resolve(Modules.EVENT_BUS, {
-              allowUnregistered: true,
-            }) as any,
-            logger,
-            cartId,
-            paymentSessionId: session.id,
-            reason: "binding_mismatch",
-          })
-        }
-        res.status(200).json({ received: true })
-        return
-      }
+      verdict = await evaluateCapture(req.scope, orderAccess, mapped, fields)
     } catch {
       log("error", "webhook.lookup_failed", { event_id: event.id })
+      await keepDeadLetter(req, event, "processing_failed")
       res.status(500).json({ code: "unavailable", message: "Try again later" })
+      return
+    }
+    if (verdict !== "ok") {
+      await keepDeadLetter(req, event, verdict)
+      res.status(200).json({ received: true })
       return
     }
   }
 
   next()
+}
+
+export type CaptureVerdict =
+  "ok" | "orphaned" | "amount_mismatch" | "binding_mismatch"
+
+/**
+ * The checks a paid event must pass before Medusa may create the order
+ * (session exists, amount equal, cart still bound). Shared by the webhook and
+ * the dead-letter replay (B167-03), so a replay can never skip them. Logs the
+ * same events as before and flags the cart on a binding mismatch. Throws when
+ * a lookup fails (caller answers 500).
+ */
+export async function evaluateCapture(
+  scope: MedusaRequest["scope"],
+  orderAccess: OrderAccessModuleService,
+  mapped: ReturnType<typeof mapStripeEvent>,
+  fields: Record<string, unknown>
+): Promise<CaptureVerdict> {
+  const logger = scope.resolve(ContainerRegistrationKeys.LOGGER) as Logger
+  const log = (
+    level: keyof Logger,
+    event: string,
+    f: Record<string, unknown>
+  ) => logger[level](formatLog("stripe-webhook", event, f))
+  const query = scope.resolve(
+    ContainerRegistrationKeys.QUERY
+  ) as unknown as Query
+  const { data } = await query.graph({
+    entity: "payment_session",
+    fields: ["id", "provider_id", "amount", "currency_code", "data"],
+    filters: { id: mapped.session_id },
+  })
+  const session = data[0]
+  if (!session || session.provider_id !== STRIPE_CHECKOUT_PROVIDER_ID) {
+    log("warn", "payment.orphaned", fields)
+    return "orphaned"
+  }
+  if (
+    session.currency_code !== "eur" ||
+    toCents(session.amount) !== mapped.amount_cents
+  ) {
+    log("warn", "payment.amount_mismatch", fields)
+    return "amount_mismatch"
+  }
+  // AG6-03: the cart must still be what checkout start validated and
+  // bound to this session; otherwise no order with the altered data.
+  const cartId = session.data?.cart_id
+  const check =
+    typeof cartId === "string"
+      ? await verifyBinding(query, orderAccess, cartId, session.id)
+      : ({ ok: false, reason: "no_record" } as const)
+  if (!check.ok) {
+    log("warn", "payment.binding_mismatch", {
+      ...fields,
+      cart_id: cartId,
+      reason: check.reason,
+      where: "webhook",
+    })
+    if (typeof cartId === "string") {
+      await flagAttention({
+        orderAccess,
+        eventBus: scope.resolve(Modules.EVENT_BUS, {
+          allowUnregistered: true,
+        }) as any,
+        logger,
+        cartId,
+        paymentSessionId: session.id,
+        reason: "binding_mismatch",
+      })
+    }
+    return "binding_mismatch"
+  }
+  return "ok"
+}
+
+/**
+ * Stores a verified event for admin replay. Best effort: a storage failure is
+ * logged (event id only) and never changes the answer to Stripe.
+ */
+async function keepDeadLetter(
+  req: MedusaRequest,
+  event: { id: string; type: string } & Record<string, any>,
+  reason: DeadLetterReason
+): Promise<void> {
+  if (!isReplayableType(event.type)) return
+  try {
+    const raw = (req as unknown as { rawBody?: Buffer | string }).rawBody
+    if (!raw) return
+    const orderAccess =
+      req.scope.resolve<OrderAccessModuleService>(ORDER_ACCESS_MODULE)
+    await orderAccess.storeDeadLetter({
+      id: event.id,
+      event_type: event.type,
+      reason,
+      related_ref: relatedRef(event as any),
+      raw_body: Buffer.isBuffer(raw) ? raw.toString("utf8") : String(raw),
+    })
+  } catch {
+    const logger = req.scope.resolve(ContainerRegistrationKeys.LOGGER) as Logger
+    logger.error(
+      formatLog("stripe-webhook", "dead_letter.store_failed", {
+        event_id: event.id,
+      })
+    )
+  }
 }

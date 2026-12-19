@@ -228,6 +228,17 @@ export default defineMiddlewares({
       matcher: `${EXCEPTIONS_PATH}/*`,
       middlewares: [exceptionsAdminRateLimit],
     },
+    // Webhook dead letter and replay (B167-03): admin-only, shared limiter.
+    {
+      method: ["GET", "POST"],
+      matcher: "/admin/ac/webhook-dead-letters/*",
+      middlewares: [exceptionsAdminRateLimit],
+    },
+    {
+      method: ["GET"],
+      matcher: "/admin/ac/webhook-dead-letters",
+      middlewares: [exceptionsAdminRateLimit],
+    },
     // Runtime governance API (commerce-operations.md 2.1 and 6): admin-only,
     // shared limiter; decision routes check for a signed-in admin user.
     {

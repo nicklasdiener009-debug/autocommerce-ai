@@ -11,6 +11,10 @@ Last verified: 33cb9017 (PR 120 head, branch claude/prompt-009-015-wave-2c). Pat
 - src/api/store/checkout, src/workflows/post-purchase/flows.ts (refund execute)
 - src/jobs/{detect-unreconciled-payments,refund-reconcile-sweep}.ts
 
+## Dead letter and replay (B167-03)
+- Verified-but-unacted events (orphaned, amount/binding mismatch, 500) are stored in stripe_dead_letter (order_access module, id = event id, raw_body = payload: never log/return). Guard: keepDeadLetter + evaluateCapture in src/api/guards/stripe-webhook.ts.
+- Replay: POST /admin/ac/webhook-dead-letters/:id/replay (admin user), src/lib/webhook-replay.ts; reruns evaluateCapture, re-signs the body (signReplayBody) so verifyStripeEvent is unchanged. Replayed = no-op; refund/dispute refused while an earlier capture is pending. Pure rules: modules/stripe-checkout/dead-letter.ts.
+
 ## Invariants
 - Live keys: backend refuses to start unless the secret is sk_test_ (guard.ts, D-020). Names the variable, never its value.
 - Refund: only with an allow Authorization; per-attempt idempotency key; unknown outcome is reconciled by lookup, never re-sent.

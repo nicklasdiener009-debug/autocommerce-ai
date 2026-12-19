@@ -9,6 +9,7 @@ import {
 import { isLinkToken, verifyOrderLink } from "../../lib/order-link"
 import OrderAccess from "./models/order-access"
 import ProcessedStripeEvent from "./models/processed-stripe-event"
+import StripeDeadLetter from "./models/stripe-dead-letter"
 
 export function newOrderRef(): string {
   return randomBytes(16).toString("base64url")
@@ -44,6 +45,7 @@ export const ORDER_REF_PATTERN = /^[A-Za-z0-9_-]{22}$/
 class OrderAccessModuleService extends MedusaService({
   OrderAccess,
   ProcessedStripeEvent,
+  StripeDeadLetter,
 }) {
   /**
    * Returns the cart's record (creating it on first use) with a freshly
@@ -185,6 +187,48 @@ class OrderAccessModuleService extends MedusaService({
       }
       throw e
     }
+  }
+
+  /**
+   * Keeps a verified event for replay (B167-03). Idempotent by event id:
+   * false when it is already stored.
+   */
+  async storeDeadLetter(row: {
+    id: string
+    event_type: string
+    reason: string
+    related_ref: string | null
+    raw_body: string
+  }): Promise<boolean> {
+    try {
+      await this.createStripeDeadLetters({ ...row, status: "pending" })
+      return true
+    } catch (e) {
+      const msg = String((e as Error)?.message ?? "")
+      const code = (e as { code?: string })?.code
+      if (
+        code === "23505" ||
+        /already exists|duplicate key|unique/i.test(msg)
+      ) {
+        return false
+      }
+      throw e
+    }
+  }
+
+  /** True when a pending capture event is stored for this payment ref. */
+  async hasPendingCapture(relatedRef: string | null): Promise<boolean> {
+    if (!relatedRef) return false
+    const rows = await this.listStripeDeadLetters(
+      { related_ref: relatedRef, status: "pending" },
+      { take: 50, select: ["id", "event_type"] }
+    )
+    return rows.some((r: { event_type: string }) =>
+      [
+        "checkout.session.completed",
+        "checkout.session.async_payment_succeeded",
+      ].includes(r.event_type)
+    )
   }
 
   /** Releases a claim so that Stripe's retry is processed (downstream failed). */
