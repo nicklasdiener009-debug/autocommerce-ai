@@ -760,7 +760,11 @@ medusaIntegrationTestRunner({
       const lineB = data[0].items.find(
         (i: any) => i.variant_id === variants[SKU_B]
       ).id as string
-      expect((await reservations([lineB])).get(lineB)).toBe(2)
+      // Medusa's completeCart reserves stock in a step after the order row
+      // exists (parallel with the links), so wait for the reservation.
+      await waitFor(async () =>
+        (await reservations([lineB])).get(lineB) === 2 ? true : null
+      )
 
       const created = await apost(SO, { store_id: store(), order_id })
       expect(created.status).toBe(201)
