@@ -23,6 +23,24 @@ const sampleJson = () =>
   JSON.parse(readFileSync(join(SAMPLES, "demo-supplier.json"), "utf8"))
 const sampleCsv = () => readFileSync(join(SAMPLES, "demo-supplier.csv"), "utf8")
 const opts = { imageHosts: ["img.example.test"] }
+const SAFETY = {
+  manufacturer: {
+    name: "Example Maker Ltd",
+    address: "1 Example Road, Shenzhen",
+    contact: "safety@maker.example.test",
+    country: "CN",
+  },
+  responsible_person: {
+    name: "Example EU Rep BV",
+    address: "Teststraat 1, 1234 AB Teststad",
+    contact: "rep@eu.example.test",
+    country: "NL",
+  },
+  warnings: {
+    "de-DE": "Nicht für Kinder unter 3 Jahren.",
+    "nl-NL": "Niet geschikt voor kinderen onder 3 jaar.",
+  },
+}
 
 function validateJson(feed: unknown) {
   return validateFeed(parseFeed(JSON.stringify(feed), "json"), opts)
@@ -395,6 +413,22 @@ describe("plan", () => {
     const rec = planProduct("demo-supplier", feed().valid[0], st2, flags)
     expect(rec.action).toBe("conflict")
     expect(rec.errors[0].code).toBe("sku_taken")
+  })
+  it("plans a safety change (GPSR, B162-04b) only when the feed carries it", () => {
+    const f = sampleJson()
+    f.products[0].safety = SAFETY
+    const vp = validateJson(f).valid[0]
+    const rec = planProduct("demo-supplier", vp, importedState(), {
+      confirm_updates: true,
+      publish: true,
+    })
+    expect(rec.changes.map((c) => c.field)).toEqual(["safety"])
+    expect(rec.action).toBe("update")
+    const same = importedState()
+    same.owned.get("DS-1001")!.metadata = { ac_safety: vp.product.safety }
+    expect(
+      planProduct("demo-supplier", vp, same, flags).changes.map((c) => c.field)
+    ).toEqual([])
   })
   it("is a no-op for an identical feed", () => {
     const rec = planProduct("demo-supplier", feed().valid[0], importedState(), {

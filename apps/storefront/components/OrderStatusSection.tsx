@@ -78,6 +78,14 @@ export function OrderStatusSection({
                 {dict.statusLinks.returnOrder}
               </Link>
             </li>
+            <li>
+              <Link
+                href={`/${locale}/service/withdraw?order=${data.ref}`}
+                data-testid="status-withdraw"
+              >
+                {dict.statusLinks.withdraw}
+              </Link>
+            </li>
           </ul>
         </nav>
       ) : null}

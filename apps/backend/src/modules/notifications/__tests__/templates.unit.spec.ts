@@ -6,6 +6,7 @@ import {
   renderOrderConfirmation,
   type OrderEmailData,
 } from "../templates"
+import { LEGAL_SEPARATOR, orderLegalSeller } from "../templates/order-legal"
 
 const order = (locale: OrderEmailData["locale"]): OrderEmailData => ({
   locale,
@@ -101,10 +102,65 @@ describe("email register and coverage", () => {
   it("nl and de use the informal address and no English copy", () => {
     for (const locale of ["nl-NL", "de-DE"] as const) {
       const r = renderOrderConfirmation(order(locale), opts)
-      const text = `${r.subject}\n${r.text}`
+      // The model withdrawal form addresses the seller ("u"), so the register
+      // check stops at the statutory legal part (B162-04).
+      const text = `${r.subject}\n${r.text.split(LEGAL_SEPARATOR)[0]}`
       expect(text).not.toMatch(/\b(Sie|Ihre?|Ihnen|uw|u)\b/)
       expect(text).not.toMatch(/\b(Thank you|Order number|Subtotal|Shipping)\b/)
       expect(text).not.toMatch(/undefined|\[object/)
     }
+  })
+})
+
+describe("order confirmation legal part (B162-04, Art. 8(7) CRD)", () => {
+  const seller = orderLegalSeller({
+    LEGAL_SELLER_NAME: "Test BV",
+    LEGAL_SELLER_STREET: "Teststraat 1",
+    LEGAL_SELLER_POSTAL_CODE: "1234 AB",
+    LEGAL_SELLER_CITY: "Teststad",
+    LEGAL_SELLER_VAT_ID: "NL000000000B01",
+    LEGAL_SELLER_EMAIL: "info@example.invalid",
+    LEGAL_SELLER_PHONE: "+31 00 000 0000",
+  })
+  it("carries seller identity, withdrawal instructions and the model form in text and html", () => {
+    const de = renderOrderConfirmation(order("de-DE"), {
+      ...opts,
+      legalSeller: seller,
+    })
+    for (const body of [de.text, de.html]) {
+      expect(body).toContain("Test BV")
+      expect(body).toContain("Teststraat 1, 1234 AB Teststad")
+      expect(body).toContain("+31 00 000 0000")
+      expect(body).toContain("Widerrufsbelehrung")
+      expect(body).toContain("Zur Wahrung der Widerrufsfrist reicht es aus")
+      expect(body).toContain("Muster-Widerrufsformular")
+      expect(body).toContain("Mängelhaftungsrecht")
+    }
+    const nl = renderOrderConfirmation(order("nl-NL"), {
+      ...opts,
+      legalSeller: seller,
+    })
+    for (const body of [nl.text, nl.html]) {
+      expect(body).toContain("Herroepingsrecht")
+      expect(body).toContain("Modelformulier voor herroeping")
+      expect(body).toContain("wettelijke garantie")
+      expect(body).toContain("NL000000000B01")
+    }
+  })
+  it("shows a visible placeholder, never invented data, when the seller is not configured", () => {
+    const r = renderOrderConfirmation(order("de-DE"), {
+      ...opts,
+      legalSeller: orderLegalSeller({}),
+    })
+    expect(r.text).toContain("[not configured]")
+    expect(r.text).not.toMatch(/undefined|null/)
+  })
+  it("escapes seller values in html", () => {
+    const evil = orderLegalSeller({ LEGAL_SELLER_NAME: "A&B <x>" })
+    const r = renderOrderConfirmation(order("nl-NL"), {
+      ...opts,
+      legalSeller: evil,
+    })
+    expect(r.html).not.toContain("<x>")
   })
 })

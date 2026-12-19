@@ -14,6 +14,7 @@ export const de: Dictionary = {
     cancelTitle: "Bestellung stornieren",
     returnTitle: "Bestellung zurücksenden",
     privacyTitle: "Datenschutzanfrage",
+    withdrawTitle: "Vertrag widerrufen",
   },
   chooser: {
     title: "Wähle deinen Shop",
@@ -42,7 +43,7 @@ export const de: Dictionary = {
     checkoutPricesNote:
       "Alle Preise inklusive MwSt. Die Versandkosten siehst du in der Zusammenfassung, bevor du bestellst.",
     checkoutWithdrawalNote:
-      "Informationen zu deinem Widerrufsrecht findest du in der Widerrufsbelehrung. Dort gibt es auch das Muster-Widerrufsformular. [PLATZHALTER: Texte vor dem Livegang juristisch prüfen lassen]",
+      "Informationen zu deinem Widerrufsrecht findest du in der Widerrufsbelehrung. Dort gibt es auch das Muster-Widerrufsformular.",
     checkoutLinksIntro: "Rechtliche Informationen",
     pageBack: "Zurück zum Shop",
   },
@@ -64,6 +65,7 @@ export const de: Dictionary = {
     cancelLink: "Bestellung stornieren",
     returnLink: "Bestellung zurücksenden",
     privacyLink: "Datenschutzanfrage",
+    withdrawLink: "Vertrag widerrufen",
   },
   newsletterSignup: {
     heading: "Newsletter",
@@ -89,6 +91,11 @@ export const de: Dictionary = {
     returnTitle: "Bestellung zurücksenden",
     returnIntro:
       "Hier kannst du eine Rücksendung für deine gesamte Bestellung oder für einen Teil davon beantragen. Wir prüfen deine Anfrage und schicken dir per E-Mail den nächsten Schritt.",
+    withdrawTitle: "Vertrag widerrufen",
+    withdrawIntro:
+      "Hier widerrufst du deinen Kaufvertrag innerhalb der Widerrufsfrist, ohne Angabe von Gründen. Gib deinen Namen, die Bestellnummer und die E-Mail-Adresse der Bestellung ein. Nach dem Absenden schicken wir dir sofort eine Eingangsbestätigung mit Datum und Uhrzeit per E-Mail.",
+    withdrawConfirm: "Widerruf bestätigen",
+    name: "Dein Name",
     loadItems: "Artikel für die Rücksendung auswählen",
     loadingItems: "Artikel werden geladen…",
     pickerHint:
@@ -137,6 +144,8 @@ export const de: Dictionary = {
         "Anfrage erhalten. Wir prüfen deine Stornierungsanfrage und schicken dir das Ergebnis per E-Mail.",
       returnReceived:
         "Anfrage erhalten. Wir prüfen deine Rücksendung und schicken dir den nächsten Schritt per E-Mail.",
+      withdrawReceived:
+        "Dein Widerruf ist bei uns eingegangen. Wir haben dir eine Eingangsbestätigung mit Datum und Uhrzeit per E-Mail geschickt.",
       privacyReceived:
         "Anfrage erhalten. Wir melden uns per E-Mail, sobald wir sie bearbeitet haben.",
       notFound:
@@ -157,6 +166,7 @@ export const de: Dictionary = {
     heading: "Hilfe zu dieser Bestellung?",
     cancel: "Stornierung beantragen",
     returnOrder: "Rücksendung beantragen",
+    withdraw: "Vertrag widerrufen",
     invoice: "Rechnung herunterladen (Entwurf)",
   },
   states: {
@@ -188,6 +198,11 @@ export const de: Dictionary = {
     inclVat: "inkl. MwSt.",
     backToCatalogue: "Zurück zu allen Produkten",
     imageAlt: "Bild von {title}",
+    safetyHeading: "Produktsicherheit",
+    safetyManufacturer: "Hersteller",
+    safetyResponsible: "Verantwortliche Person in der EU",
+    safetyWarnings: "Warn- und Sicherheitshinweise",
+    safetyIdentifiers: "Artikelnummer",
     addError:
       "Das Produkt konnte nicht hinzugefügt werden. Bitte versuche es erneut.",
     addUnavailable: "Dieses Produkt ist in diesem Shop nicht verfügbar.",

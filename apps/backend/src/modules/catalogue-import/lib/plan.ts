@@ -279,6 +279,13 @@ export function planProduct(
   ) {
     c({ field: "images", old: existing.images, new: p.images })
   }
+  // GPSR safety info (B162-04b): managed only when the feed carries it.
+  if (
+    p.safety &&
+    JSON.stringify(existing.metadata?.ac_safety ?? null) !==
+      JSON.stringify(p.safety)
+  )
+    c({ field: "safety", new: "changed" })
   const wantCats = p.category ? [p.category] : []
   const categoryManaged = !(opts.supplier && !p.category)
   if (

@@ -13,6 +13,7 @@ export interface Dictionary {
     cancelTitle: string
     returnTitle: string
     privacyTitle: string
+    withdrawTitle: string
   }
   chooser: {
     title: string
@@ -63,6 +64,7 @@ export interface Dictionary {
     cancelLink: string
     returnLink: string
     privacyLink: string
+    withdrawLink: string
   }
   newsletterSignup: {
     heading: string
@@ -82,6 +84,10 @@ export interface Dictionary {
     cancelIntro: string
     returnTitle: string
     returnIntro: string
+    withdrawTitle: string
+    withdrawIntro: string
+    withdrawConfirm: string
+    name: string
     loadItems: string
     loadingItems: string
     pickerHint: string
@@ -126,6 +132,7 @@ export interface Dictionary {
     outcomes: {
       cancelReceived: string
       returnReceived: string
+      withdrawReceived: string
       privacyReceived: string
       notFound: string
       notCancellable: string
@@ -139,6 +146,7 @@ export interface Dictionary {
     heading: string
     cancel: string
     returnOrder: string
+    withdraw: string
     invoice: string
   }
   states: {
@@ -168,6 +176,11 @@ export interface Dictionary {
     inclVat: string
     backToCatalogue: string
     imageAlt: string
+    safetyHeading: string
+    safetyManufacturer: string
+    safetyResponsible: string
+    safetyWarnings: string
+    safetyIdentifiers: string
     addError: string
     addUnavailable: string
     addPaymentPending: string

@@ -21,6 +21,7 @@ const PATHS: Record<ServiceKind, string> = {
   cancel: "/store/ac/self-service/cancel-request",
   return: "/store/ac/self-service/return-request",
   privacy: "/store/ac/self-service/privacy-request",
+  withdraw: "/store/ac/self-service/withdrawal-request",
 }
 
 function readLocale(formData: FormData): Locale {
@@ -43,7 +44,8 @@ async function submit(
   }
   // The picker was shown: the customer must choose at least one unit.
   const picked =
-    kind === "return" && formData.get("lines_loaded") === "1"
+    (kind === "return" || kind === "withdraw") &&
+    formData.get("lines_loaded") === "1"
       ? parsePickedLines(formData.entries())
       : undefined
   if (picked && picked.length === 0) {
@@ -139,6 +141,13 @@ export async function returnRequestAction(
   formData: FormData
 ): Promise<ServiceState> {
   return submit("return", formData)
+}
+
+export async function withdrawalRequestAction(
+  _prev: ServiceState,
+  formData: FormData
+): Promise<ServiceState> {
+  return submit("withdraw", formData)
 }
 
 export async function privacyRequestAction(
