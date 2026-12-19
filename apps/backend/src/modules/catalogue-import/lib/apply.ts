@@ -49,6 +49,18 @@ export type ApplyContext = {
   categoryIds: Map<string, string>
   /** Supplier profile (section 10): absent images, category, prices and stock are not managed. */
   supplier?: boolean
+  /**
+   * Image mirror (B169-01): maps supplier image URLs to our own copies;
+   * failed ones are dropped. When absent the URLs are used as they are
+   * (tests, demo seed).
+   */
+  mirror?: (urls: string[]) => Promise<string[]>
+}
+
+import { imagesSource, resolveUpdateImages } from "./update-images"
+
+async function productImages(ctx: ApplyContext, urls: string[]) {
+  return ctx.mirror ? ctx.mirror(urls) : urls
 }
 
 /** The EUR selling price a feed variant sets; none in the supplier profile without a price. */
@@ -104,6 +116,10 @@ export async function applyCreate(
   rec: PlanRecord
 ): Promise<string> {
   const base = p.content[BASE_LOCALE]
+  const images = await productImages(ctx, p.images)
+  // fingerprint of the feed URLs this mirror attempt was made for, also when
+  // some failed: an unchanged feed is not fetched again on every run
+  const createSrc = ctx.mirror ? imagesSource(p.images) : undefined
   const { result } = await createProductsWorkflow(ctx.container).run({
     input: {
       products: [
@@ -116,10 +132,15 @@ export async function applyCreate(
           // Always draft first; published only as the last step (AG7-02).
           status: ProductStatus.DRAFT,
           metadata: {
-            ac_import: importMeta(ctx, p, rec.target_status === "published"),
+            ac_import: importMeta(
+              ctx,
+              p,
+              rec.target_status === "published",
+              createSrc
+            ),
           },
-          thumbnail: p.images[0],
-          images: imagesWithAlt(p.images, base.title),
+          thumbnail: images[0],
+          images: imagesWithAlt(images, base.title),
           category_ids: p.category
             ? [ctx.categoryIds.get(p.category)!]
             : undefined,
@@ -147,7 +168,7 @@ export async function applyCreate(
   await syncStock(ctx, productId, p)
   await syncTranslations(ctx, productId, p)
   if (rec.target_status === "published") {
-    await publishLast(ctx, productId, p, {})
+    await publishLast(ctx, productId, p, {}, createSrc)
   }
   return productId
 }
@@ -155,11 +176,13 @@ export async function applyCreate(
 const importMeta = (
   ctx: ApplyContext,
   p: FeedProduct,
-  pendingPublish: boolean
+  pendingPublish: boolean,
+  imagesSrc?: string
 ) => ({
   source: ctx.sourceId,
   external_id: p.external_id,
   ...(pendingPublish ? { pending_publish: true } : {}),
+  ...(imagesSrc ? { images_src: imagesSrc } : {}),
 })
 
 /**
@@ -196,7 +219,8 @@ async function publishLast(
   ctx: ApplyContext,
   productId: string,
   p: FeedProduct,
-  metadata: Record<string, unknown>
+  metadata: Record<string, unknown>,
+  imagesSrc?: string
 ) {
   await linkConfiguredChannel(ctx, productId)
   await updateProductsWorkflow(ctx.container).run({
@@ -205,7 +229,10 @@ async function publishLast(
         {
           id: productId,
           status: ProductStatus.PUBLISHED,
-          metadata: { ...metadata, ac_import: importMeta(ctx, p, false) },
+          metadata: {
+            ...metadata,
+            ac_import: importMeta(ctx, p, false, imagesSrc),
+          },
         },
       ],
     },
@@ -222,6 +249,8 @@ export async function applyUpdate(
   const base = p.content[BASE_LOCALE]
   const publishAtEnd =
     rec.target_status === "published" && existing.status !== "published"
+  const prevSrc = (existing.metadata?.ac_import as any)?.images_src as
+    string | undefined
   if (publishAtEnd) {
     // Mark the pending publish first, so a failed run can finish it as a repair.
     await updateProductsWorkflow(ctx.container).run({
@@ -231,7 +260,7 @@ export async function applyUpdate(
             id: existing.id,
             metadata: {
               ...existing.metadata,
-              ac_import: importMeta(ctx, p, true),
+              ac_import: importMeta(ctx, p, true, prevSrc),
             },
           },
         ],
@@ -239,6 +268,11 @@ export async function applyUpdate(
     })
   }
 
+  // mirror only when the plan saw an image change; other updates leave images alone
+  const upd = fields.has("images")
+    ? await resolveUpdateImages(ctx, p.images)
+    : { set: false, images: [] as string[], thumbnail: null }
+  const newSrc = upd.set && ctx.mirror ? imagesSource(p.images) : prevSrc
   if (
     ["title", "subtitle", "description", "images", "category", "status"].some(
       (f) => fields.has(f)
@@ -261,11 +295,15 @@ export async function applyUpdate(
               rec.target_status === "published" && !publishAtEnd
                 ? ProductStatus.PUBLISHED
                 : ProductStatus.DRAFT,
-            ...(ctx.supplier && !p.images.length
+            ...(!upd.set
               ? {}
               : {
-                  thumbnail: p.images[0],
-                  images: imagesWithAlt(p.images, base.title),
+                  thumbnail: upd.thumbnail,
+                  images: imagesWithAlt(upd.images, base.title),
+                  metadata: {
+                    ...existing.metadata,
+                    ac_import: importMeta(ctx, p, publishAtEnd, newSrc),
+                  },
                 }),
             ...(ctx.supplier && !p.category
               ? {}
@@ -340,7 +378,7 @@ export async function applyUpdate(
   await syncStock(ctx, existing.id, p)
   await syncTranslations(ctx, existing.id, p)
   if (publishAtEnd) {
-    await publishLast(ctx, existing.id, p, existing.metadata)
+    await publishLast(ctx, existing.id, p, existing.metadata, newSrc)
   }
 }
 

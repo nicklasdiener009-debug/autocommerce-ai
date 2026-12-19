@@ -21,7 +21,9 @@ class CaddyHeaders(unittest.TestCase):
         sf = block(":8000")
         self.assertIn("path /_next/static/*", sf)
         self.assertIn("immutable", sf)
-        self.assertEqual(sf.count("immutable"), 1)
+        # the second immutable is the content-hashed supplier image mirror (B169-11)
+        self.assertIn("handle /static/mirror/*", sf)
+        self.assertEqual(sf.count("immutable"), 2)
         self.assertIn("?Cache-Control", sf)  # HTML default only when Next sent none
 
     def test_api_admin_and_mail_are_uncached(self):
