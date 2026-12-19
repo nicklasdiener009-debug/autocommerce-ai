@@ -133,7 +133,10 @@ function localParts(at: Date, tz: string) {
   })
   const o: Record<string, number> = {}
   for (const p of f.formatToParts(at)) o[p.type] = Number(p.value)
-  return o as Record<"year" | "month" | "day" | "hour" | "minute" | "second", number>
+  return o as Record<
+    "year" | "month" | "day" | "hour" | "minute" | "second",
+    number
+  >
 }
 
 /**
@@ -154,7 +157,14 @@ export function returnWindowEnd(
   let guess = wall
   for (let i = 0; i < 3; i++) {
     const l = localParts(new Date(guess), tz)
-    const shown = Date.UTC(l.year, l.month - 1, l.day, l.hour, l.minute, l.second)
+    const shown = Date.UTC(
+      l.year,
+      l.month - 1,
+      l.day,
+      l.hour,
+      l.minute,
+      l.second
+    )
     guess += wall - shown
   }
   // Never shorter than days x 24 h: a spring-forward day inside the window must not
