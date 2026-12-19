@@ -15,8 +15,10 @@ import { domainToASCII } from "node:url"
  * Hashes and subject keys derived before this change are not migrated: the
  * product has no launched data (pre-launch), so keys simply start fresh.
  */
-const LOCAL_OK = /^(?:[\x21-\x7e]|\p{Script=Latin})+$/u
-const DOMAIN_OK = /^(?:[\x21-\x7e]|\p{Script=Latin})+$/u
+// One character class, not an alternation: ASCII letters are in both sets,
+// so `(?:a|b)+` backtracked exponentially on a refused character (B137-02).
+const LOCAL_OK = /^[\x21-\x7e\p{Script=Latin}]+$/u
+const DOMAIN_OK = LOCAL_OK
 
 function fold(raw: string): string {
   return raw
