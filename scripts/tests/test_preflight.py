@@ -27,6 +27,8 @@ def good_env() -> dict[str, str]:
             env[name] = "1"
         else:
             env[name] = "ops@shop.example.net"
+    for opt in ("EVENT_QUEUE_NAME", "STAGING_REDIS_URL", "PROD_REDIS_URL"):
+        env.pop(opt, None)
     env["REDIS_URL"] = "redis://cache.internal:6379"
     env["MEDUSA_WORKER_MODE"] = "shared"
     env["MAIL_TRANSPORT"] = "smtp"
@@ -222,6 +224,40 @@ class PreflightTest(unittest.TestCase):
         self.assertEqual(pf.supplier_rows({"SUPPLIER_A__K": "changeme"}, [])[0][0], "WARN")
         self.assertFalse(any(pw in r[2] for r in rows))
 
+
+
+class RedisIsolationTest(unittest.TestCase):
+    def rows(self, **extra):
+        env = good_env()
+        env.update(extra)
+        return [(s, n) for s, n, _m in pf.check_all(env) if s == "BLOCK"]
+
+    def test_same_redis_pair_blocks(self):
+        r = "redis://cache.internal:6379"
+        self.assertIn(("BLOCK", "STAGING_REDIS_URL+PROD_REDIS_URL"),
+                      self.rows(STAGING_REDIS_URL=r, PROD_REDIS_URL=r))
+
+    def test_production_on_staging_redis_blocks(self):
+        r = "redis://cache.internal:6379"
+        self.assertIn(("BLOCK", "REDIS_URL"),
+                      self.rows(AC_ENVIRONMENT="production", REDIS_URL=r, STAGING_REDIS_URL=r))
+
+    def test_staging_on_prod_redis_blocks(self):
+        r = "redis://cache.internal:6379"
+        self.assertIn(("BLOCK", "REDIS_URL"),
+                      self.rows(AC_ENVIRONMENT="staging", REDIS_URL=r, PROD_REDIS_URL=r))
+
+    def test_default_queue_name_blocked_in_production_only(self):
+        self.assertIn(("BLOCK", "EVENT_QUEUE_NAME"),
+                      self.rows(AC_ENVIRONMENT="production", EVENT_QUEUE_NAME="events-queue"))
+        self.assertNotIn(("BLOCK", "EVENT_QUEUE_NAME"),
+                         self.rows(AC_ENVIRONMENT="staging", EVENT_QUEUE_NAME="events-queue"))
+
+    def test_distinct_redis_ok(self):
+        b = self.rows(AC_ENVIRONMENT="production", REDIS_URL="redis://prod.internal:6379",
+                      STAGING_REDIS_URL="redis://stg.internal:6379",
+                      PROD_REDIS_URL="redis://prod.internal:6379")
+        self.assertNotIn(("BLOCK", "REDIS_URL"), b)
 
 if __name__ == "__main__":
     unittest.main()

@@ -163,6 +163,9 @@ ssh -N -L 8000:127.0.0.1:8000 -L 9000:127.0.0.1:9000 -L 8025:127.0.0.1:8025 depl
 ```
 Then open `http://localhost:8000/nl`, `http://localhost:8000/de`, admin `http://localhost:9000/app`, mail `http://localhost:8025`. Stop any local dev stack on those ports first.
 
+### 4.x Redis and event queue per environment (B175-08)
+Staging and production never share a Redis. If they ever did, the default queue `events-queue` would let a worker of one environment process the other's webhooks against the wrong database. The backend now names the event queue `events-queue-<AC_ENVIRONMENT>` (override with `EVENT_QUEUE_NAME`; the old default name is refused in production by preflight). Optionally list `STAGING_REDIS_URL` and `PROD_REDIS_URL` in the env file: preflight blocks when they are equal or when `REDIS_URL` matches the other environment's. Still use one Redis per environment. Switching an existing deploy renames the queue: drain pending events first (wait until the queue is empty) before restarting.
+
 ## 5. Smoke test after every deploy or update
 ```
 curl -s localhost:9000/health                                   # OK (on the VM)

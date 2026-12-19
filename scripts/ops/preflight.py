@@ -56,6 +56,9 @@ SPECS = [
     ("MEDUSA_WORKER_MODE", "enum", True, ("shared", "server", "worker"), "jobs only run in worker/shared"),
     ("NODE_ENV", "enum", True, ("production",), "must be production at go-live"),
     ("AC_ENVIRONMENT", "text", False, None, "label (staging/production)"),
+    ("EVENT_QUEUE_NAME", "text", False, None, "optional: event queue name (default events-queue-<AC_ENVIRONMENT>)"),
+    ("STAGING_REDIS_URL", "url", False, None, "optional: staging Redis, to detect a shared Redis"),
+    ("PROD_REDIS_URL", "url", False, None, "optional: production Redis, to detect a shared Redis"),
     ("STORE_READ_CACHE_TTL_MS", "text", False, None, "optional: store read cache TTL ms (default 10000)"),
     ("STRIPE_TEST_SECRET_KEY", "stripe", True, None, "Stripe secret key; mode checked"),
     ("STRIPE_WEBHOOK_SECRET", "webhook", True, None, "Stripe webhook signing secret"),
@@ -208,7 +211,7 @@ def check_all(env: dict[str, str], owner_live: bool = False) -> list[tuple[str, 
             if name in ("STORE_CORS", "ADMIN_CORS", "AUTH_CORS"):
                 bad = [p for p in val.split(",") if not p.strip().startswith("https://")]
                 add("BLOCK" if bad else "OK", name, "every origin must be https://" if bad else "https origins")
-            elif name in ("DATABASE_URL", "REDIS_URL"):
+            elif name in ("DATABASE_URL", "REDIS_URL", "STAGING_REDIS_URL", "PROD_REDIS_URL"):
                 schemes = ("postgres://", "postgresql://") if name == "DATABASE_URL" else ("redis://", "rediss://")
                 if not val.startswith(schemes):
                     add("BLOCK", name, f"must start with {' or '.join(schemes)}")
@@ -248,6 +251,17 @@ def check_all(env: dict[str, str], owner_live: bool = False) -> list[tuple[str, 
     stripe_pair = [env.get(n, "") for n in ("STRIPE_TEST_SECRET_KEY", "STRIPE_WEBHOOK_SECRET")]
     if stripe_pair[0] and stripe_pair[0] == stripe_pair[1]:
         add("BLOCK", "STRIPE_TEST_SECRET_KEY+STRIPE_WEBHOOK_SECRET", "same value reused")
+    # B175-08: staging and production never share a Redis or an event queue.
+    redis, st, pr = (env.get(n, "") for n in ("REDIS_URL", "STAGING_REDIS_URL", "PROD_REDIS_URL"))
+    ac_env = env.get("AC_ENVIRONMENT", "")
+    if st and pr and st == pr:
+        add("BLOCK", "STAGING_REDIS_URL+PROD_REDIS_URL", "staging and production use the same Redis")
+    if redis and ac_env == "production" and st and redis == st:
+        add("BLOCK", "REDIS_URL", "production REDIS_URL equals STAGING_REDIS_URL")
+    if redis and ac_env == "staging" and pr and redis == pr:
+        add("BLOCK", "REDIS_URL", "staging REDIS_URL equals PROD_REDIS_URL")
+    if ac_env == "production" and env.get("EVENT_QUEUE_NAME", "").strip() == "events-queue":
+        add("BLOCK", "EVENT_QUEUE_NAME", "the default shared queue name is not allowed in production")
     for n in ("DATA_RETENTION",):
         if env.get(n) == "on":
             add("WARN", n, "on: retention deletes data for real; confirm a dry run first")

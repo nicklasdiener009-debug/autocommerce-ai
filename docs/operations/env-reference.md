@@ -53,6 +53,8 @@ Every environment variable read by the backend and storefront source. A test (`s
 | `PRICING_COST_MAX_AGE_S` | `apps/backend/src/modules/pricing/rules.ts` | see source and go-live checklist |
 | `RATE_LIMIT_PREFIX` | `apps/backend/src/lib/rate-limit/limiter.ts` | see source and go-live checklist |
 | `READY_QUEUE_MAX_WAITING` | `apps/backend/src/api/ready/route.ts` | see source and go-live checklist |
+| `EVENT_QUEUE_NAME` | `apps/backend/src/lib/ops/event-queue.ts` | optional; default `events-queue-<AC_ENVIRONMENT>` so staging and production never share an event queue |
+| `STAGING_REDIS_URL`, `PROD_REDIS_URL` | `scripts/ops/preflight.py` | optional; preflight blocks when production uses the staging Redis (or the reverse) |
 | `REDIS_URL` | `apps/backend/src/api/ready/route.ts` | required in production (locking, rate limits, queues) |
 | `REFUND_RECONCILE_SETTLE_MS` | `apps/backend/src/lib/post-purchase/refunds.ts` | see source and go-live checklist |
 | `RESEARCH_RULES_JSON` | `apps/backend/src/lib/research/rules.ts` | see source and go-live checklist |

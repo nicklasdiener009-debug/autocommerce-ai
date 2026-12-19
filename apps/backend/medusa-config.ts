@@ -1,4 +1,5 @@
 import { loadEnv, defineConfig } from "@medusajs/framework/utils"
+import { eventQueueName } from "./src/lib/ops/event-queue"
 import { assertLogHashSecret, isServerStart } from "./src/lib/privacy"
 import { installAccessLogPrivacy } from "./src/lib/privacy/install"
 import { assertNoLiveStripeKeys } from "./src/modules/stripe-checkout/guard"
@@ -46,7 +47,14 @@ const redisModules = redisUrl
         // removeOnFail: a failed job (e.g. a payment webhook after its last
         // retry) must not keep its payload, which holds personal data, in
         // Redis (security review B-02). Failures are still logged.
-        options: { redisUrl, jobOptions: { removeOnFail: true } },
+        //
+        // queueName carries the environment (B175-08): staging and production
+        // must never process each other's events if they share a Redis.
+        options: {
+          redisUrl,
+          queueName: eventQueueName(),
+          jobOptions: { removeOnFail: true },
+        },
       },
       {
         resolve: "@medusajs/medusa/workflow-engine-redis",

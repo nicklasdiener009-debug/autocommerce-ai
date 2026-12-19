@@ -51,6 +51,8 @@ x-backend: &backend
     # npx writes its cache and logs under HOME.
     - /home/node:uid=1000,gid=1000,mode=0700,size=64m
   image: ${BACKEND_IMAGE:-autocommerce-backend:staging}
+  # Event queue name derives from AC_ENVIRONMENT (events-queue-staging); staging and
+  # production must still use separate Redis instances (B175-08, deploy docs).
   env_file: ./staging.env
   restart: unless-stopped
   depends_on:
