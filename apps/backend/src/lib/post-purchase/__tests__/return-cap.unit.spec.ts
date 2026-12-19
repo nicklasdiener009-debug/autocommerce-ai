@@ -59,6 +59,20 @@ describe("refund cap of a return (B119-08 D1)", () => {
     ).toEqual({ lines_minor: 333, shipping_minor: 0, max_minor: 333 })
   })
 
+  it("phase-b B-04 shape: 1 of 2 mugs (2 x 12.95 + 4.95 shipping, captured 30.85) caps at 12.95, so half the capture (15.42) is refused", () => {
+    const cap = returnRefundCap({
+      ordered: [{ order_line_id: "mug", quantity: 2, total_minor: 2590 }],
+      shipping_total_minor: 495,
+      earlier: [],
+      lines: [{ order_line_id: "mug", quantity: 1 }],
+    })
+    expect(cap).toEqual({
+      lines_minor: 1295,
+      shipping_minor: 0,
+      max_minor: 1295,
+    })
+    expect(Math.floor((2590 + 495) / 2)).toBeGreaterThan(cap.max_minor)
+  })
   it("successive returns of a line add up to its total exactly; the completing return adds shipping once", () => {
     const r1 = [{ order_line_id: "a", quantity: 1 }]
     const r2 = [
@@ -311,5 +325,91 @@ describe("supplier-cancelled lines count as returned for shipping (B165-06)", ()
         { order_line_id: "a", quantity: 3, status: "cancelled" },
       ])
     ).toEqual([{ order_line_id: "a", quantity: 3 }])
+  })
+})
+
+describe("supplier-cancelled units count as returned (B125-07)", () => {
+  const cancelledB = [{ order_line_id: "b", quantity: 1 }]
+
+  it("returning every delivered unit completes the order when the rest was supplier-cancelled and refunded", () => {
+    expect(
+      returnRefundCap({
+        ordered,
+        shipping_total_minor: 495,
+        earlier: [],
+        cancelled: cancelledB,
+        // b (2420) was refunded by the order_cancelled refund
+        other_refunds_minor: 2420,
+        lines: [{ order_line_id: "a", quantity: 3 }],
+      })
+    ).toEqual({ lines_minor: 1000, shipping_minor: 495, max_minor: 1495 })
+  })
+
+  it("without cancelled units the same return is partial (no shipping)", () => {
+    expect(
+      returnRefundCap({
+        ordered,
+        shipping_total_minor: 495,
+        earlier: [],
+        other_refunds_minor: 2420,
+        lines: [{ order_line_id: "a", quantity: 3 }],
+      }).shipping_minor
+    ).toBe(0)
+  })
+
+  it("a cancelled unit is already refunded: returning it adds nothing", () => {
+    expect(
+      returnRefundCap({
+        ordered,
+        shipping_total_minor: 495,
+        earlier: [],
+        cancelled: [{ order_line_id: "a", quantity: 1 }],
+        lines: [{ order_line_id: "a", quantity: 3 }],
+      }).lines_minor
+    ).toBe(667)
+  })
+
+  it("shipping stays within the room left after the cancel refund", () => {
+    expect(
+      returnRefundCap({
+        ordered,
+        shipping_total_minor: 495,
+        earlier: [],
+        cancelled: cancelledB,
+        // cancel refund also paid back 300 of shipping
+        other_refunds_minor: 2720,
+        lines: [{ order_line_id: "a", quantity: 3 }],
+      }).shipping_minor
+    ).toBe(195)
+  })
+
+  // B170-09: one reader for both briefs (supplierCancelledQuantities, B165-06).
+  // B125-07's case kept: a line whose ordered units a live supplier order
+  // still delivers is not counted; a 0-quantity item counts nothing.
+  it("counts a line only while no live supplier order still delivers its units", () => {
+    const so = [
+      { order_line_id: "a", quantity: 1, status: "cancelled" },
+      { order_line_id: "b", quantity: 1, status: "cancelled" },
+      { order_line_id: "a", quantity: 2, status: "accepted" },
+      { order_line_id: "c", quantity: 2, status: "cancelled" },
+      { order_line_id: "c", quantity: 0, status: "cancelled" },
+    ]
+    const ord = (a: number) => [
+      { order_line_id: "a", quantity: a },
+      { order_line_id: "b", quantity: 1 },
+      { order_line_id: "c", quantity: 2 },
+    ]
+    expect(supplierCancelledQuantities(ord(2), so)).toEqual([
+      { order_line_id: "b", quantity: 1 },
+      { order_line_id: "c", quantity: 2 },
+    ])
+    // B165-06 bound: with 3 ordered, the accepted order delivers 2, so the
+    // third unit is cancelled and not re-sourced: it counts (1, never more).
+    expect(supplierCancelledQuantities(ord(3), so)).toEqual([
+      { order_line_id: "a", quantity: 1 },
+      { order_line_id: "b", quantity: 1 },
+      { order_line_id: "c", quantity: 2 },
+    ])
+    expect(supplierCancelledQuantities(ord(2), [])).toEqual([])
   })
 })

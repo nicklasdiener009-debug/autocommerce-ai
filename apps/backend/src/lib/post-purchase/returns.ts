@@ -204,7 +204,9 @@ export function assertReturnable(
  * withdrawal of every unit of the order (EU withdrawal: standard delivery
  * is refunded on a full withdrawal; a partial return refunds no shipping).
  * "Every unit" counts only returns already refunded plus this one, so
- * shipping waits until the goods of every return are back (IR-W2-109 M1).
+ * shipping waits until the goods of every return are back (IR-W2-109 M1),
+ * plus units the supplier cancelled and the customer was refunded for
+ * (B125-07).
  * Unreadable totals answer 409 `return_value_unreadable` (fail closed).
  */
 export function returnRefundCap(input: {
@@ -226,10 +228,14 @@ export function returnRefundCap(input: {
    */
   other_refunds_minor?: number
   /**
-   * B165-06: units of each line the supplier cancelled (never delivered),
-   * from supplierCancelledQuantities. They count as returned for the
-   * completeness test only (coordinator decision 12 Dec): they add nothing
-   * to lines_minor, and the shipping stays capped by the order room above.
+   * Units of the order that the supplier cancelled (never delivered), from
+   * supplierCancelledQuantities (B165-06 reader, bounded by ordered minus
+   * units still delivered) and passed by the service only when the order has
+   * a committed `order_cancelled` refund (B125-07, coordinator rule on
+   * IR-W2-111 L3'). They count as already back and refunded: they are in the
+   * line base (a return of them adds nothing to lines_minor) and towards the
+   * full withdrawal that earns the shipping (withdrawalComplete). The
+   * shipping stays capped by the shipping paid and the order room above.
    */
   cancelled?: readonly QtyLine[]
 }): { lines_minor: number; shipping_minor: number; max_minor: number } {
@@ -239,7 +245,11 @@ export function returnRefundCap(input: {
       409,
       "the order's line or shipping totals could not be read"
     )
-  const done = sumQty(input.earlier)
+  const settled = [
+    ...input.earlier,
+    ...(input.cancelled?.length ? [input.cancelled] : []),
+  ]
+  const done = sumQty(settled)
   const value = (l: ValuedLine, n: number) => {
     if (
       l.total_minor === null ||

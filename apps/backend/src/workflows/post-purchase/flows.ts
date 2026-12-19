@@ -17,6 +17,11 @@ import {
   riskRulesSchema,
   type RiskRules,
 } from "../../lib/order-ops/risk"
+import {
+  REFUND_HELD_CODE,
+  REFUND_HELD_MESSAGE,
+  shipmentAfterCancelHold,
+} from "../../lib/ops/shipment-after-cancel-hold"
 import { PostPurchaseError } from "../../lib/post-purchase/errors"
 import {
   ORDER_BUSY_CODE,
@@ -48,8 +53,8 @@ import {
 import { supplierSubmissionBlockers } from "../../lib/post-purchase/supplier-gate"
 import { FINANCE_LEDGER_MODULE } from "../../modules/finance-ledger"
 import { ORDER_OPS_MODULE } from "../../modules/order-ops"
-import { POST_PURCHASE_MODULE } from "../../modules/post-purchase"
 import { SUPPLIER_ORDER_MODULE } from "../../modules/supplier-order"
+import { POST_PURCHASE_MODULE } from "../../modules/post-purchase"
 import {
   AC_REFUND_SUCCEEDED,
   AC_RETURN_STATE_CHANGED,
@@ -194,7 +199,9 @@ function singlePayment(
 
 /**
  * B165-06: units per order line the supplier cancelled (and no live supplier
- * order covers). No supplier-order module registered = none (the shipping
+ * order covers). The one reader of this rule (B170-09 merged B125-07 into it):
+ * the module counts them only when the order has a committed
+ * `order_cancelled` refund (B125-07). No supplier-order module registered = none (the shipping
  * refund then waits for every unit to be returned, the safe direction); any
  * other read error propagates, so the refund is refused rather than guessed.
  */
@@ -318,6 +325,18 @@ export async function executeRefund(
   }
 }
 
+/** IR-W2-131 M2: no refund while a shipment_after_cancel exception is open. */
+async function assertNoShipmentAfterCancelHold(
+  container: Resolver,
+  order_id: string
+): Promise<void> {
+  const exception_id = await shipmentAfterCancelHold(container, order_id)
+  if (exception_id)
+    throw new PostPurchaseError(REFUND_HELD_CODE, 409, REFUND_HELD_MESSAGE, {
+      exception_id,
+    })
+}
+
 async function executeRefundLocked(
   container: Resolver,
   input: Parameters<typeof executeRefund>[1]
@@ -327,6 +346,7 @@ async function executeRefundLocked(
     input.refund_request_id,
     input.store_id
   )
+  await assertNoShipmentAfterCancelHold(container, refund.order_id)
   let retry_payment: PaymentFacts | null = null
   // Fresh order facts for governance (market, data_observed_at) and a retry.
   const facts = await orderFacts(container, refund.order_id, input.store_id)

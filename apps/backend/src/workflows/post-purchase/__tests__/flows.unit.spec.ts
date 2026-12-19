@@ -259,6 +259,69 @@ describe("createRefund", () => {
   })
 })
 
+describe("createRefund: supplier-cancelled units (B125-07)", () => {
+  // B170-09: ported to the one reader (listOrderLineStatuses +
+  // supplierCancelledQuantities, B165-06); same scenarios as B125-07.
+  const input = {
+    store_id: STORE,
+    order_id: "order_1",
+    amount_minor: 1_000,
+    currency: "eur",
+    reason_code: "customer_return" as const,
+    return_request_id: "ret_1",
+    idempotency_key: "k",
+    actor: ADMIN,
+  }
+  const withSupplier = (supplier: unknown) => {
+    const s = setup({
+      facts: orderFacts({
+        lines: [
+          { order_line_id: "ol_1", quantity: 2 },
+          { order_line_id: "ol_2", quantity: 1 },
+        ],
+      }),
+    })
+    const base = s.container.resolve
+    s.container.resolve = (k: string) =>
+      k === SUPPLIER_ORDER_MODULE ? supplier : base(k)
+    return s
+  }
+  const sent = (s: ReturnType<typeof setup>) =>
+    (s.service.createRefundRequest as jest.Mock).mock.calls[0][0].return_value
+      .cancelled
+
+  it("passes the lines whose every supplier order is cancelled", async () => {
+    const s = withSupplier({
+      listOrderLineStatuses: jest.fn(async () => [
+        { order_line_id: "ol_2", quantity: 1, status: "cancelled" },
+        { order_line_id: "ol_1", quantity: 2, status: "accepted" },
+      ]),
+    })
+    await createRefund(s.container, input)
+    expect(sent(s)).toEqual([{ order_line_id: "ol_2", quantity: 1 }])
+  })
+
+  it("passes none when no supplier order is cancelled; a failed read refuses the refund", async () => {
+    const quiet = withSupplier({
+      listOrderLineStatuses: jest.fn(async () => [
+        { order_line_id: "ol_1", quantity: 2, status: "accepted" },
+      ]),
+    })
+    await createRefund(quiet.container, input)
+    expect(sent(quiet)).toEqual([])
+    // B170-09 rule pick (B165-06 over B125-07's "read fails -> none"): a
+    // failed read never silently drops the shipping refund; it is refused
+    // and can be retried.
+    const down = withSupplier({
+      listOrderLineStatuses: jest.fn(async () => {
+        throw new Error("db down")
+      }),
+    })
+    await expect(createRefund(down.container, input)).rejects.toThrow("db down")
+    expect(down.service.createRefundRequest).not.toHaveBeenCalled()
+  })
+})
+
 describe("B165-06 createRefund: supplier-cancelled lines go to the return cap", () => {
   const input = {
     store_id: STORE,
@@ -674,6 +737,55 @@ describe("executeRefund submission and outcome", () => {
     })
     expect(s.ledger.record).not.toHaveBeenCalled()
     expect(s.governance.confirm).not.toHaveBeenCalled()
+  })
+})
+
+describe("IR-W2-131 M2: refund held while shipment_after_cancel is open", () => {
+  const base = { refund_request_id: "ref_1", store_id: STORE, actor: ADMIN }
+  const held = () => jest.fn(async () => [{ id: "exc_9" }])
+
+  it("refuses with 409 refund_held and sends nothing while the exception is open", async () => {
+    const listOpenForOrder = held()
+    const s = setup({ exceptions: { listOpenForOrder } })
+    const e = (await fail(executeRefund(s.container, base))) as any
+    expect(e).toMatchObject({
+      code: "refund_held",
+      status: 409,
+      details: { exception_id: "exc_9" },
+    })
+    expect(listOpenForOrder).toHaveBeenCalledWith("order_1", {
+      kind: "cancellation_conflict",
+      reason_code: "shipment_after_cancel",
+    })
+    expect(s.governance.authorize).not.toHaveBeenCalled()
+    expect(s.service.submitRefundForApproval).not.toHaveBeenCalled()
+    expect(s.executor.create).not.toHaveBeenCalled()
+  })
+
+  it("also holds a retry of a failed refund", async () => {
+    const s = setup({ exceptions: { listOpenForOrder: held() } })
+    const e = await fail(retryRefund(s.container, base))
+    expect(e).toMatchObject({ code: "refund_held", status: 409 })
+    expect(s.executor.create).not.toHaveBeenCalled()
+  })
+
+  it("sends once no such exception is open (resolved or dismissed)", async () => {
+    const s = setup({
+      exceptions: { listOpenForOrder: jest.fn(async () => []) },
+    })
+    s.executor.create.mockResolvedValue({ kind: "unknown", code: "timeout" })
+    s.service.recordRefundOutcome.mockResolvedValue(outcome())
+    await executeRefund(s.container, base)
+    expect(s.executor.create).toHaveBeenCalledTimes(1)
+  })
+
+  it("fails closed when the exception queue cannot be read", async () => {
+    const listOpenForOrder = jest.fn(async () => {
+      throw new Error("db down")
+    })
+    const s = setup({ exceptions: { listOpenForOrder } })
+    await expect(executeRefund(s.container, base)).rejects.toThrow("db down")
+    expect(s.executor.create).not.toHaveBeenCalled()
   })
 })
 

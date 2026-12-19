@@ -23,6 +23,13 @@ class LaunchProbeTest(unittest.TestCase):
         got = lp.evaluate(True, ["[notifications] notification.failed id=d1"], FRESH)
         self.assertIn(("P1", "operator_notification_undelivered"), got)
 
+    def test_supplier_errors_and_stock_hold_fire_p2(self):
+        for line, rule in [
+            ("[supplier-sync] supplier_http_failed supplier=s1 status=503", "supplier_http_failed"),
+            ("[supplier-sync] supplier_stock_mass_zero_held supplier=s1 hold=h1", "stock_mass_zero_held"),
+        ]:
+            self.assertEqual(lp.evaluate(True, [line], FRESH), [("P2", rule)])
+
     def test_rejected_burst_needs_more_than_five(self):
         line = lp.REJECTED + " reason=invalid_signature"
         self.assertEqual(lp.evaluate(True, [line] * 5, FRESH), [])

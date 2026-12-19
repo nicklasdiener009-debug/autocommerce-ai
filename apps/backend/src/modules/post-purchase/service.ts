@@ -216,12 +216,16 @@ const createRefundSchema = z.strictObject({
         )
         .max(500),
       shipping_total_minor: minor.nullable(),
-      /** B165-06: units the supplier cancelled per line (count as returned for shipping). */
+      /**
+       * B125-07 + B165-06: units the supplier cancelled per line (the flow
+       * reads them with supplierCancelledQuantities). Counted as returned
+       * only when the order has a committed `order_cancelled` refund.
+       */
       cancelled: z
         .array(
           z.strictObject({
             order_line_id: id,
-            quantity: z.number().int().min(0),
+            quantity: z.number().int().min(1),
           })
         )
         .max(500)
@@ -543,11 +547,16 @@ class PostPurchaseModuleService extends MedusaService({
       {
         const r0 = toReturn(ret[0])
         const earlier = await this.refundedReturnLines(sql, r0)
+        const cancelled = x.return_value.cancelled?.length
+          ? (await this.hasCancelRefund(sql, x.order_id))
+            ? x.return_value.cancelled
+            : []
+          : []
         const cap = returnRefundCap({
+          cancelled,
           other_refunds_minor: await this.committedMinor(sql, x.order_id, null),
           ordered: x.return_value.ordered,
           shipping_total_minor: x.return_value.shipping_total_minor,
-          cancelled: x.return_value.cancelled,
           earlier,
           lines: r0.lines,
         })
@@ -1680,6 +1689,19 @@ class PostPurchaseModuleService extends MedusaService({
     await sql.execute(`select pg_advisory_xact_lock(hashtext(?))`, [
       `post_purchase:refund:${order_id}`,
     ])
+  }
+
+  /**
+   * B125-07: the customer was refunded for a supplier cancellation (a
+   * committed `order_cancelled` refund exists), so supplier-cancelled units
+   * count as refunded for the return cap.
+   */
+  private async hasCancelRefund(sql: Sql, order_id: string): Promise<boolean> {
+    const rows = await sql.execute(
+      `select 1 from "refund_request" where "order_id" = ? and "reason_code" = 'order_cancelled' and "status" in (${COMMITTED}) and "deleted_at" is null limit 1`,
+      [order_id]
+    )
+    return rows.length > 0
   }
 
   private async committedMinor(
