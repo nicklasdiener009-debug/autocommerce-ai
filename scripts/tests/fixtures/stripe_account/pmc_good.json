@@ -1,0 +1,26 @@
+{
+ "data": [
+  {
+   "id": "pmc_1",
+   "is_default": true,
+   "card": {
+    "available": true,
+    "display_preference": {
+     "value": "on"
+    }
+   },
+   "ideal": {
+    "available": true,
+    "display_preference": {
+     "value": "on"
+    }
+   },
+   "sepa_debit": {
+    "available": true,
+    "display_preference": {
+     "value": "on"
+    }
+   }
+  }
+ ]
+}

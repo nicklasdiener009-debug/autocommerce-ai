@@ -1,0 +1,14 @@
+{
+ "data": [
+  {
+   "id": "we_1",
+   "url": "https://api.example.test/hooks/payment/stripe-checkout_stripe-checkout",
+   "status": "enabled",
+   "enabled_events": [
+    "checkout.session.completed",
+    "refund.failed",
+    "charge.refund.updated"
+   ]
+  }
+ ]
+}

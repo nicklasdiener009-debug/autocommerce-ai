@@ -1,0 +1,19 @@
+{
+ "id": "acct_FIXTURE",
+ "country": "NL",
+ "default_currency": "usd",
+ "charges_enabled": true,
+ "payouts_enabled": false,
+ "requirements": {
+  "currently_due": [
+   "external_account"
+  ]
+ },
+ "settings": {
+  "payments": {},
+  "branding": {},
+  "payouts": {
+   "schedule": {}
+  }
+ }
+}

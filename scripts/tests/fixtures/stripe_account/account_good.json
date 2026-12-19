@@ -1,0 +1,25 @@
+{
+ "id": "acct_FIXTURE",
+ "country": "NL",
+ "default_currency": "eur",
+ "charges_enabled": true,
+ "payouts_enabled": true,
+ "requirements": {
+  "currently_due": []
+ },
+ "settings": {
+  "payments": {
+   "statement_descriptor": "EXAMPLESHOP"
+  },
+  "branding": {
+   "logo": "file_x",
+   "primary_color": "#112233"
+  },
+  "payouts": {
+   "schedule": {
+    "interval": "weekly",
+    "delay_days": 7
+   }
+  }
+ }
+}
