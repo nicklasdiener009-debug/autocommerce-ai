@@ -8,6 +8,7 @@ import { SUPPORT_MODULE } from "../../src/modules/support"
 import { STORE_LAUNCH_MODULE } from "../../src/modules/store-launch"
 import { createPaidOrder } from "./helpers/paid-order"
 import { seedDemo } from "../../src/scripts/seed-demo"
+import { containerOverviewPorts } from "../../src/lib/overview/medusa"
 
 /**
  * AG-015-41: the owner overview is admin-user only, read only, answers per
@@ -133,6 +134,41 @@ medusaIntegrationTestRunner({
         unreadable_orders: 0,
       })
       expect(s.sales.value.last_7_days.captured_minor).toBe(5000)
+    })
+
+    it("B124-05: the order count read gives Medusa's exact count for the store and window", async () => {
+      const [store] = await container
+        .resolve<any>(STORE_LAUNCH_MODULE)
+        .listStores()
+      const channel = store.sales_channel_id
+      await createPaidOrder(container, channel, { capture: 10 })
+      await createPaidOrder(container, channel, { capture: 20 })
+      const ports = containerOverviewPorts(container)
+      const s = {
+        id: store.id,
+        sales_channel_id: channel,
+        market: store.market,
+        currency: store.currency,
+      }
+      const now = new Date(Date.now() + 60_000)
+      expect(
+        await ports.orderCount!(s, new Date(Date.now() - 3_600_000), now)
+      ).toBe(2)
+      // Another channel and a window before the orders count 0.
+      expect(
+        await ports.orderCount!(
+          { ...s, sales_channel_id: "sc_none" },
+          new Date(0),
+          now
+        )
+      ).toBe(0)
+      expect(
+        await ports.orderCount!(
+          s,
+          new Date(0),
+          new Date(Date.now() - 3_600_000)
+        )
+      ).toBe(0)
     })
 
     it("lists a sales channel without a store profile as unconfigured (L4), no crash", async () => {
