@@ -142,6 +142,8 @@ export type ReturnInfo = {
   city: string
   country_code: string
   note?: string
+  contact?: string
+  rma_reference_pattern?: string
 }
 
 export type SupplierConfig = {

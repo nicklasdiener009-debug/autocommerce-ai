@@ -346,7 +346,9 @@ export async function prepareReturnNotice(
   if (template === RETURN_APPROVED && ret.supplier_return_required) {
     const ins = await returnInstructionsFor(c, ret)
     if (ins.status === "known")
-      data.return_addresses = ins.addresses.map(addressLines)
+      data.return_addresses = ins.addresses.map((a) =>
+        addressLines(a, { order: (data as any).display_id, return: ret.id })
+      )
   }
   if (template === RETURN_REJECTED) {
     const t = (ret.transitions ?? [])

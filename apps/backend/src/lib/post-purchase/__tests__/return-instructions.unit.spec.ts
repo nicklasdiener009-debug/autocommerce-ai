@@ -2,6 +2,7 @@ import {
   addressLines,
   instructionsFrom,
   rejectionText,
+  rmaReference,
 } from "../return-instructions"
 import { returnInfoSchema } from "../../../modules/supplier/schema"
 import { renderCustomerEmail } from "../../../modules/notifications/templates/customer"
@@ -41,6 +42,35 @@ describe("return instructions (B169-09)", () => {
     expect(returnInfoSchema.safeParse({ ...info, extra: 1 }).success).toBe(
       false
     )
+  })
+
+  it("B174-07: contact and RMA reference validate and show in the address block", () => {
+    const full = {
+      ...info,
+      contact: "returns@supplier.example",
+      rma_reference_pattern: "RMA-{order}-{return}",
+    }
+    expect(returnInfoSchema.safeParse(full).success).toBe(true)
+    expect(
+      returnInfoSchema.safeParse({ ...info, contact: "+31 20 123 4567" }).success
+    ).toBe(true)
+    for (const bad of [
+      { contact: "no way" },
+      { rma_reference_pattern: "RMA-fixed" },
+      { rma_reference_pattern: "RMA-{order}-{evil}" },
+      { rma_reference_pattern: "RMA-{order}<script>" },
+    ])
+      expect(returnInfoSchema.safeParse({ ...info, ...bad }).success).toBe(false)
+    expect(addressLines(full, { order: 5, return: "pprtn_1" })).toEqual([
+      "Retour BV",
+      "Magazijnweg 7",
+      "1000 AA Amsterdam",
+      "NL",
+      "returns@supplier.example",
+      "RMA-5-pprtn_1",
+    ])
+    expect(rmaReference("RMA-{order}", {})).toBeNull()
+    expect(addressLines(full)).not.toContain("RMA-{order}-{return}")
   })
 
   it("only known reason codes become customer text, in the customer's language", () => {

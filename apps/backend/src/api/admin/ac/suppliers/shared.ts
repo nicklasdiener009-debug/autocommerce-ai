@@ -103,7 +103,23 @@ export async function publicSupplier(
   registry: SupplierRegistryPort,
   s: SupplierConfig
 ) {
-  return { ...s, secrets: await registry.secretStatus(s) }
+  return {
+    ...s,
+    secrets: await registry.secretStatus(s),
+    warnings: supplierWarnings(s),
+  }
+}
+
+/**
+ * B174-07: an enabled supplier (not disabled) without a return address means
+ * returns of its goods open an ops exception; flag it for the operator.
+ */
+export function supplierWarnings(
+  s: Pick<SupplierConfig, "status" | "return_info">
+): string[] {
+  return s.status !== "disabled" && !s.return_info
+    ? ["return_address_missing"]
+    : []
 }
 
 /**

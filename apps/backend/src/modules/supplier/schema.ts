@@ -132,7 +132,26 @@ export const returnInfoSchema = z.strictObject({
   country_code: z.string().regex(/^[A-Z]{2}$/),
   /** Short customer-facing note, for example how to label the parcel. */
   note: line(1, 300).optional(),
+  /** Supplier contact for return questions: an e-mail address or a phone number (B174-07). */
+  contact: line(3, 120)
+    .refine((s) => EMAIL_OR_PHONE.test(s), {
+      message: "must be an e-mail address or a phone number",
+    })
+    .optional(),
+  /**
+   * RMA reference the customer writes on the parcel (B174-07). Letters,
+   * digits, space, - _ / # and the placeholders {order} (order display
+   * number) and {return} (return number); at least one placeholder.
+   */
+  rma_reference_pattern: line(3, 60)
+    .refine((s) => RMA_PATTERN.test(s) && /\{(order|return)\}/.test(s), {
+      message: "use letters, digits and the placeholders {order} or {return}",
+    })
+    .optional(),
 })
+
+const EMAIL_OR_PHONE = /^(?:[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+|\+?[0-9][0-9 ()./-]{5,})$/
+const RMA_PATTERN = /^(?:[A-Za-z0-9 _/#-]|\{(?:order|return)\})+$/
 
 const capabilitiesSchema = z.strictObject({
   products: z.boolean(),

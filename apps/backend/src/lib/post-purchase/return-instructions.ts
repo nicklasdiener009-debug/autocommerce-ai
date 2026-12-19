@@ -32,15 +32,36 @@ export function instructionsFrom(
 }
 
 /** Plain text lines for the e-mail: name, street, postcode and city, country, note. */
-export function addressLines(info: ReturnInfo): string[] {
+export function addressLines(
+  info: ReturnInfo,
+  ref?: { order?: string | number; return?: string | number }
+): string[] {
+  const rma = rmaReference(info.rma_reference_pattern, ref)
   return [
     info.name,
     info.address_line1,
     ...(info.address_line2 ? [info.address_line2] : []),
     `${info.postal_code} ${info.city}`,
     info.country_code,
+    ...(info.contact ? [info.contact] : []),
+    ...(rma ? [rma] : []),
     ...(info.note ? [info.note] : []),
   ]
+}
+
+/** Fills `{order}` / `{return}`; null when there is no pattern or a placeholder has no value. */
+export function rmaReference(
+  pattern: string | undefined,
+  ref?: { order?: string | number; return?: string | number }
+): string | null {
+  if (!pattern) return null
+  let ok = true
+  const out = pattern.replace(/\{(order|return)\}/g, (_m, k: "order" | "return") => {
+    const v = ref?.[k]
+    if (v === undefined || v === null || v === "") ok = false
+    return String(v ?? "")
+  })
+  return ok ? out : null
 }
 
 /**

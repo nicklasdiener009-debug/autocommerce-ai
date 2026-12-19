@@ -153,7 +153,17 @@ describe("helpers", () => {
     expect(await publicSupplier(registry as any, { id: "x" } as any)).toEqual({
       id: "x",
       secrets: { api_key_ref: { set: true } },
+      warnings: ["return_address_missing"],
     })
+    expect(
+      (
+        await publicSupplier(registry as any, {
+          id: "x",
+          status: "active",
+          return_info: { name: "n" },
+        } as any)
+      ).warnings
+    ).toEqual([])
   })
 })
 
@@ -244,7 +254,13 @@ describe("registry routes", () => {
       status: ["active"],
     })
     expect(r.body).toEqual({
-      suppliers: [{ id: "a", secrets: { api_key_ref: { set: true } } }],
+      suppliers: [
+        {
+          id: "a",
+          secrets: { api_key_ref: { set: true } },
+          warnings: ["return_address_missing"],
+        },
+      ],
     })
     await list(req({ query: { status: "bogus" } }), res())
     expect(registry.listSuppliers).toHaveBeenLastCalledWith(undefined)
@@ -352,7 +368,16 @@ describe("registry routes", () => {
     expect(r.statusCode).toBe(404)
     r = res()
     await validate(req(), r)
-    expect(r.body).toEqual({ check: { ok: true } })
+    expect(r.body.check).toEqual({ ok: true })
+    expect(r.body.warnings).toEqual(["return_address_missing"].slice(0, 0))
+    registry.getSupplier.mockResolvedValueOnce({ id: "acme-feed", status: "active", return_info: null })
+    r = res()
+    await validate(req(), r)
+    expect(r.body.warnings).toEqual(["return_address_missing"])
+    registry.getSupplier.mockResolvedValueOnce({ id: "acme-feed", status: "disabled", return_info: null })
+    r = res()
+    await validate(req(), r)
+    expect(r.body.warnings).toEqual([])
     validateSupplierConnection.mockRejectedValueOnce(
       new PipelineNotWiredError("connector")
     )
