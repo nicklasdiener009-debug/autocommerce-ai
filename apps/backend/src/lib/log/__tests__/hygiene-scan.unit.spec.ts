@@ -62,11 +62,14 @@ describe("5xx responses leak nothing internal", () => {
   it("5xx messages are string literals", () => {
     // Known-safe: suppliers/shared.ts derives `code` only after it matched
     // /^[a-z_]{1,64}$/, so the fallback message is a short snake_case code.
+    // hooks/email-events answers `{ code: "<literal>" }` only (no message).
     const bad = calls.filter(
       (c) =>
         !/message:\s*"[^"$]*"/.test(c.arg) &&
         !/UNAVAILABLE/.test(c.arg) &&
-        !/message:\s*code \?\? "[^"$]*"/.test(c.arg)
+        !/message:\s*code \?\? "[^"$]*"/.test(c.arg) &&
+        // a body that is only a literal snake_case code carries no data
+        !/^\{\s*code:\s*"[a-z_]{1,64}"\s*\}$/.test(c.arg.trim())
     )
     expect(bad.map((c) => `${c.where} ${c.arg}`)).toEqual([])
   })
