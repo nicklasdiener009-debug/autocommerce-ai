@@ -493,6 +493,115 @@ medusaIntegrationTestRunner({
       expect(after.external_id).toBe(customerMail()[0].messageId)
     })
 
+    // B171-01 (F2 of reports-0915/B159-10-chaos.md): a paid Checkout Session
+    // whose Medusa payment session was deleted (a reprice or refresh replaced
+    // it) can never become an order. It must never end in silence.
+    async function openPaymentExceptions(psId: string) {
+      const knex = container.resolve(
+        ContainerRegistrationKeys.PG_CONNECTION
+      ) as any
+      return knex("ops_exception").where({
+        subject_type: "payment_session",
+        subject_id: psId,
+        kind: "payment_uncertain",
+        status: "open",
+      })
+    }
+    const unreconciledAlerts = (psId: string) =>
+      memoryOutbox.filter(
+        (m) =>
+          m.template === "ops-payment-unreconciled" && m.text.includes(psId)
+      )
+
+    it("a paid event for a session the reprice path deleted opens one exception and one alert, never silence", async () => {
+      const { deletePaymentSessionsWorkflow } =
+        await import("@medusajs/medusa/core-flows")
+      const s = await startedCart("nl")
+      // The same call repriceCart makes (it expires the Checkout Session).
+      await deletePaymentSessionsWorkflow(container).run({
+        input: { ids: [s.psId] },
+      })
+      expect(stripe.mustGet(s.csId).status).toBe("expired")
+      // Like Stripe, the fixture can no longer pay an expired session.
+      expect(() => stripe.markPaid(s.csId)).toThrow(/expired/)
+      // Stripe still delivers a signed paid event for it (defence in depth:
+      // e.g. Stripe completed the payment as the expiry was sent).
+      const paid = {
+        ...stripe.mustGet(s.csId),
+        status: "complete" as const,
+        payment_status: "paid" as const,
+      }
+      const ev = signedEvent("checkout.session.completed", paid)
+      const results = await Promise.all(
+        Array.from({ length: 3 }, () => deliver(ev.payload, ev.header))
+      )
+      expect(results.every((r) => r.status === 200)).toBe(true)
+
+      const opened = await openPaymentExceptions(s.psId)
+      expect(opened).toEqual([
+        expect.objectContaining({
+          reason_code: "payment_unreconciled",
+          severity: "high",
+          recommended_action: "complete_order_or_refund",
+        }),
+      ])
+      expect(opened[0].evidence).toMatchObject({
+        payment_session_id: s.psId,
+        cart_id: s.cartId,
+      })
+      expect(JSON.stringify(opened[0].evidence)).not.toContain(TEST_EMAIL)
+      await waitFor(async () => unreconciledAlerts(s.psId).length > 0)
+      // A later redelivery (new event id) and the detection job add nothing.
+      const again = signedEvent("checkout.session.completed", paid)
+      expect((await deliver(again.payload, again.header)).status).toBe(200)
+      await new Promise((r) => setTimeout(r, 1500))
+      expect(await openPaymentExceptions(s.psId)).toHaveLength(1)
+      expect(unreconciledAlerts(s.psId)).toHaveLength(1)
+      expect(await ordersForCart(container, s.cartId)).toHaveLength(0)
+      expect(
+        logs.some(
+          (l) => l.includes("payment.session_gone") && l.includes(s.psId)
+        )
+      ).toBe(true)
+      // Medusa's payment workflow never ran on the deleted session.
+      expect(logs.some((l) => l.includes("was not found"))).toBe(false)
+      // The status page shows the cart needs attention, not "pending".
+      expect((await status(s)).data.state).toBe("needs_attention")
+    })
+
+    it("a session deleted after the webhook passed the pre-check is still found by the detection job", async () => {
+      const s = await startedCart("nl")
+      stripe.markPaid(s.csId)
+      // Simulates the worker race: the row disappears after Stripe took the
+      // money but before Medusa's payment workflow authorized it.
+      const knex = container.resolve(
+        ContainerRegistrationKeys.PG_CONNECTION
+      ) as any
+      await knex("payment_session")
+        .where({ id: s.psId })
+        .update({ deleted_at: new Date() })
+      const previous = process.env.PAYMENT_UNRECONCILED_MINUTES
+      process.env.PAYMENT_UNRECONCILED_MINUTES = "0"
+      try {
+        const later = Date.now() + 6 * 60_000
+        expect(await detectUnreconciledPayments(container, later)).toContain(
+          s.psId
+        )
+        expect(
+          await detectUnreconciledPayments(container, later)
+        ).not.toContain(s.psId)
+      } finally {
+        if (previous === undefined) {
+          delete process.env.PAYMENT_UNRECONCILED_MINUTES
+        } else {
+          process.env.PAYMENT_UNRECONCILED_MINUTES = previous
+        }
+      }
+      expect(await openPaymentExceptions(s.psId)).toHaveLength(1)
+      await waitFor(async () => unreconciledAlerts(s.psId).length > 0)
+      expect(unreconciledAlerts(s.psId)).toHaveLength(1)
+    })
+
     // Last: it sets the demo mug's stock to 0.
     it("a captured payment without an order raises one operator alert, without customer data", async () => {
       const s = await startedCart("nl")
