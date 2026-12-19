@@ -14,7 +14,8 @@ type AuthedRequest = MedusaRequest & {
 }
 
 /**
- * POST /admin/ac/approvals/:id/decision { decision: approved | rejected, note? }.
+ * POST /admin/ac/approvals/:id/decision { decision: approved | rejected, note?, store_id? }.
+ * With `store_id`, an approval of another store answers 404 (B122-04).
  * Only a signed-in admin user decides (section 4): a secret API key is a
  * valid admin credential for reads but gets 403 `approval_forbidden` here.
  */
@@ -42,9 +43,21 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
   if (!ROUTE_ID.test(id)) return notFound(res, "approval")
   const body = parse(decisionBody, req.body, res)
   if (!body) return
+  const { store_id, ...decision } = body
   try {
+    // An approval's store never changes, so the scope is checked before the
+    // conditional update without a lock (B122-04).
+    if (store_id !== undefined) {
+      const found = await lifecycle(req).getApproval(id)
+      if (found?.store_id !== store_id) return notFound(res, "approval")
+    }
     const users = req.scope.resolve(Modules.USER)
-    const approval = await lifecycle(req).decideApproval(id, body, auth, users)
+    const approval = await lifecycle(req).decideApproval(
+      id,
+      decision,
+      auth,
+      users
+    )
     res.json({ approval })
   } catch (e) {
     sendError(res, e)

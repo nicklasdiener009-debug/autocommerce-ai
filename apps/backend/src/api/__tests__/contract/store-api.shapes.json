@@ -1,0 +1,37 @@
+{
+  "storefront-config GET 200": {
+    "storefront_config": {
+      "brand": "string",
+      "currencies": ["string"],
+      "default_locale": "string",
+      "legal_pages": {
+        "imprint": "string",
+        "privacy": "string",
+        "returns": "string",
+        "terms": "string"
+      },
+      "locales": ["string"],
+      "markets": ["string"],
+      "status": "string",
+      "store_id": "string",
+      "theme": {
+        "accent_color": "string",
+        "background_color": "string",
+        "font_family": "string",
+        "primary_color": "string",
+        "radius_px": "number",
+        "text_color": "string"
+      }
+    }
+  },
+  "consent/confirm POST 200": {
+    "status": "string"
+  },
+  "consent/confirm POST 400": {
+    "code": "string",
+    "message": "string"
+  },
+  "support/contact POST 202 (RECEIVED)": {
+    "status": "string"
+  }
+}

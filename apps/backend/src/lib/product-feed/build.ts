@@ -121,6 +121,14 @@ export function buildFeed(
     const title = clean(p.title).slice(0, MAX_TITLE)
     const image = httpsUrl(p.thumbnail)
     if (!handle || !title || !image) continue
+    // B169-01: with a mirror base URL set, only our own copies go into a feed
+    const mirrorBase = process.env.IMAGE_MIRROR_BASE_URL
+    if (
+      mirrorBase &&
+      /^https:\/\//.test(mirrorBase) &&
+      !image.startsWith(mirrorBase.replace(/\/+$/, "") + "/")
+    )
+      continue
     const description = (clean(p.description) || title).slice(0, MAX_DESC)
     const brand = clean(p.metadata?.brand) || undefined
     for (const v of p.variants ?? []) {

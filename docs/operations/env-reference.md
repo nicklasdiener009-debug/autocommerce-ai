@@ -11,11 +11,13 @@ Every environment variable read by the backend and storefront source. A test (`s
 | `AC_ENVIRONMENT` | `apps/backend/src/lib/ops/governance-port.ts` | environment label shown to the owner |
 | `AC_EVENTS_QUEUE` | `apps/backend/medusa-config.ts` | test-only: per-process event-bus queue name for integration runs; leave unset in production |
 | `ADMIN_CORS` | `apps/backend/medusa-config.ts` | see source and go-live checklist |
+| `ADMIN_SESSION_TTL_HOURS` | `apps/backend/src/lib/auth/ttl.ts` | admin session lifetime in hours, default 8 |
 | `AI_BUDGET_EUR` | `apps/backend/src/lib/ai/index.ts` | see source and go-live checklist |
 | `AI_PROVIDER` | `apps/backend/src/lib/ai/index.ts` | see source and go-live checklist |
 | `ALERT_WEBHOOK_ENABLED` | `apps/backend/src/lib/alerts/medusa.ts` | see source and go-live checklist |
 | `ALERT_WEBHOOK_URL` | `apps/backend/src/lib/alerts/medusa.ts` | see source and go-live checklist |
 | `AUTH_CORS` | `apps/backend/medusa-config.ts` | see source and go-live checklist |
+| `AUTH_JWT_TTL_HOURS` | `apps/backend/src/lib/auth/ttl.ts` | auth token lifetime in hours, default 8 |
 | `CATALOGUE_IMAGE_HOSTS` | `apps/backend/src/lib/supplier/connectors/normalising-hooks.ts` | see source and go-live checklist |
 | `CATALOGUE_IMPORT_SALES_CHANNEL` | `apps/backend/src/lib/validation/run/medusa.ts` | see source and go-live checklist |
 | `CATALOGUE_IMPORT_SHIPPING_PROFILE` | `apps/backend/src/modules/catalogue-import/lib/state.ts` | see source and go-live checklist |
@@ -28,6 +30,11 @@ Every environment variable read by the backend and storefront source. A test (`s
 | `DISABLE_MEDUSA_ADMIN` | `apps/backend/medusa-config.ts` | see source and go-live checklist |
 | `FINANCE_LEDGER_BACKFILL` | `apps/backend/src/jobs/finance-ledger-backfill.ts` | see source and go-live checklist |
 | `FINANCE_LEDGER_BACKFILL_DAYS` | `apps/backend/src/jobs/finance-ledger-backfill.ts` | see source and go-live checklist |
+| `IMAGE_MIRROR_BACKFILL_APPLY` | `apps/backend/src/scripts/image-mirror-backfill.ts` | `1` writes the backfill; default is a dry run ([image-mirror.md](image-mirror.md)) |
+| `IMAGE_MIRROR_BACKFILL_LIMIT` | `apps/backend/src/scripts/image-mirror-backfill.ts` | stop the backfill after this many products |
+| `IMAGE_MIRROR_BASE_URL` | `apps/backend/src/lib/image-mirror/index.ts` | URL prefix of mirrored files (default `/static/mirror`) |
+| `IMAGE_MIRROR_DIR` | `apps/backend/src/lib/image-mirror/index.ts` | directory the mirror writes to (default `static/mirror`, volume `mirror-data` in staging) |
+| `IMAGE_MIRROR_SOURCE_HOSTS` | `apps/backend/src/lib/image-mirror/index.ts` | hosts the import may download supplier images from, once; unset = every supplier image is dropped |
 | `JWT_SECRET` | `apps/backend/medusa-config.ts` | secret; never commit |
 | `LATE_SHIPMENT_SLA_DAYS` | `apps/backend/src/lib/order-ops/late-shipment.ts` | days (1 to 30, default 5) before an accepted supplier order without shipment counts as late |
 | `MAIL_ENV_LABEL` | `apps/backend/src/modules/notifications/providers/email/options.ts` | see source and go-live checklist |
@@ -44,6 +51,7 @@ Every environment variable read by the backend and storefront source. A test (`s
 | `NODE_ENV` | `apps/backend/src/lib/ai/index.ts` | see source and go-live checklist |
 | `NOTIFY_OPERATOR_EMAIL` | `apps/backend/src/modules/notifications/container.ts` | see source and go-live checklist |
 | `ORDER_LINK_SECRET` | `apps/backend/src/lib/order-link.ts` | 32+ chars; signs order-status links |
+| `ORDER_LINK_SECRET_PREVIOUS` | `apps/backend/src/lib/order-link.ts` | optional; 32+ chars; verify-only old secret during rotation (B128-02) |
 | `OWNER_ALERT_EMAIL` | `apps/backend/src/jobs/owner-digest.ts` | see source and go-live checklist |
 | `OWNER_DIGEST_EMAIL` | `apps/backend/src/jobs/owner-digest.ts` | see source and go-live checklist |
 | `PAYMENT_UNRECONCILED_MINUTES` | `apps/backend/src/api/store/ac/orders/[order_ref]/status/route.ts` | see source and go-live checklist |

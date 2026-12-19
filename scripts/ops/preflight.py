@@ -61,6 +61,8 @@ SPECS = [
     ("STRIPE_WEBHOOK_SECRET", "webhook", True, None, "Stripe webhook signing secret"),
     ("CHECKOUT_RETURN_SECRET", "secret", True, None, "branch: signs checkout return links"),
     ("CHECKOUT_RETURN_SECRET_PREVIOUS", "secret", False, None, "branch: rotation, optional"),
+    ("ORDER_LINK_SECRET", "secret", True, None, "signs order-status links in mails"),
+    ("ORDER_LINK_SECRET_PREVIOUS", "secret", False, None, "rotation, verify-only, optional"),
     ("LOG_HASH_SECRET", "secret", True, None, "branch: hashes identifiers in logs"),
     ("PII_HASH_SECRET", "secret", True, None, "branch: HMAC of sender e-mail"),
     ("SUPPORT_EMAIL_HASH_KEY", "secret", True, None, "support e-mail hashing"),
@@ -92,7 +94,7 @@ SPECS = [
 IGNORED = {
     "AC_EVENTS_QUEUE", "AI_BUDGET_EUR", "AI_PROVIDER", "CATALOGUE_IMAGE_HOSTS", "CATALOGUE_IMPORT_SALES_CHANNEL",
     "CATALOGUE_IMPORT_SHIPPING_PROFILE", "CATALOGUE_IMPORT_STOCK_LOCATION", "DISABLE_MEDUSA_ADMIN",
-    "FC_RUNS", "MAIL_ENV_LABEL", "PAYMENT_UNRECONCILED_MINUTES", "PAYMENT_WEBHOOK_DELAY_MS",
+    "FC_RUNS", "IMAGE_MIRROR_BACKFILL_APPLY", "IMAGE_MIRROR_BACKFILL_LIMIT", "IMAGE_MIRROR_BASE_URL", "MAIL_ENV_LABEL", "PAYMENT_UNRECONCILED_MINUTES", "PAYMENT_WEBHOOK_DELAY_MS",
     "POST_PURCHASE_RETURN_POLICIES", "READY_QUEUE_MAX_WAITING", "READY_RATE_LIMIT", "POST_PURCHASE_RISK_RULES", "REFUND_RECONCILE_SETTLE_MS",
     "RESEARCH_RULES_JSON", "SMTP_REQUIRE_TLS", "SMTP_SECURE", "START_IP_RATE_LIMIT",
     "START_RATE_LIMIT", "STATUS_RATE_LIMIT", "STATUS_REF_RATE_LIMIT", "STRIPE_FIXTURE_API_URL",
