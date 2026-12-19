@@ -45,7 +45,10 @@ export type ReplayResult =
  * delivery already holds that claim the event was processed (or is being
  * processed) by Stripe's retry: the letter becomes `superseded` and nothing
  * is emitted. On failure the claim is released and the letter is pending
- * again.
+ * again. Every write carries the letter claim's token (IR-206 M1), and the
+ * letter records that its replay holds the event claim: a replay retaken
+ * after a crash treats that claim as its own and processes the event, and the
+ * crashed replay, should it wake up, can no longer release or finish.
  */
 export async function replayDeadLetter(
   scope: MedusaContainer,
@@ -70,7 +73,8 @@ export async function replayDeadLetter(
   if (plan.action === "noop") return { result: "noop", code: plan.code }
   if (plan.action === "refuse") return { result: "refused", code: plan.code }
 
-  if (!(await orderAccess.claimDeadLetterForReplay(id, now))) {
+  const token = await orderAccess.claimDeadLetterForReplay(id, now)
+  if (!token) {
     // Another click or a Stripe delivery got there first.
     const cur = await orderAccess.retrieveStripeDeadLetter(id)
     if (cur.status === "replayed")
@@ -83,20 +87,34 @@ export async function replayDeadLetter(
   const finish = (
     status: "pending" | "replayed" | "superseded",
     last_error: string | null
-  ) => orderAccess.finishDeadLetterReplay(id, { status, attempts, last_error })
+  ) =>
+    orderAccess.finishDeadLetterReplay(id, token, {
+      status,
+      attempts,
+      last_error,
+    })
 
   // Only a processing_failed letter had its event claim released (500); the
   // other reasons were answered 200 and their claim is still held.
   let ownsEventClaim = false
   if (rec.reason === "processing_failed") {
-    let claimed: boolean
+    let claim: "claimed" | "owned" | "taken" | "lost"
     try {
-      claimed = await orderAccess.claimStripeEvent(id, rec.event_type)
+      claim = await orderAccess.claimStripeEventForReplay(
+        id,
+        rec.event_type,
+        token
+      )
     } catch {
       await finish("pending", "dedupe_unavailable")
       return { result: "still_failing", code: "dedupe_unavailable" }
     }
-    if (!claimed) {
+    // retaken by a newer replay while this one waited (it was stale)
+    if (claim === "lost") return { result: "refused", code: "in_progress" }
+    // "owned": the letter's own earlier replay claimed the event and died
+    // before finishing, so nothing was processed: go on (IR-206 M1). Only a
+    // claim held by a Stripe delivery closes the letter.
+    if (claim === "taken") {
       await finish("superseded", null)
       logger.info(
         formatLog("stripe-webhook", "dead_letter.superseded", {
@@ -111,7 +129,9 @@ export async function replayDeadLetter(
 
   const fail = async (code: string): Promise<ReplayResult> => {
     if (ownsEventClaim)
-      await orderAccess.releaseStripeEvent(id).catch(() => undefined)
+      await orderAccess
+        .releaseStripeEventForReplay(id, token)
+        .catch(() => undefined)
     await finish("pending", code)
     return { result: "still_failing", code }
   }

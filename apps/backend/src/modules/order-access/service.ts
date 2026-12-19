@@ -258,18 +258,21 @@ class OrderAccessModuleService extends MedusaService({
   }
 
   /**
-   * Atomic pending -> replaying claim (B170-01): true for exactly one caller,
-   * so two admin clicks cannot both emit. A `replaying` claim older than
-   * REPLAY_CLAIM_STALE_MS (a crashed replay) can be taken again.
+   * Atomic pending -> replaying claim (B170-01): one caller gets a token, so
+   * two admin clicks cannot both emit. A `replaying` claim older than
+   * REPLAY_CLAIM_STALE_MS (a crashed replay) can be taken again; the new
+   * token makes every later write of the crashed replay a no-op (IR-206).
+   * null when the letter could not be taken.
    */
   @InjectManager()
   async claimDeadLetterForReplay(
     id: string,
     now: Date = new Date(),
     @MedusaContext() sharedContext: Context = {}
-  ): Promise<boolean> {
+  ): Promise<string | null> {
     const knex = (sharedContext.manager as any).getKnex()
     const stale = new Date(now.getTime() - REPLAY_CLAIM_STALE_MS)
+    const token = randomBytes(12).toString("base64url")
     const n = await knex("stripe_dead_letter")
       .where({ id })
       .whereNull("deleted_at")
@@ -281,14 +284,85 @@ class OrderAccessModuleService extends MedusaService({
             q2.where({ status: "replaying" }).where("updated_at", "<", stale)
           )
       )
-      .update({ status: "replaying", updated_at: now })
-    return Number(n) > 0
+      .update({ status: "replaying", replay_token: token, updated_at: now })
+    return Number(n) > 0 ? token : null
   }
 
-  /** Ends a replay claim. Changes nothing unless the letter is `replaying`. */
+  /**
+   * Claims the Stripe event id for the replay holding `token` (IR-206 M1),
+   * in one transaction with marking the letter, so a crash cannot leave a
+   * claim without its owner recorded:
+   * - `claimed`: the claim was free and is now the replay's;
+   * - `owned`: an earlier replay of this letter claimed it and died before
+   *   finishing (the letter still says so): nothing was processed, go on;
+   * - `taken`: a Stripe delivery holds it (processed or in flight);
+   * - `lost`: the letter claim is no longer this replay's.
+   */
+  @InjectManager()
+  async claimStripeEventForReplay(
+    id: string,
+    eventType: string,
+    token: string,
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<"claimed" | "owned" | "taken" | "lost"> {
+    const knex = (sharedContext.manager as any).getKnex()
+    return knex.transaction(async (trx: any) => {
+      const row = await trx("stripe_dead_letter")
+        .where({ id, status: "replaying", replay_token: token })
+        .whereNull("deleted_at")
+        .forUpdate()
+        .first("event_claimed_by_replay")
+      if (!row) return "lost"
+      const inserted = await trx("processed_stripe_event")
+        .insert({ id, event_type: eventType })
+        .onConflict("id")
+        .ignore()
+        .returning("id")
+      if (inserted.length) {
+        await trx("stripe_dead_letter")
+          .where({ id })
+          .update({ event_claimed_by_replay: true })
+        return "claimed"
+      }
+      return row.event_claimed_by_replay ? "owned" : "taken"
+    })
+  }
+
+  /**
+   * Gives back the event claim of the replay holding `token` after it failed
+   * (IR-206): a no-op for a replay whose letter claim was retaken.
+   */
+  @InjectManager()
+  async releaseStripeEventForReplay(
+    id: string,
+    token: string,
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<boolean> {
+    const knex = (sharedContext.manager as any).getKnex()
+    return knex.transaction(async (trx: any) => {
+      const n = await trx("stripe_dead_letter")
+        .where({
+          id,
+          status: "replaying",
+          replay_token: token,
+          event_claimed_by_replay: true,
+        })
+        .whereNull("deleted_at")
+        .update({ event_claimed_by_replay: false })
+      if (!Number(n)) return false
+      await trx("processed_stripe_event").where({ id }).del()
+      return true
+    })
+  }
+
+  /**
+   * Ends a replay claim. Changes nothing unless the letter is `replaying`
+   * under this replay's token.
+   */
   @InjectManager()
   async finishDeadLetterReplay(
     id: string,
+    token: string,
     outcome: {
       status: "pending" | "replayed" | "superseded"
       attempts: number
@@ -298,9 +372,16 @@ class OrderAccessModuleService extends MedusaService({
   ): Promise<boolean> {
     const knex = (sharedContext.manager as any).getKnex()
     const n = await knex("stripe_dead_letter")
-      .where({ id, status: "replaying" })
+      .where({ id, status: "replaying", replay_token: token })
       .whereNull("deleted_at")
-      .update({ ...outcome, updated_at: knex.fn.now() })
+      .update({
+        ...outcome,
+        replay_token: null,
+        // event_claimed_by_replay is cleared only with the claim itself
+        // (releaseStripeEventForReplay): if that release failed, the next
+        // replay still recognises the claim as the letter's own
+        updated_at: knex.fn.now(),
+      })
     return Number(n) > 0
   }
 

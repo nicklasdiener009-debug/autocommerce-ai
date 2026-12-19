@@ -18,6 +18,10 @@ const StripeDeadLetter = model.define("stripe_dead_letter", {
   status: model.text().default("pending"),
   attempts: model.number().default(0),
   last_error: model.text().nullable(),
+  /** token of the replay that holds the `replaying` claim (IR-206) */
+  replay_token: model.text().nullable(),
+  /** that replay also holds the Stripe event claim (processed_stripe_event) */
+  event_claimed_by_replay: model.boolean().default(false),
 })
 
 export default StripeDeadLetter

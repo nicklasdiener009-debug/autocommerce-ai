@@ -14,6 +14,7 @@ import { ORDER_ACCESS_MODULE } from "../../src/modules/order-access"
 import { REDACTED_BODY } from "../../src/modules/stripe-checkout/dead-letter"
 import { runRetention } from "../../src/jobs/data-retention"
 import { DAY_MS } from "../../src/lib/retention/policy"
+import { replayDeadLetter } from "../../src/lib/webhook-replay"
 
 /**
  * B170-01 (IR-200 M1, L6; folds in B169-07): the Stripe webhook dead letter
@@ -41,6 +42,8 @@ medusaIntegrationTestRunner({
     let admin: { headers: Record<string, string> }
     let realLedger: any
     let failing = false
+    // B170-01 IR-206: a booking that waits here, like a replay whose process died
+    let hang: Promise<void> | null = null
     let chargebackBookings = 0
     let seq = 0
     const ok = { validateStatus: () => true }
@@ -57,6 +60,12 @@ medusaIntegrationTestRunner({
         get(target, prop) {
           if (prop === "record") {
             return async (e: { kind: string }) => {
+              if (hang) {
+                await hang
+                throw Object.assign(new Error("process died"), {
+                  code: "crashed",
+                })
+              }
               if (failing)
                 throw Object.assign(new Error("ledger down"), {
                   code: "ledger_down",
@@ -79,6 +88,7 @@ medusaIntegrationTestRunner({
 
     beforeEach(async () => {
       failing = false
+      hang = null
       chargebackBookings = 0
       const users = container.resolve(Modules.USER)
       const [user] = await users.listUsers({
@@ -251,13 +261,51 @@ medusaIntegrationTestRunner({
       )
       expect(wins.filter(Boolean)).toHaveLength(1)
       // a crashed replay's claim can be taken again only once it is stale
-      expect(await oa().claimDeadLetterForReplay(id)).toBe(false)
+      expect(await oa().claimDeadLetterForReplay(id)).toBeNull()
       expect(
         await oa().claimDeadLetterForReplay(
           id,
           new Date(Date.now() + 11 * 60 * 1000)
         )
-      ).toBe(true)
+      ).toEqual(expect.any(String))
+    })
+
+    it("a replay retaken after a crash processes the event once (IR-206 M1)", async () => {
+      const { pi } = await disputedOrder()
+      const ev = await failedDelivery(pi)
+      const secret = TEST_ENV.STRIPE_WEBHOOK_SECRET
+
+      // replay 1 takes the letter and the event claim, then its process
+      // "dies" inside the booking (it never finishes, never releases)
+      let wake!: () => void
+      hang = new Promise<void>((r) => (wake = r))
+      const zombie = replayDeadLetter(container, ev.id, secret)
+      await waitFor(async () => (await oa().isStripeEventClaimed(ev.id)) || undefined)
+      expect(await letter(ev.id)).toMatchObject({ status: "replaying" })
+
+      // Stripe's retry meanwhile is answered as a duplicate (claim held)
+      const retry = await deliver(ev.payload)
+      expect(retry.data).toEqual({ received: true, duplicate: true })
+      hang = null
+
+      // after the stale window an admin retries: the claim held by the
+      // letter's own crashed replay is not a delivery, so the event is
+      // processed now instead of being closed as superseded
+      const later = new Date(Date.now() + 11 * 60 * 1000)
+      expect(await replayDeadLetter(container, ev.id, secret, later)).toEqual({
+        result: "replayed",
+      })
+      expect(chargebackBookings).toBe(1)
+      expect(await letter(ev.id)).toMatchObject({ status: "replayed" })
+
+      // the "dead" replay wakes up late and fails: it must not undo anything
+      wake()
+      await zombie.catch(() => undefined)
+      expect(await letter(ev.id)).toMatchObject({ status: "replayed" })
+      expect(await oa().isStripeEventClaimed(ev.id)).toBe(true)
+      const late = await deliver(ev.payload)
+      expect(late.data).toEqual({ received: true, duplicate: true })
+      expect(chargebackBookings).toBe(1)
     })
 
     it("a replay that still fails releases the claim and keeps the letter pending; the next one processes once", async () => {
