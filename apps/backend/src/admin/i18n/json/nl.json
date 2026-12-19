@@ -22,7 +22,8 @@
       "commerceCeo": "Commerce-CEO",
       "chargebacks": "Terugboekingen en restituties",
       "audit": "Auditlogboek",
-      "launch": "Productlancering"
+      "launch": "Productlancering",
+      "launchReadiness": "Lanceringsgereedheid"
     },
     "intro": {
       "overview": "Bedrijfsstatus, actualiteit en labels in één oogopslag.",
@@ -42,7 +43,8 @@
       "chargebacks": "Terugboekingen per winkel, afstemmingsvlaggen, orders van niet-getelde betaalproviders en de btw-verdeling van restituties.",
       "audit": "Alleen-lezen logboek van pauzes, autorisatiebeslissingen en goedkeuringen voor de gekozen winkel. Bewijs blijft afgeschermd.",
       "selfService": "Retour- en annuleringsverzoeken van klanten die op een beslissing wachten. Hier wordt niets naar klanten verstuurd.",
-      "launch": "Kies een winkel, bekijk de lanceerstatus van elk product en ga verder: valideren, prijscontrole, goedkeuring, publiceren of depubliceren."
+      "launch": "Kies een winkel, bekijk de lanceerstatus van elk product en ga verder: valideren, prijscontrole, goedkeuring, publiceren of depubliceren.",
+      "launchReadiness": "Alleen-lezen controles van de instellingen die vóór de lancering goed moeten staan, plus een proefrun van de bewaartermijn-opschoning. Hier wordt niets gewijzigd of verwijderd."
     },
     "store": {
       "label": "Winkel",
@@ -535,6 +537,25 @@
       },
       "acknowledge": "Bevestigen",
       "acknowledgedBy": "Bevestigd door {{actor}} op {{at}}"
+    },
+    "readiness": {
+      "s": "Controles",
+      "ok": "OK",
+      "warn": "Waarschuwing",
+      "fail": "Ontbreekt",
+      "manual": "Handmatig controleren",
+      "ret": "Bewaartermijnen",
+      "runs": "Recente runs",
+      "dry": "Proefrun nu starten",
+      "dryDone": "Proefrun: {{contacts}} contacten, {{messages}} supportberichten en {{details}} privacyteksten zouden worden geanonimiseerd.",
+      "noRuns": "Nog geen runs.",
+      "check": "Controle",
+      "status": "Status",
+      "detail": "Details",
+      "mode": "Modus",
+      "when": "Tijd",
+      "ready": "Gereed: geen ontbrekende instellingen.",
+      "notReady": "Niet gereed: {{n}} instelling(en) ontbreken."
     },
     "launch": {
       "store": "Winkel",

@@ -5,6 +5,7 @@ import {
   Modules,
 } from "@medusajs/framework/utils"
 import { POST } from "../store/ac/checkout/[cart_id]/start/route"
+import { EU_SHIPPING, SHIPPING_REFUSAL } from "../../lib/markets/eu-shipping"
 import { bindingHash } from "../../lib/checkout/cart-binding"
 import { ORDER_ACCESS_MODULE } from "../../modules/order-access"
 import { PAYMENT_PENDING_MESSAGE } from "../../modules/stripe-checkout/errors"
@@ -21,6 +22,7 @@ const mockFlows = {
   createCollection: jest.fn(),
   deleteSessions: jest.fn(),
   refreshItems: jest.fn(),
+  refreshShipping: jest.fn(),
   refresh: jest.fn(),
   createSessions: jest.fn(),
 }
@@ -48,6 +50,9 @@ jest.mock("@medusajs/medusa/core-flows", () => ({
   }),
   refreshCartItemsWorkflow: () => ({
     run: (a: unknown) => mockFlows.refreshItems(a),
+  }),
+  refreshCartShippingMethodsWorkflow: () => ({
+    run: (a: unknown) => mockFlows.refreshShipping(a),
   }),
   createPaymentSessionsWorkflow: () => ({
     run: (a: unknown) => mockFlows.createSessions(a),
@@ -96,16 +101,26 @@ function validCart(over: Record<string, any> = {}): any {
     sales_channel_id: "sc_1",
     region_id: "reg_1",
     region: { currency_code: "eur", countries: [{ iso_2: "nl" }] },
-    total: 12.95,
-    tax_total: 2.25,
-    shipping_total: 0,
+    // B141-01: NL quote below EUR 50 = 4.95 shipping, VAT 21% inside (0.86).
+    item_total: 12.95,
+    total: 17.9,
+    tax_total: 3.11,
+    shipping_total: 4.95,
     shipping_address: { ...ADDRESS },
     billing_address: { ...ADDRESS },
     items: [
       { id: "item_1", quantity: 1, variant_id: "variant_1", unit_price: 12.95 },
     ],
-    shipping_methods: [{ id: "sm_1", shipping_option_id: "so_1", amount: 0 }],
-    payment_collection: { id: "paycol_1", amount: 12.95, payment_sessions: [] },
+    shipping_methods: [
+      {
+        id: "sm_1",
+        shipping_option_id: "so_1",
+        amount: 4.95,
+        total: 4.95,
+        tax_total: 0.86,
+      },
+    ],
+    payment_collection: { id: "paycol_1", amount: 17.9, payment_sessions: [] },
     ...over,
   }
 }
@@ -127,12 +142,12 @@ function storedSession(over: Record<string, any> = {}) {
     id: "payses_old",
     provider_id: PROVIDER,
     status: "pending",
-    amount: 12.95,
+    amount: 17.9,
     data: {
       checkout_session_id: "cs_test_old",
       checkout_url: "https://checkout.example/old",
       order_ref: REF,
-      amount_cents: 1295,
+      amount_cents: 1790,
     },
     ...over,
   }
@@ -146,11 +161,11 @@ function openCheckoutSession(over: Record<string, any> = {}) {
     mode: "payment",
     currency: "eur",
     client_reference_id: REF,
-    amount_total: 1295,
+    amount_total: 1790,
     metadata: {
       session_id: "payses_old",
       order_ref: REF,
-      amount_cents: "1295",
+      amount_cents: "1790",
     },
     expires_at: Math.floor(Date.now() / 1000) + 3600,
     ...over,
@@ -206,12 +221,18 @@ const query = {
   }),
 }
 
+/** B136-08: the cart lock stays held (another start or a crashed process). */
+let lockHeld = false
+
 function req(cartId = CART, ip = "203.0.113.9") {
   const registry: Record<string, unknown> = {
     [ContainerRegistrationKeys.LOGGER]: world.logger,
     [ContainerRegistrationKeys.QUERY]: query,
     [Modules.LOCKING]: {
-      execute: async (_k: string, fn: () => Promise<unknown>) => fn(),
+      execute: async (_k: string, fn: () => Promise<unknown>) =>
+        lockHeld
+          ? Promise.reject(new Error("Timed-out acquiring lock."))
+          : fn(),
     },
     [ORDER_ACCESS_MODULE]: world.orderAccess,
   }
@@ -268,6 +289,7 @@ beforeEach(() => {
   mockFlows.refresh.mockReset().mockResolvedValue({})
   mockFlows.deleteSessions.mockReset().mockResolvedValue({})
   mockFlows.refreshItems.mockReset().mockResolvedValue({})
+  mockFlows.refreshShipping.mockReset().mockResolvedValue({})
   mockFlows.createSessions.mockReset().mockResolvedValue({
     result: {
       id: "payses_new",
@@ -319,7 +341,7 @@ describe("start: success paths", () => {
     const cart = validCart({
       payment_collection: {
         id: "paycol_1",
-        amount: 12.95,
+        amount: 17.9,
         payment_sessions: [storedSession()],
       },
     })
@@ -369,7 +391,7 @@ describe("start: success paths", () => {
       const cart = validCart({
         payment_collection: {
           id: "paycol_1",
-          amount: 12.95,
+          amount: 17.9,
           payment_sessions: [storedSession()],
         },
       })
@@ -660,6 +682,21 @@ describe("start: validation codes", () => {
     )
   })
 
+  it("a country the shipping table has not enabled is refused with the shipping notice", async () => {
+    const row = EU_SHIPPING.nl as { enabled: boolean }
+    const was = row.enabled
+    row.enabled = false
+    try {
+      setup([validCart()])
+      const r = await start()
+      expect(r.code).toBe(400)
+      expect(r.body.code).toBe("unsupported_country")
+      expect(r.body.message).toBe(SHIPPING_REFUSAL.en)
+    } finally {
+      row.enabled = was
+    }
+  })
+
   it("a zero total is refused: nothing to pay", async () => {
     setup([
       validCart({
@@ -680,7 +717,7 @@ describe("start: the line price must still be the current price", () => {
     validCart({
       payment_collection: {
         id: "paycol_1",
-        amount: 12.95,
+        amount: 17.9,
         payment_sessions: [storedSession()],
       },
       ...over,
@@ -767,7 +804,7 @@ describe("start: the line price must still be the current price", () => {
 
   it("the retry with the repriced cart starts checkout", async () => {
     const repriced = validCart({
-      total: 14.95,
+      total: 19.9,
       items: [
         {
           id: "item_1",
@@ -821,7 +858,7 @@ describe("start: the line price must still be the current price", () => {
         postal_code: "1012 AB",
       },
       item_total: 38.85,
-      total: 12.95,
+      total: 17.9,
       locale: "nl-NL",
       email: "buyer@example.com",
       customer_id: "cus_1",
@@ -1111,13 +1148,32 @@ describe("start: the line price must still be the current price", () => {
   })
 })
 
+describe("start: cart lock still held (B136-08)", () => {
+  afterEach(() => {
+    lockHeld = false
+  })
+
+  it("answers a retryable 409 checkout_busy, not a 500, and does nothing", async () => {
+    setup([validCart()])
+    lockHeld = true
+    const r = await start()
+    expect(r.code).toBe(409)
+    expect(r.body.code).toBe("checkout_busy")
+    expect(r.headers["Retry-After"]).toBe("15")
+    expect(logs()).toContain("start.busy")
+    expect(logs()).not.toContain("start.failed")
+    expect(mockFlows.createSessions).not.toHaveBeenCalled()
+    expect(world.orderAccess.rotateToken).not.toHaveBeenCalled()
+  })
+})
+
 describe("start: Stripe and workflow failures", () => {
   const withStoredSession = () =>
     setup([
       validCart({
         payment_collection: {
           id: "paycol_1",
-          amount: 12.95,
+          amount: 17.9,
           payment_sessions: [storedSession()],
         },
       }),
@@ -1176,7 +1232,7 @@ describe("start: Stripe and workflow failures", () => {
       validCart({
         payment_collection: {
           id: "paycol_1",
-          amount: 12.95,
+          amount: 17.9,
           payment_sessions: [
             storedSession({ provider_id: "pp_system_default" }),
             storedSession({ data: { checkout_session_id: 42 } }),
@@ -1245,7 +1301,7 @@ describe("start: Stripe and workflow failures", () => {
     const cart = validCart({
       payment_collection: {
         id: "paycol_1",
-        amount: 12.95,
+        amount: 17.9,
         payment_sessions: [storedSession()],
       },
     })
@@ -1325,4 +1381,163 @@ describe("start: missing request context", () => {
     await POST(q, r)
     expect(r.code).toBe(200)
   })
+})
+
+describe("start: shipping carries the quote (B141-01)", () => {
+  const ship = (amount: number, tax_total: number, total = amount) => [
+    { id: "sm_1", shipping_option_id: "so_1", amount, total, tax_total },
+  ]
+  const nothingHandedOut = () => {
+    expect(mockFlows.createSessions).not.toHaveBeenCalled()
+    expect(world.orderAccess.setBinding).not.toHaveBeenCalled()
+    expect(world.orderAccess.rotateToken).not.toHaveBeenCalled()
+  }
+  const DE_ADDRESS = {
+    ...ADDRESS,
+    city: "Berlin",
+    postal_code: "10115",
+    country_code: "de",
+  }
+  const deCart = (over: Record<string, any> = {}) =>
+    validCart({
+      region: { currency_code: "eur", countries: [{ iso_2: "de" }] },
+      shipping_address: { ...DE_ADDRESS },
+      billing_address: { ...DE_ADDRESS },
+      ...over,
+    })
+
+  it("NL below EUR 50: 4.95 with 0.86 VAT is accepted", async () => {
+    setup([validCart()])
+    expect((await start()).code).toBe(200)
+    expect(mockFlows.refreshShipping).not.toHaveBeenCalled()
+  })
+
+  it("DE below EUR 50: 5.95 with 0.95 VAT is accepted", async () => {
+    setup([deCart({ shipping_methods: ship(5.95, 0.95) })])
+    world.shippingOptions = [
+      { id: "so_1", service_zone: { geo_zones: [{ country_code: "de" }] } },
+    ]
+    expect((await start()).code).toBe(200)
+  })
+
+  it("exactly at EUR 50.00 shipping is free; 0 is accepted", async () => {
+    setup([validCart({ item_total: 50, shipping_methods: ship(0, 0) })])
+    expect((await start()).code).toBe(200)
+    expect(mockFlows.refreshShipping).not.toHaveBeenCalled()
+  })
+
+  it("one cent below EUR 50.00 free shipping is requoted: 409 price_changed", async () => {
+    const stale = validCart({
+      item_total: 49.99,
+      shipping_methods: ship(0, 0),
+      payment_collection: {
+        id: "paycol_1",
+        amount: 49.99,
+        payment_sessions: [storedSession()],
+      },
+    })
+    setup([stale, validCart({ item_total: 49.99 })])
+    const r = await start()
+    expect(r.code).toBe(409)
+    expect(r.body.code).toBe("price_changed")
+    expect(mockFlows.deleteSessions).toHaveBeenCalledWith({
+      input: { ids: ["payses_old"] },
+    })
+    expect(mockFlows.refreshShipping).toHaveBeenCalledWith({
+      input: { cart_id: CART },
+    })
+    expect(mockFlows.deleteSessions.mock.invocationCallOrder[0]).toBeLessThan(
+      mockFlows.refreshShipping.mock.invocationCallOrder[0]
+    )
+    expect(logs()).toContain(
+      "start.shipping_requoted cart_id=" +
+        CART +
+        " reason=shipping_price_changed expected_minor=495 actual_minor=0"
+    )
+    nothingHandedOut()
+  })
+
+  it("above the threshold a paid method is requoted to free", async () => {
+    setup([
+      validCart({ item_total: 50.01, shipping_methods: ship(4.95, 0.86) }),
+      validCart({ item_total: 50.01, shipping_methods: ship(0, 0) }),
+    ])
+    const r = await start()
+    expect(r.body.code).toBe("price_changed")
+    expect(mockFlows.refreshShipping).toHaveBeenCalledTimes(1)
+  })
+
+  it("Medusa's price rows disagree with the quote: 409 shipping_unavailable, error logged", async () => {
+    setup([validCart({ shipping_methods: ship(3.95, 0.69) })])
+    const r = await start()
+    expect(r.code).toBe(409)
+    expect(r.body).toEqual({
+      code: "shipping_unavailable",
+      message: "Shipping could not be priced; please try again later",
+    })
+    expect(world.logger.error).toHaveBeenCalledWith(
+      expect.stringContaining("start.shipping_quote_mismatch")
+    )
+    nothingHandedOut()
+  })
+
+  it("VAT on shipping at another rate than the market's: refused, never charged", async () => {
+    // 4.95 at 19% would hold 0.79; NL is 21% (0.86).
+    setup([validCart({ shipping_methods: ship(4.95, 0.79) })])
+    const r = await start()
+    expect(r.body.code).toBe("shipping_unavailable")
+    expect(logs()).toContain("reason=shipping_vat_mismatch")
+    nothingHandedOut()
+  })
+
+  it("a shipping promotion: quoted price, discounted total, VAT on what is charged", async () => {
+    setup([validCart({ shipping_methods: ship(4.95, 0, 0), total: 12.95 })])
+    expect((await start()).code).toBe(200)
+  })
+
+  it("two shipping methods: refused before any money moves", async () => {
+    setup([
+      validCart({
+        shipping_methods: [...ship(4.95, 0.86), ...ship(4.95, 0.86)],
+      }),
+    ])
+    const r = await start()
+    expect(r.body).toEqual({
+      code: "no_shipping_method",
+      message: "Choose exactly one shipping method",
+    })
+    nothingHandedOut()
+  })
+
+  it("country switched mid-cart: unsupported_country with nl and de text", async () => {
+    setup([validCart({ shipping_address: { ...DE_ADDRESS } })])
+    const r = await start()
+    expect(r.code).toBe(400)
+    expect(r.body.code).toBe("unsupported_country")
+    expect(r.body.messages).toEqual({
+      en: "We cannot ship to this country yet.",
+      nl: "Wij kunnen nog niet naar dit land verzenden.",
+      de: "Wir liefern noch nicht in dieses Land.",
+    })
+    expect(mockFlows.refreshShipping).not.toHaveBeenCalled()
+    nothingHandedOut()
+  })
+
+  it.each(["fr", "us", "xx"])(
+    "a %s region is refused with nl and de text, never defaulted",
+    async (country) => {
+      setup([
+        validCart({
+          region: { currency_code: "eur", countries: [{ iso_2: country }] },
+        }),
+      ])
+      const r = await start()
+      expect(r.body.code).toBe("unsupported_country")
+      expect(r.body.messages.nl).toBe(
+        "Wij kunnen nog niet naar dit land verzenden."
+      )
+      expect(r.body.messages.de).toBe("Wir liefern noch nicht in dieses Land.")
+      nothingHandedOut()
+    }
+  )
 })

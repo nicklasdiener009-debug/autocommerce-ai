@@ -60,6 +60,8 @@ import {
 } from "./admin/ac/validation/shared"
 import { ALERTS_PATH } from "./admin/ac/alerts/route"
 import { MONITORING_PATH } from "./admin/ac/monitoring/route"
+import { LAUNCH_READINESS_PATH } from "./admin/ac/launch-readiness/route"
+import { RETENTION_REPORT_PATH } from "./admin/ac/retention-report/route"
 import { OVERVIEW_PATH, overviewRateLimit } from "./admin/ac/overview/route"
 import {
   LAUNCH_PATH,
@@ -422,6 +424,16 @@ export default defineMiddlewares({
     {
       method: ["GET"],
       matcher: MONITORING_PATH,
+      middlewares: [monitoringAdminRateLimit],
+    },
+    {
+      method: ["GET"],
+      matcher: LAUNCH_READINESS_PATH,
+      middlewares: [monitoringAdminRateLimit],
+    },
+    {
+      method: ["GET", "POST"],
+      matcher: RETENTION_REPORT_PATH,
       middlewares: [monitoringAdminRateLimit],
     },
     {

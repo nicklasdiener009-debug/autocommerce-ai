@@ -22,7 +22,8 @@
       "commerceCeo": "Commerce-CEO",
       "chargebacks": "Rückbuchungen und Erstattungen",
       "audit": "Audit-Protokoll",
-      "launch": "Produkt-Launch"
+      "launch": "Produkt-Launch",
+      "launchReadiness": "Launch-Bereitschaft"
     },
     "intro": {
       "overview": "Geschäftslage, Aktualität und Kennzeichnungen auf einen Blick.",
@@ -42,7 +43,8 @@
       "chargebacks": "Rückbuchungen pro Shop, Abstimmungs-Flags, Bestellungen nicht gezählter Zahlungsanbieter und die MwSt.-Aufteilung von Erstattungen.",
       "audit": "Schreibgeschütztes Protokoll von Pausen, Autorisierungsentscheidungen und Freigaben für den gewählten Shop. Nachweise bleiben geschwärzt.",
       "selfService": "Rückgabe- und Stornoanfragen von Kunden, die auf eine Entscheidung warten. Von hier wird nichts an Kunden gesendet.",
-      "launch": "Wähle einen Shop, sieh den Launch-Stand jedes Produkts und bring es weiter: validieren, Preisprüfung, Freigabe, veröffentlichen oder zurückziehen."
+      "launch": "Wähle einen Shop, sieh den Launch-Stand jedes Produkts und bring es weiter: validieren, Preisprüfung, Freigabe, veröffentlichen oder zurückziehen.",
+      "launchReadiness": "Schreibgeschützte Prüfungen der Einstellungen, die vor dem Launch stimmen müssen, und ein Probelauf der Datenaufbewahrung. Hier wird nichts geändert oder gelöscht."
     },
     "store": {
       "label": "Shop",
@@ -535,6 +537,25 @@
       },
       "acknowledge": "Bestätigen",
       "acknowledgedBy": "Bestätigt von {{actor}} am {{at}}"
+    },
+    "readiness": {
+      "s": "Prüfungen",
+      "ok": "OK",
+      "warn": "Warnung",
+      "fail": "Fehlt",
+      "manual": "Manuell prüfen",
+      "ret": "Datenaufbewahrung",
+      "runs": "Letzte Läufe",
+      "dry": "Probelauf jetzt starten",
+      "dryDone": "Probelauf: {{contacts}} Kontakte, {{messages}} Supportnachrichten und {{details}} Datenschutztexte würden anonymisiert.",
+      "noRuns": "Noch keine Läufe.",
+      "check": "Prüfung",
+      "status": "Status",
+      "detail": "Details",
+      "mode": "Modus",
+      "when": "Zeit",
+      "ready": "Bereit: keine fehlenden Einstellungen.",
+      "notReady": "Nicht bereit: {{n}} Einstellung(en) fehlen."
     },
     "launch": {
       "store": "Shop",

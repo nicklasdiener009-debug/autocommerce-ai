@@ -72,7 +72,7 @@ Symptom: return page shows "payment being confirmed" past 60 seconds.
 4. The status route reads the backend, so a page refresh is always safe. Never mark an order paid by hand.
 
 ## Invalid cart
-Symptom: storefront says the cart was reset, or checkout start returns `400` with `invalid_cart`, `cart_completed`, `item_unavailable`, `no_shipping_method`, `unsupported_country`, `missing_field`, `invalid_email` or `invalid_address`.
+Symptom: storefront says the cart was reset, or checkout start returns `400` with `invalid_cart`, `cart_completed`, `item_unavailable`, `no_shipping_method`, `unsupported_country`, `missing_field`, `invalid_email` or `invalid_address`. A `409 shipping_unavailable` with the log `start.shipping_quote_mismatch` means the shipping option's price rows or the region tax rate disagree with `apps/backend/src/lib/markets/eu-shipping.ts`: re-run the seed or fix the option prices (B141-01).
 1. The `code` field names the rule; the contract lists them ([section 5](../architecture/first-shopping-journey.md#5-guest-checkout-contract)).
 2. `invalid_cart`/`cart_completed`: the `ac_cart` cookie points at a deleted or already completed cart. The storefront drops the cookie and starts a new cart; that is the intended recovery.
 3. `item_unavailable`: variant out of stock, unpublished, removed from the demo sales channel, or missing an EUR price. Re-run the idempotent seed locally (`pnpm --filter @autocommerce/backend seed:demo`).
