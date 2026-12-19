@@ -42,3 +42,28 @@ class CaddyHeaders(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class HstsDecision(unittest.TestCase):
+    """B168-12: HSTS without includeSubDomains and without preload, in every config file."""
+
+    def test_no_include_subdomains_or_preload_in_any_tracked_config(self):
+        import re
+        import subprocess
+        root = pathlib.Path(__file__).resolve().parents[2]
+        files = subprocess.run(["git", "ls-files"], cwd=root, capture_output=True, text=True,
+                               check=True).stdout.split()
+        pat = re.compile(r"includesubdomains|[;\s\"']preload\b", re.I)
+        scanned = [f for f in files if re.search(
+            r"(caddyfile|nginx|\.conf$|next\.config\.|proxy\.ts$|middlewares?\.ts$)", f, re.I)
+            and "node_modules" not in f]
+        self.assertIn("Caddyfile.staging", scanned)
+        bad = []
+        for f in scanned:
+            for n, line in enumerate((root / f).read_text(errors="ignore").splitlines(), 1):
+                if "strict-transport-security" in line.lower() and pat.search(line):
+                    bad.append(f"{f}:{n}")
+        self.assertEqual(bad, [], "HSTS must not set includeSubDomains or preload (owner decision)")
+
+    def test_hsts_snippet_still_defined_with_max_age(self):
+        self.assertIn("max-age=31536000", block("(hsts)"))
