@@ -40,6 +40,10 @@
 .loading {
   display: flex;
   align-items: center;
+  /* B172-04: reserve the height of the streamed content (catalogue, product,
+     cart), so the footer is not visible and then pushed out when it arrives
+     (measured CLS 0.39 on the product page). */
+  min-height: 70svh;
   gap: 0.75rem;
   padding: 2rem 0;
   color: var(--muted);
