@@ -69,7 +69,7 @@ describe("serviceStore", () => {
       finished_at: "2026-12-10T11:00:00.000Z",
       checkpoint_out: undefined,
     } as any)
-    const arg = s.updateSupplierSyncRuns.mock.calls[0][0]
+    const arg = (s.updateSupplierSyncRuns.mock.calls[0] as any[])[0]
     expect(arg.id).toBe("run_1")
     expect(arg.finished_at).toBeInstanceOf(Date)
     expect(arg.checkpoint_out).toBeNull()

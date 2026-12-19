@@ -30,7 +30,7 @@ describe("containerCartCountPorts", () => {
     expect(graph.mock.calls[1][0].pagination.skip).toBe(200)
   })
   it("filters by product ids only when given", async () => {
-    const graph = jest.fn(async () => ({ data: [] }))
+    const graph = jest.fn(async (..._a: any[]) => ({ data: [] }))
     const ports = containerCartCountPorts(container(graph))
     await ports.carts({ sales_channel_id: "sc_1", product_ids: ["p1"], ...range } as any)
     await ports.carts({ sales_channel_id: "sc_1", ...range } as any)
@@ -38,14 +38,14 @@ describe("containerCartCountPorts", () => {
     expect("items" in graph.mock.calls[1][0].filters).toBe(false)
   })
   it("refuses more than MAX_CART_ROWS with a coded error", async () => {
-    const graph = jest.fn(async () => ({ data: rows(200) }))
+    const graph = jest.fn(async (..._a: any[]) => ({ data: rows(200) }))
     const p = containerCartCountPorts(container(graph)).carts({ sales_channel_id: "sc_1", ...range } as any)
     await expect(p).rejects.toBeInstanceOf(CartReadTooLarge)
     await expect(p).rejects.toMatchObject({ code: "cart_read_too_large" })
     expect(graph.mock.calls.length).toBe(Math.floor(MAX_CART_ROWS / 200) + 1)
   })
   it("currentCarts and orderAccess read in chunks of 500 without deleted rows", async () => {
-    const graph = jest.fn(async () => ({ data: [] }))
+    const graph = jest.fn(async (..._a: any[]) => ({ data: [] }))
     const ports = containerCartCountPorts(container(graph))
     const ids = Array.from({ length: 1001 }, (_, i) => `c${i}`)
     await ports.currentCarts(ids)
@@ -58,7 +58,7 @@ describe("containerCartCountPorts", () => {
     expect(graph.mock.calls[0][0]).toMatchObject({ entity: "order_access", fields: ["id", "cart_id"] })
   })
   it("asks for no personal field", async () => {
-    const graph = jest.fn(async () => ({ data: [] }))
+    const graph = jest.fn(async (..._a: any[]) => ({ data: [] }))
     await containerCartCountPorts(container(graph)).currentCarts(["c1"])
     expect(JSON.stringify(graph.mock.calls[0][0].fields)).not.toMatch(/email|address|customer/)
   })

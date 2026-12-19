@@ -16,7 +16,7 @@ function memDb(): AlertDb & { kv: Map<string, unknown> } {
   return {
     kv,
     get: async (k: string) => (kv.has(k) ? (kv.get(k) as any) : null),
-    set: async (k, v) => void kv.set(k, v),
+    set: async (k: string, v: unknown) => void kv.set(k, v),
     addJobFailure: async () => undefined,
     jobFailureCounts: async () => ({}),
   } as any
