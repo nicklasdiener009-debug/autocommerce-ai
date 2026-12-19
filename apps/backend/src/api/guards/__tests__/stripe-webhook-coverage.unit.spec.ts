@@ -282,6 +282,36 @@ describe("events passed through to Medusa (replay: exactly one effect)", () => {
     expect(mockRecordFailure).toHaveBeenCalledTimes(1)
   })
 
+  it.each(["refund.failed", "charge.refund.updated"])(
+    "DEC PR197-livemode: a live-mode %s reporting a failed refund goes to the failure recorder, never dropped, never applied by B183-09",
+    async (type) => {
+      const w = world()
+      const ev = refundEvent("evt_live1", type) as any
+      ev.livemode = true
+      ev.data.object.status = "failed"
+      const r = await deliver(w, ev)
+      expect(r.res.statusCode).toBe(200)
+      expect(r.next).not.toHaveBeenCalled()
+      expect(mockApplyRefund).not.toHaveBeenCalled()
+      expect(mockRecordFailure).toHaveBeenCalledTimes(1)
+      // Fail closed: a recorder error answers 500 so Stripe redelivers.
+      mockRecordFailure.mockRejectedValue(new Error("db down"))
+      ev.id = "evt_live2"
+      const bad = await deliver(w, ev)
+      expect(bad.res.statusCode).toBe(500)
+    }
+  )
+
+  it("a live-mode charge.refund.updated that reports no failure is acknowledged 200 (as before), nothing recorded or applied", async () => {
+    const w = world()
+    const ev = refundEvent("evt_live3", "charge.refund.updated") as any
+    ev.livemode = true
+    const r = await deliver(w, ev)
+    expect(r.res.statusCode).toBe(200)
+    expect(mockApplyRefund).not.toHaveBeenCalled()
+    expect(mockRecordFailure).not.toHaveBeenCalled()
+  })
+
   it("a refund booked succeeded that Stripe reports failed: B183-09 escalates and the B134-09 recorder reverses it; a recorder error answers 500", async () => {
     const w = world()
     mockApplyRefund.mockResolvedValue({

@@ -246,47 +246,58 @@ export async function stripeWebhookGuard(
       action: refund.action,
       reason: refund.action === "not_supported" ? refund.reason : undefined,
     })
+    // DEC PR197-livemode: B183-09 applies test-mode refunds only. Anything it
+    // does not map (live mode, odd shapes) that reports a failed refund goes
+    // to the B134-09 recorder below, exactly as before; it is never dropped.
     if (refund.action !== "refund") {
-      res.status(200).json({ received: true })
-      return
-    }
-    try {
-      const out = await applyStripeRefundEvent(req.scope as any, {
-        ...refund,
-        recorder_follows: refundFailureFromEvent(event as never) != null,
-      })
-      log(out.result === "applied" ? "info" : "warn", "refund.webhook", {
-        event_id: event.id,
-        refund_id: refund.refund_id,
-        refund_request_id: out.refund_request_id,
-        result: out.result,
-      })
-      // A refund booked succeeded that Stripe now reports failed, or a
-      // redelivery after a half-finished reversal (state already failed, so
-      // B183-09 changes nothing): the B134-09 recorder below reverses the
-      // booked refund and finishes the ledger (idempotent, retry-safe).
-      refundAlsoRecordFailure =
-        refundFailureFromEvent(event as never) != null &&
-        (out.result === "failed_after_succeeded" || out.result === "ignored")
-    } catch (err) {
-      if (err instanceof PostPurchaseError) {
-        // A definite refusal (bad id, state): a retry gives the same answer.
-        log("warn", "refund.webhook_refused", {
-          event_id: event.id,
-          refund_id: refund.refund_id,
-          code: err.code,
-        })
+      if (refundFailureFromEvent(event as never) != null) {
+        refundAlsoRecordFailure = true
+      } else {
         res.status(200).json({ received: true })
         return
       }
-      // Fail closed: nothing is assumed; Stripe retries the delivery.
-      log("error", "refund.webhook_failed", {
-        event_id: event.id,
-        refund_id: refund.refund_id,
-        code: String((err as { code?: unknown })?.code ?? "unknown"),
-      })
-      res.status(500).json({ code: "unavailable", message: "Try again later" })
-      return
+    }
+    if (refund.action === "refund") {
+      try {
+        const out = await applyStripeRefundEvent(req.scope as any, {
+          ...refund,
+          recorder_follows: refundFailureFromEvent(event as never) != null,
+        })
+        log(out.result === "applied" ? "info" : "warn", "refund.webhook", {
+          event_id: event.id,
+          refund_id: refund.refund_id,
+          refund_request_id: out.refund_request_id,
+          result: out.result,
+        })
+        // A refund booked succeeded that Stripe now reports failed, or a
+        // redelivery after a half-finished reversal (state already failed, so
+        // B183-09 changes nothing): the B134-09 recorder below reverses the
+        // booked refund and finishes the ledger (idempotent, retry-safe).
+        refundAlsoRecordFailure =
+          refundFailureFromEvent(event as never) != null &&
+          (out.result === "failed_after_succeeded" || out.result === "ignored")
+      } catch (err) {
+        if (err instanceof PostPurchaseError) {
+          // A definite refusal (bad id, state): a retry gives the same answer.
+          log("warn", "refund.webhook_refused", {
+            event_id: event.id,
+            refund_id: refund.refund_id,
+            code: err.code,
+          })
+          res.status(200).json({ received: true })
+          return
+        }
+        // Fail closed: nothing is assumed; Stripe retries the delivery.
+        log("error", "refund.webhook_failed", {
+          event_id: event.id,
+          refund_id: refund.refund_id,
+          code: String((err as { code?: unknown })?.code ?? "unknown"),
+        })
+        res
+          .status(500)
+          .json({ code: "unavailable", message: "Try again later" })
+        return
+      }
     }
     if (!refundAlsoRecordFailure) {
       res.status(200).json({ received: true })
