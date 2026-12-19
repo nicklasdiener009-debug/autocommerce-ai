@@ -3,10 +3,10 @@ name: store_api_guards
 description: Public store API guards: money lock, abuse limits, channels, hardening.
 ---
 # Capsule: store_api_guards
-Last verified: 33cb9017 (PR 120 head, branch claude/prompt-009-015-wave-2c). Paths are under apps/backend/ unless they start with apps/.
+Last verified: 7a2ce63c (task/B182-01-abuse). Paths are under apps/backend/ unless they start with apps/.
 
 ## Entry points and key files
-- src/api/guards/{order-money-lock,paid-order-cancel,public-abuse,store-channels,store-hardening,promotion-price-floor,guest-customer-lock,stripe-webhook}.ts
+- src/api/guards/{customer-accounts,order-money-lock,paid-order-cancel,public-abuse,store-channels,store-hardening,promotion-price-floor,guest-customer-lock,stripe-webhook}.ts
 - src/api/middlewares.ts (wiring)
 - src/lib/rate-limit
 
@@ -16,6 +16,8 @@ Last verified: 33cb9017 (PR 120 head, branch claude/prompt-009-015-wave-2c). Pat
 - store-channels: a store may touch only its own channels and keys.
 - paid-order-cancel: refuses cancelling a paid order with an unrefunded capture (reason refund_required, case-insensitive check).
 - HSTS without includeSubDomains (decision).
+- customer-accounts (B182-01, D-016): /auth/customer/* and /store/customers* answer 404 unless CUSTOMER_ACCOUNTS_ENABLED=true (no register oracle, no address squatting).
+- order-access resolveAccess verifies a link token before checking the record (same HMAC work for unknown refs).
 
 ## Test commands
 - Targeted: `cd apps/backend && TEST_TYPE=unit NODE_OPTIONS=--experimental-vm-modules npx jest --runInBand src/api/guards/__tests__` (path under apps/backend)
