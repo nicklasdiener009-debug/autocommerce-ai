@@ -316,6 +316,19 @@ describe("createStripeRefundExecutor.lookup", () => {
     ).rejects.toMatchObject({ code: "stripe_key_not_test" })
   })
 
+  it("IR-W2-133 M1: a set STRIPE_LIVE_SECRET_KEY refuses refunds before any request", async () => {
+    const f = fake()
+    const env = { ...TEST_ENV, STRIPE_LIVE_SECRET_KEY: "sk_" + "live_fixture" }
+    const ex = createStripeRefundExecutor(env, f)
+    await expect(ex.create(req(), ALLOW)).rejects.toMatchObject({
+      code: "stripe_key_not_test",
+    })
+    await expect(ex.lookup(ref)).rejects.toMatchObject({
+      code: "stripe_key_not_test",
+    })
+    expect(f.calls).toEqual({ create: [], list: [] })
+  })
+
   it("without injected refunds it uses the TEST client (local closed port, no internet)", async () => {
     const env = {
       ...TEST_ENV,
