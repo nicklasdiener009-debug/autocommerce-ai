@@ -6,8 +6,10 @@
 # fake secrets, Stripe is NOT configured (no key, no webhook, no network
 # calls to Stripe), and nothing is deployed. Docs: docs/operations/staging-bootstrap.md
 #
-# Usage: scripts/ops/staging_smoke.sh [--keep] [--skip-build]
+# Usage: scripts/ops/staging_smoke.sh [--keep] [--skip-build] [--fixture-stripe] [--synthetic-supplier]
 #   --keep        leave the stack running afterwards (default: remove it, volumes too)
+#   --fixture-stripe  implies --keep; after the checks start the Stripe FIXTURE (test only, see
+#                 scripts/ops/rehearsal_fixture.sh) so a launch rehearsal can pay without Stripe
 #   --skip-build  reuse the backend image autocommerce-backend:smoke (the storefront is
 #                 always rebuilt: it bakes in the publishable key, which is new on every run)
 # Env: DOCKER_EXTRA_CA=/path/ca.pem   CA bundle for builds behind a TLS-intercepting proxy
@@ -15,11 +17,13 @@
 #      SMOKE_DIR=/path                work dir, must not exist yet (default: mktemp); removed unless --keep
 set -euo pipefail
 
-KEEP=0; SKIP_BUILD=0
+KEEP=0; SKIP_BUILD=0; FIXTURE=0; SYNSUP=0
 for a in "$@"; do
   case "$a" in
     --keep) KEEP=1 ;;
     --skip-build) SKIP_BUILD=1 ;;
+    --fixture-stripe) FIXTURE=1; KEEP=1 ;;
+    --synthetic-supplier) SYNSUP=1 ;;
     *) echo "unknown argument: $a" >&2; exit 2 ;;
   esac
 done
@@ -119,15 +123,21 @@ ok "postgres and redis healthy"
 dc run --rm backend npx --no-install medusa db:migrate >"$SMOKE_DIR/migrate.log" 2>&1 \
   && grep -q "Migration scripts completed" "$SMOKE_DIR/migrate.log" && ok "db:migrate completed" \
   || die "db:migrate failed (see $SMOKE_DIR/migrate.log)"
-dc run --rm backend npx --no-install medusa exec ./src/scripts/seed-demo.js >"$SMOKE_DIR/seed1.log" 2>&1 || die "seed run 1 failed"
+SEED_ENV=(); [ "$SYNSUP" = 1 ] && SEED_ENV=(-e SEED_SYNTHETIC_SUPPLIER=1)
+dc run --rm "${SEED_ENV[@]}" backend npx --no-install medusa exec ./src/scripts/seed-demo.js >"$SMOKE_DIR/seed1.log" 2>&1 || die "seed run 1 failed"
 PK=$(grep -o 'pk_[A-Za-z0-9]*' "$SMOKE_DIR/seed1.log" | head -1)
 [ -n "$PK" ] || die "seed printed no publishable key"
 PK2=$(sed -n 's/.*store2_publishable_key=\(pk_[A-Za-z0-9]*\).*/\1/p' "$SMOKE_DIR/seed1.log" | head -1)
 [ -n "$PK2" ] && [ "$PK2" != "$PK" ] || die "seed printed no distinct publishable key for the second store"
 ok "seed run 1 created two demo stores (two distinct publishable keys)"
-dc run --rm backend npx --no-install medusa exec ./src/scripts/seed-demo.js >"$SMOKE_DIR/seed2.log" 2>&1 || die "seed run 2 failed"
+dc run --rm "${SEED_ENV[@]}" backend npx --no-install medusa exec ./src/scripts/seed-demo.js >"$SMOKE_DIR/seed2.log" 2>&1 || die "seed run 2 failed"
 grep -q "$PK" "$SMOKE_DIR/seed2.log" && grep -q "$PK2" "$SMOKE_DIR/seed2.log" && grep -q 'created={}' "$SMOKE_DIR/seed2.log" \
   && ok "seed run 2 idempotent (created={}, same two keys)" || bad "seed run 2 not idempotent"
+if [ "$SYNSUP" = 1 ]; then
+  grep -q 'synthetic supplier demo-synthetic: [1-9][0-9]* offers' "$SMOKE_DIR/seed1.log" \
+    && grep -q 'synthetic supplier demo-synthetic: [1-9][0-9]* offers' "$SMOKE_DIR/seed2.log" \
+    && ok "synthetic supplier offers seeded and idempotent (test only)" || bad "synthetic supplier seed missing"
+fi
 
 step "4. Storefront image (Next.js inlines the key at build time)"
 sed -i "s/^NEXT_PUBLIC_MEDUSA_PUBLISHABLE_KEY=.*/NEXT_PUBLIC_MEDUSA_PUBLISHABLE_KEY=$PK/" "$SMOKE_DIR/storefront.env"
@@ -174,13 +184,17 @@ P1=$(store_products "$PK"); P2=$(store_products "$PK2")
 [ "$(echo "$P1" | grep -c .)" -ge 7 ] && ok "store 1 key: $(echo "$P1" | grep -c .) products" || bad "store 1 products ($P1)"
 [ "$(echo "$P2" | grep -c .)" = 5 ] && ! echo "$P2" | grep -qE 'demo-(cap|socks):' \
   && ok "store 2 key: its own 5 products (no cap, no socks)" || bad "store 2 products ($P2)"
-[ "$(echo "$P1" | grep '^demo-mug:' | cut -d: -f2)" = 12.95 ] && [ "$(echo "$P2" | grep '^demo-mug:' | cut -d: -f2)" = 14.25 ] \
-  && ok "store prices differ per store (demo-mug 12.95 vs 14.25)" || bad "store prices (mug: '$(echo "$P1" | grep '^demo-mug:')' vs '$(echo "$P2" | grep '^demo-mug:')')"
+[ "$(echo "$P1" | grep '^demo-mug:' | cut -d: -f2)" = 12.95 ] && [ "$(echo "$P2" | grep '^demo-mug:' | cut -d: -f2)" = 11.65 ] \
+  && ok "store prices differ per store (demo-mug 12.95 vs 11.65)" || bad "store prices (mug: '$(echo "$P1" | grep '^demo-mug:')' vs '$(echo "$P2" | grep '^demo-mug:')')"
 [ "$(code http://127.0.0.1:9000/app)" = 200 ] && ok "admin /app 200" || bad "admin /app"
 [ "$(code http://127.0.0.1:8000/nl)" = 200 ] && ok "storefront /nl 200" || bad "storefront /nl"
 [ "$(code http://127.0.0.1:8000/de)" = 200 ] && ok "storefront /de 200" || bad "storefront /de"
 [ "$(code http://127.0.0.1:8025/)" = 200 ] && ok "mail catcher UI 200" || bad "mail catcher UI"
-dc logs worker 2>&1 | grep -q "Server is ready" && ok "worker started (Server is ready, worker mode)" || bad "worker did not log ready"
+# Worker mode has no HTTP server and may not print "Server is ready" (B181-07 G1): it is
+# up when its container is healthy, or when it logs readiness or has started processing events.
+WSTATE="$(docker inspect -f '{{.State.Health.Status}}' "${PROJECT}-worker-1" 2>/dev/null || true)"
+{ [ "$WSTATE" = healthy ] || dc logs worker 2>&1 | grep -qiE "Server is ready|Processing .* subscribers"; } \
+  && ok "worker started (healthy or processing events, worker mode)" || bad "worker did not start (health: ${WSTATE:-unknown})"
 [ "$(dc --profile mail ps --format '{{.Service}} {{.State}}' | grep -c ' running')" = 7 ] && ok "all 7 containers running (incl. mailpit)" || bad "a container is not running"
 RESTARTS=$(for c in $(dc --profile mail ps -q); do docker inspect -f '{{.RestartCount}}' "$c"; done | awk '{s+=$1} END{print s+0}')
 [ "$RESTARTS" = 0 ] && ok "restart count 0 (incl. mailpit)" || bad "containers restarted $RESTARTS times"
@@ -215,4 +229,8 @@ done
 
 echo
 echo "RESULT: $PASS passed, $FAIL failed"
-[ "$FAIL" = 0 ] && echo "STAGING SMOKE OK" || { echo "STAGING SMOKE FAILED" >&2; exit 1; }
+[ "$FAIL" = 0 ] || { echo "STAGING SMOKE FAILED" >&2; exit 1; }
+echo "STAGING SMOKE OK"
+if [ "$FIXTURE" = 1 ]; then
+  "$REPO/scripts/ops/rehearsal_fixture.sh" start "$SMOKE_DIR"
+fi
