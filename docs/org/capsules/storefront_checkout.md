@@ -27,6 +27,7 @@ Last verified: 33cb9017 (PR 120 head, branch claude/prompt-009-015-wave-2c). Pat
 
 ## Gotchas
 - Playwright e2e uses fixed locators (B107-01); storefront has its own lint (B105-04).
+- Start 409 price_changed: repriceCart (refreshCartItemsWorkflow force_refresh) already prices in the cart's sales channel (core-flows reads `sales_channel_id` into the pricing context); proven for store price lists by store-checkout-amount case 6 (B175-06). A cart repriced while prices are still moving can get a second 409; it never loops once prices settle.
 
 ## Update rule
 - Whoever changes this module updates this file and bumps Last verified to their head sha.

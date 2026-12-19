@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync, statSync } from "node:fs"
 import { join, relative } from "node:path"
-import { formatLog } from ".."
+import { ENV_NAMES_FIELD, formatLog, LOGGABLE_ENV_NAMES } from ".."
 
 /**
  * B120-04: no personal data or credential may reach a log line. Fixtures
@@ -157,5 +157,41 @@ describe("log callers", () => {
       }
     }
     expect(bad).toEqual([])
+  })
+})
+
+describe("B180-04: env var name field (allow-list only)", () => {
+  const SK_LIVE = "sk_" + "live_" + "unit_FAKE_VALUE"
+  it("prints allow-listed variable names", () => {
+    const line = formatLog("t", "e", {
+      [ENV_NAMES_FIELD]: "STRIPE_LIVE_SECRET_KEY:STRIPE_SECRET_KEY",
+    })
+    expect(value(line, ENV_NAMES_FIELD)).toBe(
+      "STRIPE_LIVE_SECRET_KEY:STRIPE_SECRET_KEY"
+    )
+  })
+  it.each([
+    ["live key value", SK_LIVE],
+    ["webhook secret", "whsec_" + "unit_live"],
+    ["client secret", "pi_3Abc_secret_XyZ"],
+    ["email", "jane@example.test"],
+    ["credential-named variable", "MY_PRIVATE_TOKEN"],
+    ["lower-case value", "abc123def"],
+    ["name with value", "STRIPE_LIVE_SECRET_KEY=" + SK_LIVE],
+  ])("redacts a %s placed in the field", (_label, secret) => {
+    for (const v of [secret, "STRIPE_LIVE_SECRET_KEY:" + secret]) {
+      const line = formatLog("t", "e", { [ENV_NAMES_FIELD]: v })
+      expect(line).not.toContain(secret)
+      expect(line).toContain("[redacted]")
+    }
+  })
+  it("prints other plain variable names, as before", () => {
+    const line = formatLog("t", "e", { [ENV_NAMES_FIELD]: "SOME_CONFIG" })
+    expect(value(line, ENV_NAMES_FIELD)).toBe("SOME_CONFIG")
+  })
+  it("every entry is an exact allow-listed name", () => {
+    for (const n of LOGGABLE_ENV_NAMES) {
+      expect(n).toMatch(/^[A-Z][A-Z0-9_]*$/)
+    }
   })
 })

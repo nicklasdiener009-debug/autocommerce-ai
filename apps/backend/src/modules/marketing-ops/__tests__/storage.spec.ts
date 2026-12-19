@@ -557,6 +557,21 @@ moduleIntegrationTestRunner<MarketingOpsModuleService>({
           ).toBe("withdrawn")
         })
 
+        it("a later hard bounce upgrades a weaker reason, never the reverse (IR-W2-102 M2)", async () => {
+          const s = `msub_${"c".repeat(64)}`
+          expect(await service.suppress(A, s, "complaint", admin)).toEqual({
+            created: true,
+          })
+          expect(await service.isHardBounced(A, s)).toBe(false)
+          expect(await service.suppress(A, s, "hard_bounce", admin)).toEqual({
+            created: false,
+          })
+          expect(await service.isHardBounced(A, s)).toBe(true)
+          expect(await service.isHardBounced(B, s)).toBe(false)
+          await service.suppress(A, s, "complaint", admin)
+          expect(await service.isHardBounced(A, s)).toBe(true)
+        })
+
         it("serialises concurrent steps per subject", async () => {
           const s = subjectKey(A, "race@example.test")
           const rs = await Promise.all(
