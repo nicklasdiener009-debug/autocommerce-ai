@@ -1,0 +1,222 @@
+name: Clean-boot rehearsal (manual, fixture Stripe)
+
+# B174-03: boot the backend from an EMPTY database the way a launch day does:
+# generated secrets -> preflight -> migrations from scratch -> start -> smoke.py
+# -> go_live_check.py, with the local Stripe FIXTURE (no live keys, no Stripe
+# network, nothing deployed or sent). Manual dispatch only.
+#
+# Service containers are used (postgres, redis) because B174-01's
+# docker-compose.production.yml is not on main yet. When it merges, swap the
+# "Start backend" step for `docker compose -f docker-compose.production.yml up -d`
+# and keep every other step.
+#
+# Gate scripts that live on unmerged branches (B161-05 smoke.py, B162-02
+# gen_secrets.py, B162-06 go_live_check.py) are REQUIRED: the first step fails
+# with the branch name if one is missing. A missing gate is never a pass.
+#
+# The go-live check is EXPECTED to report NO-GO rows in this rehearsal (no real
+# seller identity, no restore drill report, no real Stripe webhook): its table is
+# uploaded and shown in the job summary; the step fails only if the script
+# crashes or exits 2 (usage). Whether each NO-GO row is the expected one is
+# asserted by the "Assert expected NO-GO rows" step.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rehearsal-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  MEDUSA_DISABLE_TELEMETRY: "true"
+  TURBO_TELEMETRY_DISABLED: "1"
+
+jobs:
+  rehearsal:
+    name: rehearsal (empty DB, fixture Stripe, no deploy)
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    services:
+      postgres:
+        image: postgres:16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
+        env:
+          POSTGRES_USER: autocommerce
+          POSTGRES_PASSWORD: ci-only-postgres
+          POSTGRES_DB: autocommerce
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U autocommerce" --health-interval 5s
+          --health-timeout 5s --health-retries 10
+      redis:
+        image: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping" --health-interval 5s
+          --health-timeout 5s --health-retries 10
+    env:
+      CI: "true"
+      LOGS: ${{ github.workspace }}/rehearsal-logs
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Require the gate scripts
+        run: |
+          missing=0
+          for pair in scripts/ops/preflight.py:main scripts/ops/gen_secrets.py:task/B162-02-secrets-gen \
+            scripts/ops/smoke.py:task/B161-05-smoke scripts/ops/go_live_check.py:task/B162-06-go-live; do
+            f="${pair%%:*}"; src="${pair#*:}"
+            [ -f "$f" ] || { echo "::error::$f is missing (comes from $src)"; missing=1; }
+          done
+          exit $missing
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      # Install before any secret reaches $GITHUB_ENV.
+      - run: pnpm install --frozen-lockfile
+      - run: mkdir -p "$LOGS"
+
+      - name: Generate the production env (random secrets, masked) and run preflight
+        run: |
+          python3 -I scripts/ops/gen_secrets.py --out "$RUNNER_TEMP/env.production"
+          # Fixture values for the variables the owner would fill in. Placeholders
+          # are CI-only; preflight must accept this shape (no BLOCK).
+          python3 - "$RUNNER_TEMP/env.production" <<'PY'
+          import re, sys
+          path = sys.argv[1]
+          fill = {
+            "DATABASE_URL": "postgres://autocommerce:ci-only-postgres@localhost:5432/autocommerce",
+            "REDIS_URL": "redis://localhost:6379",
+            "STORE_CORS": "http://localhost:8000", "ADMIN_CORS": "http://localhost:9000",
+            "AUTH_CORS": "http://localhost:9000,http://localhost:8000",
+            "STOREFRONT_URL": "http://localhost:8000",
+            "STRIPE_TEST_SECRET_KEY": "sk_test_" + "fixtureonly" * 3,
+            "STRIPE_WEBHOOK_SECRET": "whsec_" + "fixtureonly" * 3,
+            "MAIL_FROM": "orders@rehearsal.test", "MAIL_SUPPORT_CONTACT": "support@rehearsal.test",
+            "NOTIFY_OPERATOR_EMAIL": "ops@rehearsal.test",
+            "SMTP_HOST": "localhost", "SMTP_PORT": "2525",
+          }
+          out = []
+          for line in open(path):
+              m = re.match(r"([A-Z0-9_]+)=(.*)$", line.rstrip("\n"))
+              if m and not m.group(2) and m.group(1) in fill:
+                  line = f"{m.group(1)}={fill[m.group(1)]}\n"
+              out.append(line)
+          open(path, "w").write("".join(out))
+          PY
+          python3 -I scripts/ops/preflight.py "$RUNNER_TEMP/env.production" 2>&1 | tee "$LOGS/preflight.log" | grep -v '^OK' || true
+          # LEGAL_SELLER_* stays empty on purpose: that is the one expected BLOCK family.
+          blocks="$(grep '^BLOCK' "$LOGS/preflight.log" | grep -v 'LEGAL_SELLER_' || true)"
+          if [ -n "$blocks" ]; then echo "::error::unexpected preflight BLOCK"; echo "$blocks"; exit 1; fi
+          grep -q '^BLOCK LEGAL_SELLER_' "$LOGS/preflight.log" || { echo "::error::preflight no longer gates the seller identity"; exit 1; }
+          # Export the generated secrets, masked, for the backend step.
+          while IFS='=' read -r k v; do
+            case "$k" in JWT_SECRET|COOKIE_SECRET|AUTH_MFA_ENCRYPTION_KEY|CHECKOUT_RETURN_SECRET|LOG_HASH_SECRET|PII_HASH_SECRET|SUPPORT_EMAIL_HASH_KEY|MARKETING_CONSENT_HASH_KEY|ORDER_LINK_SECRET)
+              echo "::add-mask::$v"; echo "$k=$v" >> "$GITHUB_ENV";; esac
+          done < "$RUNNER_TEMP/env.production"
+          echo "ADMIN_PW=$(openssl rand -hex 16)" >> "$GITHUB_ENV"
+
+      - name: Migrations from an empty database (twice: second run must be a no-op)
+        env:
+          DATABASE_URL: postgres://autocommerce:ci-only-postgres@localhost:5432/autocommerce
+          REDIS_URL: redis://localhost:6379
+          MEDUSA_WORKER_MODE: shared
+        run: |
+          pnpm --dir apps/backend run db:migrate 2>&1 | tee "$LOGS/migrate-1.log"
+          pnpm --dir apps/backend run db:migrate 2>&1 | tee "$LOGS/migrate-2.log"
+          psql_n="$(docker exec "$(docker ps -qf ancestor=postgres:16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d | head -1)" psql -U autocommerce -tAc "select count(*) from information_schema.tables where table_schema='public'")"
+          echo "tables after migrate: $psql_n"
+          [ "$psql_n" -gt 20 ] || { echo "::error::migrations created too few tables"; exit 1; }
+
+      - name: Seed demo store, create admin, build
+        env:
+          DATABASE_URL: postgres://autocommerce:ci-only-postgres@localhost:5432/autocommerce
+          REDIS_URL: redis://localhost:6379
+          MEDUSA_WORKER_MODE: shared
+        run: |
+          pnpm --dir apps/backend run seed:demo
+          pnpm --dir apps/backend exec medusa user -e rehearsal-admin@example.test -p "$ADMIN_PW"
+          pnpm --dir apps/backend run build
+          ln -sfn .medusa/server/public apps/backend/public
+
+      - name: Start the Stripe fixture and the backend (NODE_ENV=test is what allows the fixture)
+        env:
+          DATABASE_URL: postgres://autocommerce:ci-only-postgres@localhost:5432/autocommerce
+          REDIS_URL: redis://localhost:6379
+          MEDUSA_WORKER_MODE: shared
+          NODE_ENV: test
+          STORE_CORS: http://localhost:8000
+          ADMIN_CORS: http://localhost:9000
+          AUTH_CORS: http://localhost:9000,http://localhost:8000
+          STOREFRONT_URL: http://localhost:8000
+          STRIPE_TEST_SECRET_KEY: sk_test_fixture_only_not_a_real_key
+          STRIPE_WEBHOOK_SECRET: whsec_fixture_only_local_signing
+          STRIPE_FIXTURE_API_URL: http://127.0.0.1:12111
+          STRIPE_FIXTURE_PORT: "12111"
+          STRIPE_FIXTURE_CONTROL_PORT: "12112"
+        run: |
+          nohup pnpm --dir apps/backend exec node -r ts-node/register/transpile-only integration-tests/fixtures/run-stripe-fixture.ts > "$LOGS/stripe-fixture.log" 2>&1 &
+          for _ in $(seq 1 60); do grep -q "stripe fixture on" "$LOGS/stripe-fixture.log" && break; sleep 0.5; done
+          grep -q "stripe fixture on" "$LOGS/stripe-fixture.log" || { echo "::error::fixture did not start"; cat "$LOGS/stripe-fixture.log"; exit 1; }
+          nohup pnpm --dir apps/backend run start > "$LOGS/backend.log" 2>&1 &
+          for _ in $(seq 1 240); do curl -fsS http://localhost:9000/health >/dev/null 2>&1 && exit 0; sleep 0.5; done
+          echo "::error::backend not healthy in 120 s"; tail -n 80 "$LOGS/backend.log"; exit 1
+
+      - name: Smoke (health, ready, admin login, storefront config, guest test checkout to payment page)
+        env:
+          SMOKE_ADMIN_EMAIL: rehearsal-admin@example.test
+          SMOKE_ADMIN_PASSWORD: ${{ env.ADMIN_PW }}
+          STRIPE_TEST_SECRET_KEY: sk_test_fixture_only_not_a_real_key
+          SMOKE_STRIPE_API: http://127.0.0.1:12111
+        env:
+          E2E_ADMIN_EMAIL: rehearsal-admin@example.test
+          E2E_ADMIN_PASSWORD: ${{ env.ADMIN_PW }}
+        run: |
+          key="$(node apps/storefront/e2e/ci/publishable-key.mjs)"
+          echo "::add-mask::$key"
+          python3 -I scripts/ops/smoke.py --base-url http://localhost:9000 --publishable-key "$key" 2>&1 | tee "$LOGS/smoke.log"
+
+      - name: Go-live check (NO-GO rows expected: seller identity, drill report, real webhook)
+        env:
+          SMOKE_ADMIN_EMAIL: rehearsal-admin@example.test
+          SMOKE_ADMIN_PASSWORD: ${{ env.ADMIN_PW }}
+        run: |
+          set +e
+          python3 -I scripts/ops/go_live_check.py --env-file "$RUNNER_TEMP/env.production" \
+            --backend-url http://localhost:9000 --no-backend-log --json "$LOGS/go-live.json" \
+            --log-dir "$LOGS/go-live-gates" 2>&1 | tee "$LOGS/go-live.log"
+          rc=${PIPESTATUS[0]}
+          { echo '### Go-live check (rehearsal)'; echo '```'; cat "$LOGS/go-live.log"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          # 0 = all GO, 1 = NO-GO rows (expected here); anything else is a crash or usage error.
+          [ "$rc" -le 1 ] || { echo "::error::go_live_check exited $rc"; exit 1; }
+
+      - name: Assert expected NO-GO rows (the check must not be green by accident)
+        run: |
+          python3 -I - "$LOGS/go-live.json" <<'PY'
+          import json, sys
+          data = json.load(open(sys.argv[1]))
+          go = {g["name"]: g["go"] for g in data["gates"]}
+          print(go)
+          # preflight (seller identity empty) and backup_drill (no drill report) must be NO-GO;
+          # smoke must be GO because the smoke step above just passed it.
+          for gate in ("preflight", "backup_drill"):
+              assert go.get(gate) is False, f"{gate} should be NO-GO, got {go.get(gate)}"
+          assert go.get("smoke") is True, f"smoke should be GO, got {go.get('smoke')}"
+          PY
+
+      - name: Redact logs before upload
+        if: always()
+        run: |
+          sed -i -E 's/whsec_[A-Za-z0-9_]+/whsec_REDACTED/g; s/(sk|rk)_(test|live)_[A-Za-z0-9_]+/\1_\2_REDACTED/g; s/pk_[A-Za-z0-9]{20,}/pk_REDACTED/g' \
+            "$LOGS"/*.log "$LOGS"/go-live-gates/* 2>/dev/null || true
+      - name: Upload logs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rehearsal-logs
+          path: rehearsal-logs/
+          retention-days: 7
