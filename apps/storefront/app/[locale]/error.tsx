@@ -6,10 +6,12 @@ import { getDictionary } from "@/i18n"
 
 /** Unexpected errors. No error details are shown to the customer. */
 export default function ErrorPage({
-  retry,
+  unstable_retry: retry,
 }: {
   error: unknown
-  retry: () => void
+  // Next 16.2+ passes `unstable_retry` (re-fetches and re-renders the segment).
+  // The previous prop name `retry` never existed, so the button threw on click.
+  unstable_retry: () => void
 }) {
   const params = useParams<{ locale: string }>()
   const locale = isLocale(params?.locale) ? params.locale : defaultLocale
