@@ -120,6 +120,7 @@ function setup(
     createReturnRequest: jest.fn(async (i: unknown) => i),
     advanceReturn: jest.fn(async () => ({ id: "ret_1" })),
     hasPendingRefund: jest.fn(async () => false),
+    succeededRefundMinor: jest.fn(async () => 0),
     recordRiskAssessment: jest.fn(),
     linkRiskException: jest.fn(),
     ...(opts.service as Record<string, jest.Mock>),
@@ -1018,6 +1019,36 @@ describe("risk screening and supplier gate", () => {
         })
       )
     ).toMatchObject({ code: "order_not_found" })
+  })
+})
+
+describe("B185-03 supplier gate: a succeeded refund of ours blocks the purchase", () => {
+  const input = { order_id: "order_1", store_id: STORE }
+
+  it("blocks with refund_settled once our Stripe refund succeeded (Medusa records none)", async () => {
+    const succeededRefundMinor = jest.fn(async () => 1_000)
+    const t = setup({ service: { succeededRefundMinor } })
+    expect(
+      await fail(assertSupplierSubmissionAllowed(t.container, input))
+    ).toMatchObject({
+      code: "supplier_submission_blocked",
+      status: 409,
+      details: { reasons: ["refund_settled"] },
+    })
+    expect(succeededRefundMinor).toHaveBeenCalledWith("order_1", "eur")
+  })
+
+  it("fails closed when our refunds cannot be read", async () => {
+    const t = setup({
+      service: {
+        succeededRefundMinor: jest.fn(async () => {
+          throw new Error("db down")
+        }),
+      },
+    })
+    await expect(
+      assertSupplierSubmissionAllowed(t.container, input)
+    ).rejects.toThrow("db down")
   })
 })
 

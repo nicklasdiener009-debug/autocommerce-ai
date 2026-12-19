@@ -170,5 +170,13 @@ describe("supplier submission gate", () => {
     expect(
       supplierSubmissionBlockers({ order_status: "", has_pending_refund: true })
     ).toEqual(["order_status_unknown", "refund_pending"])
+    // B185-03: a succeeded refund of ours is money already back with the customer.
+    expect(
+      supplierSubmissionBlockers({
+        order_status: "pending",
+        has_pending_refund: false,
+        has_settled_refund: true,
+      })
+    ).toEqual(["refund_settled"])
   })
 })

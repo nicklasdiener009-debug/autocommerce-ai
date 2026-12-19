@@ -1344,12 +1344,19 @@ export async function assertSupplierSubmissionAllowed(
     has_pending_refund: await postPurchase(container).hasPendingRefund(
       input.order_id
     ),
+    // B185-03: our succeeded Stripe refunds are not in Medusa's refunds, so
+    // the supplier flow's captured-minus-refunded check misses them.
+    has_settled_refund:
+      (await postPurchase(container).succeededRefundMinor(
+        input.order_id,
+        facts.currency
+      )) > 0,
   })
   if (reasons.length > 0)
     throw new PostPurchaseError(
       "supplier_submission_blocked",
       409,
-      "the order is cancelled, has a cancellation request, is held for risk review or has a refund in progress",
+      "the order is cancelled, has a cancellation request, is held for risk review or has a refund in progress or already refunded",
       { reasons }
     )
 }

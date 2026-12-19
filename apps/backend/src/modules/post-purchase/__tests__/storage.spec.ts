@@ -988,6 +988,40 @@ moduleIntegrationTestRunner<PostPurchaseModuleService>({
         )
       })
 
+      it("B185-03 succeededRefundMinor sums only succeeded refunds of that currency", async () => {
+        const o = order()
+        expect(await service.succeededRefundMinor(o, "eur")).toBe(0)
+        await create(o, { amount_minor: 300 }) // requested: not money back yet
+        const s = await submitted(o, 1_000)
+        expect(await service.succeededRefundMinor(o, "EUR")).toBe(0)
+        await service.recordRefundOutcome({
+          refund_request_id: s.id,
+          store_id: STORE,
+          attempt: 1,
+          answer: {
+            source: "lookup",
+            lookup: {
+              kind: "found",
+              refund: {
+                id: "re_b185",
+                status: "succeeded",
+                amount_minor: 1_000,
+                currency: "eur",
+              },
+            },
+            now: new Date(),
+            settle_ms: 0,
+          },
+          actor: SYSTEM,
+        })
+        expect(await service.succeededRefundMinor(o, "EUR")).toBe(1_000)
+        expect(await service.succeededRefundMinor(o, "usd")).toBe(0)
+        expect(await service.succeededRefundMinor(order(), "eur")).toBe(0)
+        expect(
+          (await failure(service.succeededRefundMinor("bad id!", "eur"))).code
+        ).toBe("invalid_request")
+      })
+
       it("transition history is append-only in the database", async () => {
         const m = new Migration20261211182954({} as never, {} as never)
         await m.up()

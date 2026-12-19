@@ -9,6 +9,7 @@ export type SupplierGateReason =
   | "order_cancelled"
   | "order_status_unknown"
   | "refund_pending"
+  | "refund_settled"
   | "risk_review"
   | "cancellation_requested"
 
@@ -17,6 +18,12 @@ export function supplierSubmissionBlockers(input: {
   order_status: string | null | undefined
   order_canceled_at?: unknown
   has_pending_refund: boolean
+  /**
+   * B185-03: a refund of ours succeeded. Medusa never records it, so the
+   * supplier flow's captured-minus-refunded check cannot see it; money
+   * already went back to the customer, so a person decides.
+   */
+  has_settled_refund?: boolean
   /** The order is held in order_ops `risk_review` (an admin has not released it). */
   risk_review_open?: boolean
   /**
@@ -39,6 +46,7 @@ export function supplierSubmissionBlockers(input: {
     out.push("order_cancelled")
   }
   if (input.has_pending_refund) out.push("refund_pending")
+  if (input.has_settled_refund) out.push("refund_settled")
   if (input.risk_review_open) out.push("risk_review")
   if (input.cancellation_open) out.push("cancellation_requested")
   return out

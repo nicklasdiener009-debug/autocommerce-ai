@@ -1163,6 +1163,27 @@ class PostPurchaseModuleService extends MedusaService({
     return rows.length > 0
   }
 
+  /**
+   * B185-03: minor units our own Stripe refunds have paid back for the order
+   * in that currency (status `succeeded`). These refunds never reach Medusa
+   * (the provider's refundPayment stays disabled), so Medusa's
+   * `summary.refunded_total` and payment refunds stay 0: every reader of
+   * "money already refunded" adds this sum to Medusa's refunds.
+   */
+  @InjectManager()
+  async succeededRefundMinor(
+    order_id: string,
+    currency: string,
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<number> {
+    const sql = sharedContext.manager as unknown as Sql
+    const rows = await sql.execute(
+      `select coalesce(sum("amount_minor"), 0) as "total" from "refund_request" where "order_id" = ? and lower("currency") = lower(?) and "status" = 'succeeded' and "deleted_at" is null`,
+      [requireId(order_id, "order_id"), String(currency ?? "")]
+    )
+    return int(rows[0]?.total ?? 0)
+  }
+
   @InjectManager()
   async getRefund(
     refund_request_id: string,
