@@ -210,14 +210,16 @@ export type MarketActivationResult =
  * wave 2 caller persists the result and then calls `governance.confirm`.
  */
 export async function activateMarket(
-  market: MarketDefinition,
+  input: MarketDefinition,
   deps: {
     governance: GovernancePort
     actor: GovernanceActor
     idempotency_key: string
   }
 ): Promise<MarketActivationResult> {
-  if (!parseMarketDefinition(market)) {
+  // Keep the validated snapshot across the asynchronous governance decision.
+  const market = parseMarketDefinition(input)
+  if (!market) {
     return { ok: false, reason: "invalid_market_definition" }
   }
   if (!getTestMarket(market.code)) {
@@ -257,7 +259,7 @@ export async function activateMarket(
   }
   return {
     ok: true,
-    market: { ...structuredClone(market), status: "active" },
+    market: { ...market, status: "active" },
     authorization,
   }
 }

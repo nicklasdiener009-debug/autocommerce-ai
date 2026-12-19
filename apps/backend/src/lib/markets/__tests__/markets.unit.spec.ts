@@ -19,7 +19,7 @@ import {
 const actor = { type: "admin" as const, id: "user_test" }
 
 function fakeGovernance(
-  decision: Authorization
+  decision: Authorization | Promise<Authorization>
 ): GovernancePort & { calls: AuthorizeRequest[] } {
   const calls: AuthorizeRequest[] = []
   return {
@@ -142,6 +142,46 @@ describe("market activation guard", () => {
     )
     expect(paused).toMatchObject({ ok: true })
   })
+  it.each(["reviewed", "paused"] as const)(
+    "activates only the %s snapshot sent for approval",
+    async (status) => {
+      const m = { ...reviewed(), status }
+      const original = structuredClone(m)
+      let approve!: (decision: Authorization) => void
+      const gov = fakeGovernance(
+        new Promise<Authorization>((resolve) => {
+          approve = resolve
+        })
+      )
+      const pending = activateMarket(m, {
+        governance: gov,
+        actor,
+        idempotency_key: "mkt:nl:snapshot",
+      })
+      expect(gov.calls).toHaveLength(1)
+      m.code = "de"
+      m.consumer_policy_ref = PENDING_CONSUMER_POLICY
+      m.shipping.note = "changed"
+      m.supplier_eligibility.ships_to.push("de")
+      m.disclosures.push("unapproved")
+      approve({ decision: "allow", policy_version: "p1" })
+
+      const result = await pending
+      expect(gov.calls[0].params).toEqual({
+        code: original.code,
+        from_status: status,
+        definition_hash: marketDefinitionHash(original),
+      })
+      expect(result.ok).toBe(true)
+      if (!result.ok) return
+      expect(result.market).toEqual({ ...original, status: "active" })
+      expect(result.market.shipping).not.toBe(m.shipping)
+      expect(result.market.supplier_eligibility.ships_to).not.toBe(
+        m.supplier_eligibility.ships_to
+      )
+      expect(m.status).toBe(status)
+    }
+  )
   it("binds the approval to a canonical hash of the whole definition", () => {
     const m = reviewed()
     const h = marketDefinitionHash(m)
