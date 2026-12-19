@@ -1,4 +1,5 @@
 import { Modules } from "@medusajs/framework/utils"
+import { AREA_READERS } from "./sources-areas"
 import { buildState, type SourceRead } from "../../lib/commerce-ceo/state"
 import type {
   BusinessState,
@@ -249,8 +250,22 @@ export const READERS: Record<StateSource, SourceReader | null> = {
       "support.escalated_cases": await by("escalated"),
     }
   },
-  // No campaign module on main yet (PROMPT-013 wave 2-3): shown as unavailable.
-  campaigns: null,
+  // The other areas of section 40 (P011-08) live in sources-areas.ts.
+  campaigns: AREA_READERS.campaigns!,
+  stores: AREA_READERS.stores!,
+  markets: AREA_READERS.markets!,
+  products: AREA_READERS.products!,
+  suppliers: AREA_READERS.suppliers!,
+  inventory: AREA_READERS.inventory!,
+  revenue: AREA_READERS.revenue!,
+  costs: AREA_READERS.costs!,
+  refunds: AREA_READERS.refunds!,
+  profitability: AREA_READERS.profitability!,
+  system_health: AREA_READERS.system_health!,
+  budgets: AREA_READERS.budgets!,
+  approvals: AREA_READERS.approvals!,
+  risks: AREA_READERS.risks!,
+  objectives: AREA_READERS.objectives!,
 }
 
 function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {

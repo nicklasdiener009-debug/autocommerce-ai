@@ -170,11 +170,21 @@ medusaIntegrationTestRunner({
       for (const s of ["supplier_orders", "exceptions", "ledger", "support"])
         expect(by[s].status).toBe("available")
       expect(by.campaigns).toMatchObject({
-        status: "unavailable",
-        label: "unknown",
-        reason: "source_not_installed",
-        metrics: {},
+        status: "available",
+        label: "actual",
+        metrics: {
+          "marketing.active_campaigns": { value: 0, label: "actual" },
+        },
       })
+      // The other areas of section 40 are in the read model too: each one is
+      // either read (actual) or unknown with a reason, never silently zero.
+      for (const s of Object.values(by) as any[])
+        if (s.status === "unavailable") {
+          expect(s.label).toBe("unknown")
+          expect(s.metrics).toEqual({})
+          expect(typeof s.reason).toBe("string")
+        }
+      expect(r.data.state.sources).toHaveLength(20)
     })
 
     it("answers 404 store_not_found for a store that does not exist, on reads and writes (review M1)", async () => {
@@ -439,9 +449,10 @@ medusaIntegrationTestRunner({
       expect(r.status).toBe(201)
       const body = r.data.report.body
       expect(body.kind).toBe("daily")
+      expect(body.areas).toHaveLength(19)
       expect(
         body.state.sources.find((s: any) => s.source === "campaigns").label
-      ).toBe("unknown")
+      ).toBe("actual")
       expect(body.decisions.total).toBe(2)
       expect(body.cycles).toMatchObject({
         total: 1,

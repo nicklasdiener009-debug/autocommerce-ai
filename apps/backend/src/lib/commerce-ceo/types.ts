@@ -23,8 +23,51 @@ export const STATE_SOURCES = [
   "ledger",
   "support",
   "campaigns",
+  // The other 14 areas of section 40 (P011-08, IR-W2-255).
+  "stores",
+  "markets",
+  "products",
+  "suppliers",
+  "inventory",
+  "revenue",
+  "costs",
+  "refunds",
+  "profitability",
+  "system_health",
+  "budgets",
+  "approvals",
+  "risks",
+  "objectives",
 ] as const
 export type StateSource = (typeof STATE_SOURCES)[number]
+
+/**
+ * The 19 areas of the central business state (section 40) and the source
+ * that answers each. Fulfilment is the supplier order source, customer
+ * service the support source, operational exceptions the exceptions source.
+ */
+export const BUSINESS_AREAS = {
+  stores: "stores",
+  markets: "markets",
+  products: "products",
+  suppliers: "suppliers",
+  inventory: "inventory",
+  orders: "orders",
+  fulfilment: "supplier_orders",
+  customer_service: "support",
+  revenue: "revenue",
+  costs: "costs",
+  refunds: "refunds",
+  profitability: "profitability",
+  marketing: "campaigns",
+  operational_exceptions: "exceptions",
+  system_health: "system_health",
+  budgets: "budgets",
+  approvals: "approvals",
+  risks: "risks",
+  business_objectives: "objectives",
+} as const satisfies Record<string, StateSource>
+export type BusinessArea = keyof typeof BUSINESS_AREAS
 
 export type MetricDirection = "lower_is_better" | "higher_is_better"
 
@@ -60,6 +103,114 @@ export const METRICS = {
   "support.escalated_cases": {
     source: "support",
     direction: "lower_is_better",
+  },
+  "marketing.active_campaigns": {
+    source: "campaigns",
+    direction: "higher_is_better",
+  },
+  "marketing.awaiting_approval_campaigns": {
+    source: "campaigns",
+    direction: "lower_is_better",
+  },
+  "marketing.attention_campaigns": {
+    source: "campaigns",
+    direction: "lower_is_better",
+  },
+  "stores.publication_enabled": {
+    source: "stores",
+    direction: "higher_is_better",
+  },
+  "stores.restart_required": {
+    source: "stores",
+    direction: "lower_is_better",
+  },
+  "markets.localisation_missing_count": {
+    source: "markets",
+    direction: "lower_is_better",
+  },
+  "markets.localisation_machine_draft_count": {
+    source: "markets",
+    direction: "lower_is_better",
+  },
+  "products.published_count": {
+    source: "products",
+    direction: "higher_is_better",
+  },
+  "products.unpublished_count": {
+    source: "products",
+    direction: "lower_is_better",
+  },
+  "suppliers.active_count": {
+    source: "suppliers",
+    direction: "higher_is_better",
+  },
+  "suppliers.not_active_count": {
+    source: "suppliers",
+    direction: "lower_is_better",
+  },
+  "inventory.stale_stock_findings": {
+    source: "inventory",
+    direction: "lower_is_better",
+  },
+  "revenue.capture_entries_7d": {
+    source: "revenue",
+    direction: "higher_is_better",
+  },
+  "costs.supplier_cost_entries_7d": {
+    source: "costs",
+    direction: "higher_is_better",
+  },
+  "costs.stale_cost_findings": {
+    source: "costs",
+    direction: "lower_is_better",
+  },
+  "refunds.customer_refund_entries_7d": {
+    source: "refunds",
+    direction: "lower_is_better",
+  },
+  "refunds.supplier_refund_entries_7d": {
+    source: "refunds",
+    direction: "higher_is_better",
+  },
+  "refunds.chargeback_entries_7d": {
+    source: "refunds",
+    direction: "lower_is_better",
+  },
+  "profitability.orders_measured_7d": {
+    source: "profitability",
+    direction: "higher_is_better",
+  },
+  "profitability.loss_making_orders_7d": {
+    source: "profitability",
+    direction: "lower_is_better",
+  },
+  "system_health.store_misconfigured_findings": {
+    source: "system_health",
+    direction: "lower_is_better",
+  },
+  "system_health.high_findings": {
+    source: "system_health",
+    direction: "lower_is_better",
+  },
+  "budgets.configured_count": {
+    source: "budgets",
+    direction: "higher_is_better",
+  },
+  "budgets.over_limit_count": {
+    source: "budgets",
+    direction: "lower_is_better",
+  },
+  "approvals.pending_count": {
+    source: "approvals",
+    direction: "lower_is_better",
+  },
+  "risks.open_risk_review_count": {
+    source: "risks",
+    direction: "lower_is_better",
+  },
+  "objectives.active_count": {
+    source: "objectives",
+    direction: "higher_is_better",
   },
 } as const satisfies Record<
   string,

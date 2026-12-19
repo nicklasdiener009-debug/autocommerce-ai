@@ -143,6 +143,20 @@ describe("business state readers", () => {
       ledger: "source_timeout",
       support: "source_not_installed",
       campaigns: "source_not_installed",
+      stores: "source_not_installed",
+      markets: "source_not_installed",
+      products: "source_not_installed",
+      suppliers: "source_not_installed",
+      inventory: "source_error",
+      revenue: "source_timeout",
+      costs: "source_timeout",
+      refunds: "source_timeout",
+      profitability: "source_error",
+      system_health: "source_error",
+      budgets: "source_not_installed",
+      approvals: "source_not_installed",
+      risks: "source_error",
+      objectives: "source_not_installed",
     })
   })
 

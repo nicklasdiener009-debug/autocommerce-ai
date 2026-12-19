@@ -654,6 +654,11 @@ describe("operating cycle executor", () => {
       resolve: (k: string) => (k === "commerce_ceo" ? fakeCeo() : undefined),
     })
     const s = await d.readState(STORE, new Date(NOW))
-    expect(s.sources.every((x) => x.status === "unavailable")).toBe(true)
+    // Only the objectives source can read the fake module; the rest are not installed.
+    expect(
+      s.sources
+        .filter((x) => x.source !== "objectives")
+        .every((x) => x.status === "unavailable")
+    ).toBe(true)
   })
 })

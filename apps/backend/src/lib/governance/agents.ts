@@ -23,6 +23,20 @@ export const AGENT_INPUT_SOURCES = [
   "ledger",
   "support",
   "campaigns",
+  "stores",
+  "markets",
+  "products",
+  "suppliers",
+  "inventory",
+  "revenue",
+  "costs",
+  "refunds",
+  "profitability",
+  "system_health",
+  "budgets",
+  "approvals",
+  "risks",
+  "objectives",
 ] as const
 export type AgentInputSource = (typeof AGENT_INPUT_SOURCES)[number]
 

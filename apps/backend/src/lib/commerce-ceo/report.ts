@@ -1,5 +1,10 @@
 import { RULES_VERSION } from "./rules"
-import type { BusinessState, Label, ReportKind } from "./types"
+import {
+  BUSINESS_AREAS,
+  type BusinessState,
+  type Label,
+  type ReportKind,
+} from "./types"
 
 /**
  * Daily and weekly reports (6.8, brief deliverable 6). Pure. Every value
@@ -105,6 +110,18 @@ export function buildReport(input: ReportInput) {
         metrics: s.metrics,
       })),
     },
+    /** The 19 areas of section 40: which source answers, and whether it was readable. */
+    areas: Object.entries(BUSINESS_AREAS).map(([area, source]) => {
+      const s = input.state.sources.find((x) => x.source === source)
+      return {
+        area,
+        source,
+        status: s?.status ?? "unavailable",
+        label: s?.label ?? "unknown",
+        observed_at: s?.observed_at ?? null,
+        ...(s?.reason ? { reason: s.reason } : {}),
+      }
+    }),
     decisions: {
       total: input.decisions_total,
       listed: items.length,
