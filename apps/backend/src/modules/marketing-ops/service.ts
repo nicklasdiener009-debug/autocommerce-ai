@@ -303,9 +303,9 @@ const toCampaign = (r: any): CampaignRow => ({
   end_day: r.end_day,
   creative_ids: json(r.creative_ids),
   audience: json(r.audience) ?? null,
-  attempts: json(r.attempts) ?? [],
+  attempts: list(json(r.attempts)),
   governance_seq: num(r.governance_seq),
-  budget_versions: json(r.budget_versions) ?? [],
+  budget_versions: list(json(r.budget_versions)),
   last_reconcile: json(r.last_reconcile) ?? null,
   approval_request_id: r.approval_request_id ?? null,
   reviewed_by: r.reviewed_by ?? null,
@@ -315,6 +315,15 @@ const toCampaign = (r: any): CampaignRow => ({
   status_changed_at: new Date(r.status_changed_at),
   created_at: new Date(r.created_at),
 })
+/**
+ * A stored jsonb list that is not an array (a hand-edited or corrupt row)
+ * reads as empty, so one bad campaign row cannot 500 attribution or
+ * recommendations for the whole store (B137-08). Spend then counts as not
+ * complete, never as confirmed.
+ */
+function list<T>(v: unknown): T[] {
+  return Array.isArray(v) ? (v as T[]) : []
+}
 const toEvent = (r: any): CampaignEventRow => ({
   id: r.id,
   campaign_id: r.campaign_id,
@@ -1222,7 +1231,7 @@ class MarketingOpsModuleService extends MedusaService({
     }))
   }
 
-  /** Suppresses a subject (idempotent: the first reason stays). */
+  /** Suppresses a subject (idempotent: the first reason stays, except that a hard bounce upgrades it). */
   @InjectTransactionManager()
   async suppress(
     store_id: string,
@@ -1251,7 +1260,10 @@ class MarketingOpsModuleService extends MedusaService({
     const rows = await sql.execute(
       `insert into "marketing_suppression" ("id", "store_id", "subject_key", "reason", "recorded_by", "recorded_at")
        values (?, ?, ?, ?, ?, now())
-       on conflict ("store_id", "subject_key") where "deleted_at" is null do nothing returning "id"`,
+       on conflict ("store_id", "subject_key") where "deleted_at" is null
+       do update set "reason" = excluded."reason", "recorded_by" = excluded."recorded_by", "recorded_at" = excluded."recorded_at"
+       where excluded."reason" = 'hard_bounce' and "marketing_suppression"."reason" <> 'hard_bounce'
+       returning "id", (xmax = 0) as "inserted"`,
       [
         generateEntityId(undefined, "msup"),
         store,
@@ -1260,7 +1272,9 @@ class MarketingOpsModuleService extends MedusaService({
         `${actor.type}:${actor.id}`,
       ]
     )
-    return { created: rows.length > 0 }
+    // A hard bounce upgrades an older, weaker reason (M2, IR-W2-102): order
+    // mail must stop for a dead address; other reasons keep the first one.
+    return { created: rows.length > 0 && rows[0].inserted === true }
   }
 
   /** Unsubscribe: suppression and consent withdrawal in one transaction. */
@@ -1324,6 +1338,24 @@ class MarketingOpsModuleService extends MedusaService({
       for (const r of rows) out.add(r.subject_key)
     }
     return out
+  }
+
+  /** True when this subject is suppressed for a hard bounce in this store. */
+  @InjectManager()
+  async isHardBounced(
+    store_id: string,
+    subject_key: string,
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<boolean> {
+    const store = requireId(store_id, "store_id")
+    const subject = check(subjectKeySchema, subject_key, "subject_key")
+    const sql = sharedContext.manager as unknown as Sql
+    const rows = await sql.execute(
+      `select 1 from "marketing_suppression" where "store_id" = ? and "subject_key" = ?
+       and "reason" = 'hard_bounce' and "deleted_at" is null limit 1`,
+      [store, subject]
+    )
+    return rows.length > 0
   }
 
   // ----- provider conversions ----------------------------------------------------

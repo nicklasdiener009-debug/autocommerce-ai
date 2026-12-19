@@ -18,6 +18,13 @@ import {
 import { updateInventoryLevelsWorkflow } from "@medusajs/medusa/core-flows"
 import sweep from "../../src/jobs/supplier-stock-release-sweep"
 import { SUPPLIER_OFFER_MODULE } from "../../src/modules/supplier-offer"
+import { SUPPLIER_ORDER_MODULE } from "../../src/modules/supplier-order"
+import { SimulationSupplierOrderConnector } from "../../src/lib/supplier-orders/simulation"
+import { releaseShippedReservations } from "../../src/lib/supplier-orders/release-shipped"
+import { reReserveRoutedLines } from "../../src/lib/supplier-orders/release-cancelled"
+import supplierShipmentRelease, {
+  config as shipmentReleaseConfig,
+} from "../../src/subscribers/supplier-shipment-release"
 
 const NOW_ISO = "2026-12-12T23:59:00.000Z"
 import type {
@@ -801,6 +808,228 @@ medusaIntegrationTestRunner({
       expect(await sweep(container)).toEqual({ lowered: 1, failed: 0 })
       expect(await itemLevel(vid)).toMatchObject({ stocked: 0, reserved: 0 })
       expect(await sweep(container)).toEqual({ lowered: 0, failed: 0 })
+    })
+
+    /** B157-03: a paid order of one supplier variant, bought and shipped by the supplier. */
+    async function supplierShippedOrder(vid: string, n: number) {
+      const orders = container.resolve(Modules.ORDER) as any
+      const order = await orders.createOrders({
+        currency_code: "eur",
+        email: `b15703-${n}@example.test`,
+        items: [
+          { title: "B157-03", quantity: 1, unit_price: 10, variant_id: vid },
+        ],
+      })
+      const full = await orders.retrieveOrder(order.id, {
+        relations: ["items"],
+      })
+      const lineId = full.items[0].id as string
+      // completeCart reserves the line under the item lock (as checkout does).
+      await container.resolve(Modules.INVENTORY).createReservationItems([
+        {
+          inventory_item_id: (await itemLevel(vid)).item,
+          location_id: seed.stock_location_id,
+          quantity: 1,
+          line_item_id: lineId,
+        },
+      ])
+      const so = container.resolve(SUPPLIER_ORDER_MODULE) as any
+      const store_id = "store_b15703"
+      const created = await so.createFromRouting({
+        order_id: order.id,
+        store_id,
+        destination_country: "NL",
+        currency: "eur",
+        routing: {
+          status: "routed",
+          groups: [
+            {
+              supplier_id: SUP,
+              lines: [
+                {
+                  order_line_id: lineId,
+                  supplier_variant_ref: `REF-${n}`,
+                  quantity: 1,
+                  expected_cost_minor: 500,
+                  currency: "eur",
+                },
+              ],
+            },
+          ],
+        },
+        order_lines: [{ order_line_id: lineId, variant_id: vid }],
+        connectors: { [SUP]: { id: "simulation", kind: "simulation" } },
+        actor: { type: "admin", id: "user_b15703" },
+      })
+      const soId = created.supplier_orders[0].id as string
+      const claim = await so.claimSubmission({
+        supplier_order_id: soId,
+        store_id,
+        worker_id: "worker_b15703",
+        actor: { type: "system", id: "supplier_order_submit" },
+      })
+      await so.markSent({
+        submission_id: claim.submission.id,
+        store_id,
+        authorization: { decision: "allow", policy_version: "test-v1" },
+        send_lease_ms: 60_000,
+      })
+      const ack = await new SimulationSupplierOrderConnector().createOrder(
+        claim.request,
+        { idempotency_key: claim.order.idempotency_key, timeout_ms: 1000 }
+      )
+      await so.recordSubmissionOutcome({
+        submission_id: claim.submission.id,
+        store_id,
+        outcome: { kind: "accepted", ack },
+      })
+      const read = await so.getSupplierOrder(soId, store_id)
+      expect(read.status).toBe("accepted")
+      const ship = (status: string, ref: string) =>
+        so.recordShipment({
+          supplier_order_id: soId,
+          store_id,
+          source: "supplier",
+          observed_at: new Date().toISOString(),
+          external_shipment_ref: ref,
+          status,
+          items: [{ supplier_order_item_id: read.items[0].id, quantity: 1 }],
+        })
+      return { order_id: order.id as string, lineId, store_id, ship, soId }
+    }
+
+    /** Runs the real subscriber for the events a service call returned. */
+    async function deliver(events: any[]) {
+      for (const data of events)
+        if (
+          ([] as string[])
+            .concat(shipmentReleaseConfig.event)
+            .includes(data.type)
+        )
+          await supplierShipmentRelease({
+            event: { name: data.type, data },
+            container,
+          } as any)
+    }
+
+    it("B157-03 (G2): a supplier parcel consumes the line's reservation; sellable stock stays stable over 3 orders", async () => {
+      const [a] = [...variantOf.keys()]
+      const vid = variantOf.get(a)!
+      // Supplier has 10: the sync writes stocked 10.
+      await sync.stock.applyStock(
+        SUP,
+        [obs(a, { quantity: 10, source_sequence: "b15703" })],
+        run
+      )
+      expect(await itemLevel(vid)).toMatchObject({ stocked: 10, reserved: 0 })
+      for (let n = 1; n <= 3; n++) {
+        const o = await supplierShippedOrder(vid, n)
+        expect(await itemLevel(vid)).toMatchObject({ stocked: 10, reserved: 1 })
+        const parcel = await o.ship("in_transit", `B15703-${n}`)
+        // Before B157-03 nothing consumed it: reserved grew 1, 2, 3 and
+        // sellable stock shrank 9, 8, 7 although the supplier still had 10.
+        const before = await itemLevel(vid)
+        console.log(
+          `B157-03 evidence: order ${n} shipped, before release stocked ${before.stocked} reserved ${before.reserved}`
+        )
+        expect(before.reserved).toBe(1)
+        await deliver(parcel.events)
+        const after = await itemLevel(vid)
+        expect(after).toMatchObject({ stocked: 10, reserved: 0 })
+        expect(after.stocked - after.reserved).toBe(10)
+        // Replay of the same parcel event and a second (delivered) event: no-op.
+        await deliver(parcel.events)
+        const again = await o.ship("in_transit", `B15703-${n}`)
+        expect(again.created).toBe(false)
+        const consumed = await releaseShippedReservations(
+          container,
+          o.store_id,
+          o.order_id
+        )
+        expect(consumed).toEqual([])
+        expect(await itemLevel(vid)).toMatchObject({ stocked: 10, reserved: 0 })
+        const rows = await container
+          .resolve(Modules.INVENTORY)
+          .listReservationItems({ line_item_id: o.lineId })
+        expect(rows).toHaveLength(0)
+      }
+    })
+
+    it("B157-03: a cancel that already released the reservation leaves the parcel nothing to consume", async () => {
+      const [, b] = [...variantOf.keys()]
+      const vid = variantOf.get(b)!
+      await sync.stock.applyStock(
+        SUP,
+        [obs(b, { quantity: 4, source_sequence: "b15703c" })],
+        run
+      )
+      const o = await supplierShippedOrder(vid, 9)
+      // The order is cancelled first (Medusa deletes its reservations).
+      await container
+        .resolve(Modules.INVENTORY)
+        .deleteReservationItemsByLineItem([o.lineId])
+      await reconcileReleasedStock(container, [vid])
+      const cancelled = await itemLevel(vid)
+      expect(cancelled.reserved).toBe(0)
+      const parcel = await o.ship("pending", "B15703-C")
+      await deliver(parcel.events)
+      expect(await itemLevel(vid)).toEqual(cancelled)
+    })
+
+    it("IR-W2-175 M1: a parcel never takes units from our own location; a re-route re-reserves at the supplier location", async () => {
+      const [a] = [...variantOf.keys()]
+      const vid = variantOf.get(a)!
+      await sync.stock.applyStock(
+        SUP,
+        [obs(a, { quantity: 6, source_sequence: "b15703m1" })],
+        run
+      )
+      const inventory = container.resolve(Modules.INVENTORY) as any
+      const { item } = await itemLevel(vid)
+      const [own] = await container
+        .resolve(Modules.STOCK_LOCATION)
+        .createStockLocations([{ name: "b15703-own-warehouse" }])
+      await inventory.createInventoryLevels([
+        { inventory_item_id: item, location_id: own.id, stocked_quantity: 5 },
+      ])
+      const ownLevel = async () => {
+        const [l] = await inventory.listInventoryLevels({
+          inventory_item_id: item,
+          location_id: own.id,
+        })
+        return {
+          stocked: Number(l.stocked_quantity),
+          reserved: Number(l.reserved_quantity),
+        }
+      }
+      const o = await supplierShippedOrder(vid, 30)
+      // Released after a supplier cancel, then re-routed: the re-reserve
+      // holds the line at the supplier location, not at our own stock.
+      await inventory.deleteReservationItemsByLineItem([o.lineId])
+      expect(await reReserveRoutedLines(container, o.store_id, o.soId)).toEqual(
+        [o.lineId]
+      )
+      const [again] = await inventory.listReservationItems({
+        line_item_id: o.lineId,
+      })
+      expect(again.location_id).toBe(seed.stock_location_id)
+      // A reservation at our own location (as before the fix): the parcel
+      // consumes it but our own stock keeps its 5 units.
+      await inventory.deleteReservationItemsByLineItem([o.lineId])
+      await inventory.createReservationItems([
+        {
+          inventory_item_id: item,
+          location_id: own.id,
+          quantity: 1,
+          line_item_id: o.lineId,
+        },
+      ])
+      expect(await ownLevel()).toEqual({ stocked: 5, reserved: 1 })
+      const supplierBefore = await itemLevel(vid)
+      const parcel = await o.ship("in_transit", "B15703-M1")
+      await deliver(parcel.events)
+      expect(await ownLevel()).toEqual({ stocked: 5, reserved: 0 })
+      expect(await itemLevel(vid)).toEqual(supplierBefore)
     })
 
     it("price-alert decisions are atomic on the real database (M3)", async () => {

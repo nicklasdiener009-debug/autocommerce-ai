@@ -8,6 +8,8 @@ import {
 } from "../../lib/ops/exception-port"
 import { pauseCheck } from "../../lib/ops/pause-guard"
 import { STORE_LAUNCH_MODULE } from "../store-launch/setup"
+import { MARKETING_OPS_MODULE } from "../marketing-ops"
+import { consentHashKey, subjectKey } from "../../lib/marketing-ops/consent"
 import { AC_NOTIFICATIONS_MODULE } from "."
 import { prepareCustomer, statusLinkFor } from "./customer-container"
 import type { StatusLinkFn } from "./customer-container"
@@ -80,6 +82,75 @@ export function messagePauseCheck(container: {
       }
     }
     return isPaused({ action, store_id })
+  }
+}
+
+/**
+ * Hard-bounce check for customer mail (B115-01): the store is resolved from
+ * the order's sales channel as for pauses; no store, no marketing-ops module
+ * or any failure answers false (the mail is sent).
+ */
+export function hardBounceCheck(container: {
+  resolve: (key: string) => unknown
+}): (to: string, s: { sales_channel_id: string | null }) => Promise<boolean> {
+  return async (to, { sales_channel_id }) => {
+    if (!sales_channel_id) return false
+    const key = consentHashKey()
+    if (!key) return false
+    const stores = container.resolve(STORE_LAUNCH_MODULE) as StoreByChannel & {
+      getStore?(id: string): Promise<{ id: string }>
+    }
+    const store_id =
+      (await stores.findStoreByChannel(sales_channel_id))?.id ??
+      // Same fallback as the pause check: a scope id may already be a store
+      // id. B132-08 (IR-W2-102 L4): a Medusa sales channel id (sc_...) is
+      // never a store id, so it is not looked up as one.
+      (stores.getStore && !sales_channel_id.startsWith("sc_")
+        ? (await stores.getStore(sales_channel_id).catch(() => null))?.id
+        : null) ??
+      null
+    if (!store_id) return false
+    const ops = container.resolve(MARKETING_OPS_MODULE) as {
+      isHardBounced(store: string, subject: string): Promise<boolean>
+    }
+    return ops.isHardBounced(store_id, subjectKey(store_id, to, key))
+  }
+}
+
+/**
+ * Opens one `governance_denied` exception (reason customer_message_undeliverable)
+ * for customer mail skipped because the recipient hard-bounced, so an operator
+ * contacts the customer another way (IR-W2-102 M1). Identifiers only. Throws
+ * when it cannot open it (dispatch then retries the row).
+ */
+export function hardBouncedException(container: {
+  resolve: (key: string) => unknown
+}): (
+  row: { id: string; template: string; subject_id: string; created_at?: Date },
+  s: { action: string; sales_channel_id: string | null }
+) => Promise<void> {
+  return async (row, { action, sales_channel_id }) => {
+    const port = container.resolve(EXCEPTION_PORT_KEY) as ExceptionPort
+    const store = sales_channel_id
+      ? await (
+          container.resolve(STORE_LAUNCH_MODULE) as StoreByChannel
+        ).findStoreByChannel(sales_channel_id)
+      : null
+    await port.open({
+      kind: "governance_denied",
+      severity: "medium",
+      store_id: store?.id ?? "global",
+      order_id: row.template === ORDER_CONFIRMATION ? row.subject_id : null,
+      subject_type: "notification_dispatch",
+      subject_id: row.id,
+      dedupe_key: `notification-hard-bounced:${row.id}`,
+      reason_code: "customer_message_undeliverable",
+      evidence: { dispatch_id: row.id, template: row.template, action },
+      responsible_role: "operations",
+      recommended_action: "contact_customer_manually",
+      retry_eligible: false,
+      approval_required: false,
+    })
   }
 }
 
@@ -389,6 +460,8 @@ export function dispatchDeps(container: MedusaContainer): DispatchDeps {
       markDeferred: (id, a, r, at) => store.markDeferred(id, a, r, at),
     },
     isPaused: messagePauseCheck(container as never),
+    isHardBounced: hardBounceCheck(container as never),
+    onHardBounced: hardBouncedException(container as never),
     onPauseExpired: pauseExpiredException(container as never),
     onFailed: mailFailedException(container as never),
     prepare: async (template, subjectId) => {

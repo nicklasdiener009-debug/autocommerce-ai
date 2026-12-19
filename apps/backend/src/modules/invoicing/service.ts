@@ -152,6 +152,15 @@ class InvoicingModuleService extends MedusaService({
         [input.original_invoice_id, input.store_id, input.order_id]
       )
       if (!orig[0]) throw notFound()
+      // A credit note continues the sequence of the seller that issued the
+      // invoice; another key would split one legal entity's numbers.
+      if (orig[0].seller_key !== input.seller_key) {
+        throw new InvoiceError(
+          "invalid_credit_note",
+          400,
+          "the credit note seller differs from the invoice seller"
+        )
+      }
       const prior = await sql.execute(
         `select * from "ac_invoice" where "original_invoice_id" = ? and "deleted_at" is null order by "number"`,
         [input.original_invoice_id]

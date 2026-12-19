@@ -1,4 +1,8 @@
 import {
+  EMAIL_EVENTS_PATH,
+  emailEventsRateLimit,
+} from "./hooks/email-events/route"
+import {
   authenticate,
   defineMiddlewares,
   type MedusaNextFunction,
@@ -77,7 +81,10 @@ import {
   storesAdminRateLimit,
 } from "./admin/ac/launch/shared"
 import { requestIdMiddleware } from "../lib/request-context"
-import { refuseStoreCartPromotion } from "./guards/promotion-price-floor"
+import {
+  refuseStoreCartPromoCodesInBody,
+  refuseStoreCartPromotion,
+} from "./guards/promotion-price-floor"
 import { clientIpKey, envInt, rateLimit } from "../lib/rate-limit"
 import { preReleaseCancelStock } from "./guards/stock-release-cancel"
 import { orderMoneyLock } from "./guards/order-money-lock"
@@ -453,6 +460,15 @@ export default defineMiddlewares({
       matcher: `${MEASUREMENT_PATH}/*`,
       middlewares: [measurementAdminRateLimit],
     },
+    // Mail provider bounce and complaint events (B115-01): the route checks
+    // the signature over the raw body.
+    {
+      method: ["POST"],
+      matcher: EMAIL_EVENTS_PATH,
+      bodyParser: { preserveRawBody: true },
+      // B132-08 (IR-W2-102 L3): per-IP limit before the HMAC work.
+      middlewares: [emailEventsRateLimit],
+    },
     // Stripe webhook body parser (B115-05): raw bytes for the signature and
     // an explicit 1 MB limit. A STATIC entry, so it wins Medusa's body-parser
     // lookup over core's own "/hooks/payment/:provider" entry (IR-W2-113 M2).
@@ -729,6 +745,12 @@ export default defineMiddlewares({
       matcher: "/store/carts/:id/promotions",
       middlewares: [refuseStoreCartPromotion],
     },
+    // B133-01: promo_codes in the create and update bodies would bypass it.
+    ...["/store/carts", "/store/carts/:id"].map((matcher) => ({
+      method: ["POST" as const],
+      matcher,
+      middlewares: [refuseStoreCartPromoCodesInBody],
+    })),
     // Line quantity 1 to 10.
     {
       method: ["POST"],

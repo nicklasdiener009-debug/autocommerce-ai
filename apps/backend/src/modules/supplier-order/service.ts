@@ -2337,7 +2337,8 @@ class SupplierOrderModuleService extends MedusaService({
     // while the customer may be refunded. Never silent: an owner exception.
     // Covers the IR-W2-99 M1 case too (B136-03 DEC M1, IR-W2-174): any parcel on
     // a cancellation_requested/cancelled order opens this one exception and
-    // holds refunds via refund-hold.ts.
+    // holds refunds via refund-hold.ts (fail safe, also for a never-bought
+    // local cancel; supersedes B156-01's bought-only rule).
     if (shipmentCancelConflict(order.status))
       exceptions.push(
         exceptionFor(next, "cancellation_conflict", "shipment_after_cancel")

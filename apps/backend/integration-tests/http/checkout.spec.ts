@@ -735,6 +735,43 @@ medusaIntegrationTestRunner({
         ).toBe(200)
       })
 
+      it("B135-03: throttles start per buyer e-mail (hashed key) across carts", async () => {
+        const saved = process.env.START_EMAIL_RATE_LIMIT
+        process.env.START_EMAIL_RATE_LIMIT = "2"
+        try {
+          const email = `velocity-${Date.now()}@example.test`
+          const carts: string[] = []
+          for (let i = 0; i < 3; i++) {
+            const id = await readyCart()
+            expect((await post(`/store/carts/${id}`, { email })).status).toBe(
+              200
+            )
+            carts.push(id)
+          }
+          expect((await start(carts[0])).status).toBe(200)
+          expect((await start(carts[1])).status).toBe(200)
+          const over = await start(carts[2])
+          expect(over.status).toBe(429)
+          expect(over.data).toEqual({
+            code: "rate_limited",
+            message: "Too many requests",
+          })
+          // Another buyer is not affected.
+          const other = await readyCart()
+          expect(
+            (
+              await post(`/store/carts/${other}`, {
+                email: `other-${Date.now()}@example.test`,
+              })
+            ).status
+          ).toBe(200)
+          expect((await start(other)).status).toBe(200)
+        } finally {
+          if (saved === undefined) delete process.env.START_EMAIL_RATE_LIMIT
+          else process.env.START_EMAIL_RATE_LIMIT = saved
+        }
+      })
+
       it("throttles start per cart: the 11th call in a minute is 429 (B-04)", async () => {
         const cartId = await readyCart()
         for (let i = 0; i < 10; i++) {

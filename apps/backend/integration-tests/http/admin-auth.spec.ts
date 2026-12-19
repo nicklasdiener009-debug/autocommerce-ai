@@ -119,6 +119,11 @@ medusaIntegrationTestRunner({
       ).toBe(200)
     })
 
+    it("lets the dashboard read Medusa's public feature flags before login, nothing else (B171-13)", async () => {
+      expect((await api.get("/admin/feature-flags", ok)).status).toBe(200)
+      expect((await api.get("/admin/orders", ok)).status).toBe(401)
+    })
+
     it("audit-logs every admin write with identifiers only", async () => {
       const logger = container.resolve(ContainerRegistrationKeys.LOGGER) as {
         info: (m: string) => void

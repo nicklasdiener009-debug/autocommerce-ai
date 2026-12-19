@@ -35,6 +35,7 @@ jest.mock("../../lib/store-pricing/price-floor", () => ({
 // (lib/checkout/__tests__/store-active.unit.spec.ts); here every store is open.
 jest.mock("../../lib/checkout/store-active", () => ({
   assertStoreActive: jest.fn(async () => undefined),
+  assertCartInStoreMarket: jest.fn(async () => undefined),
 }))
 jest.mock("@medusajs/medusa/core-flows", () => ({
   createPaymentCollectionForCartWorkflow: () => ({
@@ -164,6 +165,7 @@ type World = {
   record: any
   logger: Record<string, jest.Mock>
   orderAccess: Record<string, jest.Mock>
+  promotion?: unknown
 }
 
 let world: World
@@ -214,6 +216,7 @@ function req(cartId = CART, ip = "203.0.113.9") {
       execute: async (_k: string, fn: () => Promise<unknown>) => fn(),
     },
     [ORDER_ACCESS_MODULE]: world.orderAccess,
+    [Modules.PROMOTION]: world.promotion,
   }
   return {
     params: { cart_id: cartId },
@@ -249,6 +252,8 @@ beforeAll(() => {
   delete process.env.REDIS_URL
   process.env.START_RATE_LIMIT = "100000"
   process.env.START_IP_RATE_LIMIT = "100000"
+  // B135-03 per-buyer limiter: same e-mail across the whole spec, so lift it like the others
+  process.env.START_EMAIL_RATE_LIMIT = "100000"
 })
 
 afterAll(async () => {
@@ -590,12 +595,12 @@ describe("start: validation codes", () => {
         [{ id: "so_1" }],
       ],
       [
-        "a geo zone without a country code",
+        "a zone entry without a country",
         validCart(),
         undefined,
         "no_shipping_method",
         "The shipping method is not available for this country",
-        [{ id: "so_1", service_zone: { geo_zones: [{}] } }],
+        [{ id: "so_1", service_zone: { geo_zones: [null, {}] } }],
       ],
       [
         "an unknown shipping option",
@@ -1269,6 +1274,25 @@ describe("start: Stripe and workflow failures", () => {
 })
 
 describe("start: rate limits", () => {
+  it("per buyer e-mail: 429 and a log line without the address (B135-03)", async () => {
+    process.env.START_EMAIL_RATE_LIMIT = "1"
+    try {
+      const a = "cart_01ARZ3NDEKTSV4RRFFQ69G5FB1"
+      const b = "cart_01ARZ3NDEKTSV4RRFFQ69G5FB2"
+      const email = "velocity-buyer@example.com"
+      setup([validCart({ id: a, email })])
+      expect((await start(a)).code).toBe(200)
+      setup([validCart({ id: b, email })])
+      const r = await start(b)
+      expect(r.code).toBe(429)
+      const warned = world.logger.warn.mock.calls.flat().join("\n")
+      expect(warned).toContain("start.buyer_velocity")
+      expect(warned).not.toContain("example.com")
+    } finally {
+      process.env.START_EMAIL_RATE_LIMIT = "100000"
+    }
+  })
+
   it("per cart: 429 with Retry-After once the limit is used", async () => {
     process.env.START_RATE_LIMIT = "1"
     try {
@@ -1332,5 +1356,43 @@ describe("start: missing request context", () => {
     const r = res()
     await POST(q, r)
     expect(r.code).toBe(200)
+  })
+})
+
+describe("start: promotion usage limit (B126-02)", () => {
+  const withPromo = () =>
+    validCart({
+      items: [
+        {
+          id: "item_1",
+          quantity: 1,
+          variant_id: "variant_1",
+          unit_price: 12.95,
+          adjustments: [{ code: "TENOFF", amount: 1 }],
+        },
+      ],
+    })
+  const promotion = (limit: number, used: number) => ({
+    listPromotions: jest.fn(async () => [
+      { id: "promo_1", code: "TENOFF", limit, used, campaign: null },
+    ]),
+    listCampaignBudgetUsages: jest.fn(async () => []),
+  })
+
+  it("refuses a promotion with no room left before any payment page", async () => {
+    setup([withPromo()])
+    world.promotion = promotion(1, 1)
+    const r = await start()
+    expect(r.code).toBe(409)
+    expect(r.body.code).toBe("promotion_limit_reached")
+    expect(world.orderAccess.rotateToken).not.toHaveBeenCalled()
+    const info = world.logger.info.mock.calls.flat().join("\n")
+    expect(info).toContain("start.promotion_limit_reached")
+  })
+
+  it("lets a promotion with room through", async () => {
+    setup([withPromo()])
+    world.promotion = promotion(2, 1)
+    expect((await start()).code).toBe(200)
   })
 })

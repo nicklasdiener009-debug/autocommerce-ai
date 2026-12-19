@@ -601,32 +601,27 @@ medusaIntegrationTestRunner({
       for (const r of res) expect(r.status).toBe(200)
       await settledOrderCount(sessions.map((s) => s.cartId))
 
+      // Decision F1 (B126-02): a paid order is honoured at the price paid;
+      // the limit is raised by exactly the overrun and the overrun recorded
+      // for the promotion_overrun alert. Never a silent loss or a refund.
       const [promotion] = await container
         .resolve(Modules.PROMOTION)
         .listPromotions({ code })
-      expect(Number(promotion.used ?? 0)).toBeLessThanOrEqual(2)
-
       let discounted = 0
-      let refused = 0
       for (const s of sessions) {
         const order = await orderFor(s.cartId)
-        if (order) {
-          expect(cents(order.total)).toBe(stripe.mustGet(s.csId).amount_total)
-          if (Number(order.discount_total) > 0) discounted++
-        } else {
-          // Paid with a discount the promotion could no longer give: held
-          // for a human (refund or honour), never a silent loss.
-          const state = await statusNow(s.orderRef, s.token)
-          expect(state).toBe("needs_attention")
-          expect((await accessRecord(s.cartId)).attention_reason).toBe(
-            "unreconciled"
-          )
-          refused++
-        }
+        expect(order).toBeTruthy()
+        expect(cents(order.total)).toBe(stripe.mustGet(s.csId).amount_total)
+        if (Number(order.discount_total) > 0) discounted++
       }
-      expect(discounted).toBeLessThanOrEqual(2)
-      expect(discounted).toBe(Number(promotion.used ?? 0))
-      expect(discounted + refused).toBe(sessions.length)
+      expect(discounted).toBe(sessions.length)
+      expect(Number(promotion.used ?? 0)).toBe(discounted)
+      // Usage never exceeds the (raised) limit, and the limit was raised by
+      // no more than the overrun.
+      expect(Number(promotion.used)).toBeLessThanOrEqual(
+        Number(promotion.limit)
+      )
+      expect(Number(promotion.limit)).toBe(Math.max(2, sessions.length))
       // The race is real: more carts paid than the limit allowed.
       expect(sessions.length).toBeGreaterThan(2)
     })

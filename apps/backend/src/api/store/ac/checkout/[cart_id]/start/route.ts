@@ -50,6 +50,15 @@ import {
   evaluatePriceFloor,
   loadPriceFloorInput,
 } from "../../../../../../lib/store-pricing/price-floor"
+import {
+  PROMOTION_LIMIT_CART_FIELDS,
+  PROMOTION_LIMIT_CODE,
+  PROMOTION_LIMIT_MESSAGE,
+  cartUsageActions,
+  cartUsageContext,
+  overrunEvidence,
+} from "../../../../../../lib/checkout/promotion-limit"
+import { overrunNeeds } from "../../../../../../lib/checkout/promotion-overrun"
 import { reuseCandidate, reuseRefusal } from "../../../session-reuse"
 import {
   CART_ID_PATTERN,
@@ -64,8 +73,16 @@ import {
   emailSchema,
   sameAddress,
 } from "../../../validation"
-import { startCartLimiter, startIpLimiter } from "../../../rate-limits"
-import { assertStoreActive } from "../../../../../../lib/checkout/store-active"
+import {
+  startCartLimiter,
+  buyerEmailKey,
+  startEmailLimiter,
+  startIpLimiter,
+} from "../../../rate-limits"
+import {
+  assertCartInStoreMarket,
+  assertStoreActive,
+} from "../../../../../../lib/checkout/store-active"
 import { resolveReturnBase, StoreReturnUrlError } from "../../return-url"
 import {
   checkLimit,
@@ -120,6 +137,7 @@ async function loadCart(query: Query, cartId: string) {
         ...BINDING_CART_FIELDS,
         ...PRICING_CART_FIELDS,
         ...PRICE_FLOOR_CART_FIELDS,
+        ...PROMOTION_LIMIT_CART_FIELDS,
       ]),
     ],
     filters: { id: cartId },
@@ -375,6 +393,14 @@ async function repriceCart(scope: MedusaRequest["scope"], cart: any) {
   })
 }
 
+/** Thrown inside the cart lock when the buyer's e-mail is over its start limit. */
+class BuyerVelocityError extends Error {
+  constructor(readonly retryAfterSeconds: number) {
+    super("buyer velocity")
+    this.name = "BuyerVelocityError"
+  }
+}
+
 export async function POST(req: MedusaRequest, res: MedusaResponse) {
   const logger = req.scope.resolve(ContainerRegistrationKeys.LOGGER)
   const query = req.scope.resolve(
@@ -418,6 +444,21 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
           salesChannelIds,
           logger
         )
+        await assertCartInStoreMarket(
+          req.scope,
+          cart.sales_channel_id,
+          regionCountry
+        )
+        // B135-03: velocity per buyer e-mail (hashed; the address is never
+        // a limiter key or logged).
+        {
+          const d = await checkLimit(
+            startEmailLimiter,
+            buyerEmailKey(cart.email),
+            logger
+          )
+          if (!d.allowed) throw new BuyerVelocityError(d.retryAfterSeconds)
+        }
         const locale = MARKET_LOCALE[regionCountry]
         // AG-007-05: the return URL comes from the cart's store profile,
         // chosen here on the server (never from the request).
@@ -476,6 +517,33 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
             BELOW_STORE_PRICE_MESSAGE,
             409
           )
+        }
+
+        // B126-02 (decision F1): a promotion whose usage limit or campaign
+        // budget has no room left is refused before payment. Medusa counts a
+        // use only when the paid order is created, so this keeps an overrun
+        // after payment rare (two carts racing for the last use); that case
+        // is honoured and alerted (lib/checkout/promotion-overrun.ts).
+        const actions = cartUsageActions(cart)
+        if (actions.length) {
+          const [full] = await overrunNeeds(
+            req.scope.resolve(Modules.PROMOTION) as never,
+            actions,
+            cartUsageContext(cart)
+          )
+          if (full) {
+            logger.info(
+              formatLog("checkout", "start.promotion_limit_reached", {
+                cart_id: cartId,
+                ...overrunEvidence(full),
+              })
+            )
+            throw new CheckoutError(
+              PROMOTION_LIMIT_CODE,
+              PROMOTION_LIMIT_MESSAGE,
+              409
+            )
+          }
         }
 
         // Payment collection: create it, or bring its amount in line with the
@@ -607,6 +675,11 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
       access_token: result.access_token,
     })
   } catch (e) {
+    if (e instanceof BuyerVelocityError) {
+      logger.warn(formatLog("checkout", "start.buyer_velocity", {}))
+      sendRateLimited(res, e.retryAfterSeconds)
+      return
+    }
     if (e instanceof CheckoutError) {
       res.status(e.status).json({ code: e.code, message: e.message })
       return

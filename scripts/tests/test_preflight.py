@@ -32,6 +32,7 @@ def good_env() -> dict[str, str]:
     env["MAIL_TRANSPORT"] = "smtp"
     env["STRIPE_TEST_SECRET_KEY"] = "sk_test_" + "a1B2c3D4e5F6g7H8i9J0"
     env["STRIPE_WEBHOOK_SECRET"] = "whsec_" + "a1B2c3D4e5F6g7H8i9J0"
+    del env["STRIPE_WEBHOOK_SECRET_PREVIOUS"]  # optional, only during a rotation
     env["SMTP_HOST"] = "smtp.mail.example.net"
     env["SMTP_PORT"] = "587"
     env["DATA_RETENTION"] = "dry"
@@ -81,14 +82,39 @@ class PreflightTest(unittest.TestCase):
         self.assertTrue(any(s == "BLOCK" and "LOG_HASH_SECRET" in n and "same value" in m
                             for s, n, m in pf.check_all(env)))
 
+    def test_live_policy_vars_warn_no_effect(self):
+        env = good_env()
+        env["AC_ALLOW_LIVE_PAYMENTS"] = "true"
+        env["AC_LIVE_PAYMENT_STORES"] = "acstore_1"
+        st = statuses(pf.check_all(env))
+        self.assertEqual(st["AC_ALLOW_LIVE_PAYMENTS"], "WARN")
+        self.assertEqual(st["AC_LIVE_PAYMENT_STORES"], "WARN")
+        env["STRIPE_PUBLISHABLE_KEY"] = "pk_" + "live_" + "abcdefghijklmnop"
+        self.assertEqual(statuses(pf.check_all(env, True))["STRIPE_PUBLISHABLE_KEY"], "BLOCK")
+
     def test_live_stripe_key_blocks_unless_owner_approved(self):
         env = good_env()
         env["STRIPE_TEST_SECRET_KEY"] = "sk_live_" + "a1B2c3D4e5F6g7H8i9J0"
         self.assertEqual(statuses(pf.check_all(env))["STRIPE_TEST_SECRET_KEY"], "BLOCK")
-        self.assertEqual(statuses(pf.check_all(env, True))["STRIPE_TEST_SECRET_KEY"], "WARN")
+        # B119-10: owner approval no longer downgrades; the backend refuses live keys.
+        self.assertEqual(statuses(pf.check_all(env, True))["STRIPE_TEST_SECRET_KEY"], "BLOCK")
         env2 = good_env()
         env2["OTHER"] = "rk_live_abcdefghijklmnop"
         self.assertEqual(statuses(pf.check_all(env2))["OTHER"], "BLOCK")
+
+    def test_webhook_secret_rotation_rollover(self):
+        env = good_env()
+        env["STRIPE_WEBHOOK_SECRET_PREVIOUS"] = "whsec_" + "Z9y8X7w6V5u4T3s2R1q0"
+        self.assertEqual(statuses(pf.check_all(env))["STRIPE_WEBHOOK_SECRET_PREVIOUS"], "OK")
+        env["STRIPE_WEBHOOK_SECRET_PREVIOUS"] = env["STRIPE_WEBHOOK_SECRET"]
+        self.assertEqual(statuses(pf.check_all(env))["STRIPE_WEBHOOK_SECRET_PREVIOUS"], "WARN")
+        env["STRIPE_WEBHOOK_SECRET_PREVIOUS"] = "not-a-secret"
+        self.assertEqual(statuses(pf.check_all(env))["STRIPE_WEBHOOK_SECRET_PREVIOUS"], "BLOCK")
+
+    def test_order_link_previous_equal_to_current_blocks(self):
+        env = good_env()
+        env["ORDER_LINK_SECRET_PREVIOUS"] = env["ORDER_LINK_SECRET"]
+        self.assertTrue(any(s == "BLOCK" and "ORDER_LINK_SECRET" in n for s, n, _ in pf.check_all(env)))
 
     def test_smtp_needs_host(self):
         env = good_env()

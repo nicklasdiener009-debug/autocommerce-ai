@@ -8,15 +8,21 @@ import { ORDER_ACCESS_MODULE } from "../../modules/order-access"
 import type OrderAccessModuleService from "../../modules/order-access/service"
 import { formatLog } from "../../lib/log"
 import { toCents } from "../../modules/stripe-checkout/money"
-import { verifyStripeEvent } from "../../modules/stripe-checkout/signature"
+import { verifyStripeEventAny } from "../../modules/stripe-checkout/signature"
 import {
   isDisputeEventType,
   mapDisputeEvent,
   mapStripeEvent,
 } from "../../modules/stripe-checkout/webhook"
+import { refundFailureFromEvent } from "../../modules/stripe-checkout/refund-events"
 import { recordStripeDispute } from "../../workflows/finance/disputes"
+import { handleProviderRefundFailure } from "../../workflows/post-purchase/flows"
 import { STRIPE_CHECKOUT_PROVIDER_ID } from "../../lib/checkout/constants"
 import { flagAttention, verifyBinding } from "../../lib/checkout/cart-binding"
+import {
+  stripeWebhookSecret,
+  stripeWebhookSecretPrevious,
+} from "../../modules/stripe-checkout/guard"
 import { alertUnreconciled } from "../../modules/notifications/container"
 
 export const STRIPE_WEBHOOK_PATH =
@@ -158,7 +164,9 @@ const EVENT_ID = /^evt_[A-Za-z0-9_]{1,200}$/
  *    finance ledger (idempotent per dispute id) and, when new, opens an ops
  *    exception; 200, never reaches Medusa's payment workflow, never refunds.
  *    A ledger failure answers 500 so Stripe retries;
- * 5. otherwise Medusa's route emits the event for processPaymentWorkflow.
+ * 5. refund events (B134-09): a failed refund is recorded here
+ *    (`handleProviderRefundFailure`), 200; other refund events: 200;
+ * 6. otherwise Medusa's route emits the event for processPaymentWorkflow.
  * If anything downstream answers non-2xx, the claim is released so Stripe's
  * retry is processed.
  */
@@ -176,10 +184,12 @@ export async function stripeWebhookGuard(
 
   let event
   try {
-    event = verifyStripeEvent(
+    event = verifyStripeEventAny(
       (req as unknown as { rawBody?: Buffer }).rawBody,
       req.headers["stripe-signature"],
-      process.env.STRIPE_WEBHOOK_SECRET
+      // B132-08 (IR-W2-101 L7): the secret for the active key mode, plus the
+      // B138-02 rotation secret (test mode only).
+      [stripeWebhookSecret(), stripeWebhookSecretPrevious()]
     )
   } catch {
     log("warn", "webhook.rejected", { reason: "invalid_signature" })
@@ -245,6 +255,39 @@ export async function stripeWebhookGuard(
       return
     }
     res.status(200).json({ received: true })
+    return
+  }
+
+  // B134-09: refund events are ours alone (Medusa's route does not handle
+  // them). A failed refund is recorded before the 200; any error answers
+  // 500, the claim is released and Stripe redelivers.
+  const refundFailure = refundFailureFromEvent(event as never)
+  if (refundFailure !== undefined) {
+    if (refundFailure === null) {
+      log("info", "webhook.refund_event_ignored", {
+        event_id: event.id,
+        event_type: event.type,
+      })
+      res.status(200).json({ received: true })
+      return
+    }
+    try {
+      const out = await handleProviderRefundFailure(req.scope, refundFailure)
+      log(out.handled ? "warn" : "info", "webhook.refund_failed", {
+        event_id: event.id,
+        event_type: event.type,
+        provider_refund_id: refundFailure.id,
+        refund_request_id: out.refund_request_id ?? null,
+        handled: out.handled,
+      })
+      res.status(200).json({ received: true })
+    } catch {
+      log("error", "webhook.refund_failed_unrecorded", {
+        event_id: event.id,
+        provider_refund_id: refundFailure.id,
+      })
+      res.status(500).json({ code: "unavailable", message: "Try again later" })
+    }
     return
   }
 

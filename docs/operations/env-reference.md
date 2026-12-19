@@ -11,25 +11,25 @@ Every environment variable read by the backend and storefront source. A test (`s
 | `AC_ENVIRONMENT` | `apps/backend/src/lib/ops/governance-port.ts` | environment label shown to the owner |
 | `AC_EVENTS_QUEUE` | `apps/backend/medusa-config.ts` | test-only: per-process event-bus queue name for integration runs; leave unset in production |
 | `ADMIN_CORS` | `apps/backend/medusa-config.ts` | see source and go-live checklist |
-| `ADMIN_SESSION_TTL_HOURS` | `apps/backend/src/lib/auth/ttl.ts` | admin session lifetime in hours, default 8 |
+| `ADMIN_SESSION_TTL_HOURS` | `apps/backend/src/lib/auth/ttl.ts` | admin session cookie lifetime, 1-24 h, default 8 (B119-03) |
 | `AI_BUDGET_EUR` | `apps/backend/src/lib/ai/index.ts` | see source and go-live checklist |
 | `AI_PROVIDER` | `apps/backend/src/lib/ai/index.ts` | see source and go-live checklist |
 | `ALERT_WEBHOOK_ENABLED` | `apps/backend/src/lib/alerts/medusa.ts` | see source and go-live checklist |
 | `ALERT_WEBHOOK_URL` | `apps/backend/src/lib/alerts/medusa.ts` | see source and go-live checklist |
 | `AUTH_CORS` | `apps/backend/medusa-config.ts` | see source and go-live checklist |
-| `AUTH_JWT_TTL_HOURS` | `apps/backend/src/lib/auth/ttl.ts` | auth token lifetime in hours, default 8 |
+| `AUTH_JWT_TTL_HOURS` | `apps/backend/src/lib/auth/ttl.ts` | admin bearer token lifetime, 1-24 h, default 8 (B119-03) |
 | `CATALOGUE_IMAGE_HOSTS` | `apps/backend/src/lib/supplier/connectors/normalising-hooks.ts` | see source and go-live checklist |
 | `CATALOGUE_IMPORT_SALES_CHANNEL` | `apps/backend/src/lib/validation/run/medusa.ts` | see source and go-live checklist |
 | `CATALOGUE_IMPORT_SHIPPING_PROFILE` | `apps/backend/src/modules/catalogue-import/lib/state.ts` | see source and go-live checklist |
 | `CATALOGUE_IMPORT_STOCK_LOCATION` | `apps/backend/src/lib/supplier/sync/medusa.ts` | see source and go-live checklist |
-| `CHECKOUT_RETURN_SECRET` | `apps/backend/src/modules/stripe-checkout/client.ts` | see source and go-live checklist |
 | `CHECKOUT_RETURN_SECRET_PREVIOUS` | `apps/backend/src/modules/stripe-checkout/client.ts` | see source and go-live checklist |
+| `CHECKOUT_RETURN_SECRET` | `apps/backend/src/modules/stripe-checkout/client.ts` | see source and go-live checklist |
 | `COOKIE_SECRET` | `apps/backend/medusa-config.ts` | secret; never commit |
 | `DATABASE_URL` | `apps/backend/medusa-config.ts` | Postgres connection string; secret |
 | `DATA_RETENTION` | `apps/backend/src/lib/retention/policy.ts` | off|dry|on; run dry first |
 | `DISABLE_MEDUSA_ADMIN` | `apps/backend/medusa-config.ts` | see source and go-live checklist |
-| `FINANCE_LEDGER_BACKFILL` | `apps/backend/src/jobs/finance-ledger-backfill.ts` | see source and go-live checklist |
 | `FINANCE_LEDGER_BACKFILL_DAYS` | `apps/backend/src/jobs/finance-ledger-backfill.ts` | see source and go-live checklist |
+| `FINANCE_LEDGER_BACKFILL` | `apps/backend/src/jobs/finance-ledger-backfill.ts` | see source and go-live checklist |
 | `IMAGE_MIRROR_BACKFILL_APPLY` | `apps/backend/src/scripts/image-mirror-backfill.ts` | `1` writes the backfill; default is a dry run ([image-mirror.md](image-mirror.md)) |
 | `IMAGE_MIRROR_BACKFILL_LIMIT` | `apps/backend/src/scripts/image-mirror-backfill.ts` | stop the backfill after this many products |
 | `IMAGE_MIRROR_BASE_URL` | `apps/backend/src/lib/image-mirror/index.ts` | URL prefix of mirrored files (default `/static/mirror`) |
@@ -50,6 +50,7 @@ Every environment variable read by the backend and storefront source. A test (`s
 | `NEXT_PUBLIC_MEDUSA_PUBLISHABLE_KEY` | `apps/storefront/lib/medusa/client.ts` | see source and go-live checklist |
 | `NODE_ENV` | `apps/backend/src/lib/ai/index.ts` | see source and go-live checklist |
 | `NOTIFY_OPERATOR_EMAIL` | `apps/backend/src/modules/notifications/container.ts` | see source and go-live checklist |
+| `ORDER_LINK_SECRET_PREVIOUS` | `apps/backend/src/lib/order-link.ts` | rotation, verify-only, optional; secret |
 | `ORDER_LINK_SECRET` | `apps/backend/src/lib/order-link.ts` | 32+ chars; signs order-status links |
 | `ORDER_LINK_SECRET_PREVIOUS` | `apps/backend/src/lib/order-link.ts` | optional; 32+ chars; verify-only old secret during rotation (B128-02) |
 | `OWNER_ALERT_EMAIL` | `apps/backend/src/jobs/owner-digest.ts` | see source and go-live checklist |
@@ -77,10 +78,12 @@ Every environment variable read by the backend and storefront source. A test (`s
 | `STOREFRONT_INDEXING` | `apps/backend/src/api/store/ac/feed/route.ts` | see source and go-live checklist |
 | `STOREFRONT_SITE_URL` | `apps/storefront/lib/seo.ts` | see source and go-live checklist |
 | `STOREFRONT_URL` | `apps/backend/src/modules/stripe-checkout/client.ts` | see source and go-live checklist |
+| `STORE_CATALOGUE_CACHE_SECONDS` | `apps/backend/src/api/guards/store-read-limits.ts` | optional catalogue cache header TTL (B131-07) |
 | `STORE_CORS` | `apps/backend/medusa-config.ts` | see source and go-live checklist |
 | `STORE_READ_CACHE_TTL_MS` | `apps/backend/src/api/guards/store-read-cache.ts` | catalogue read cache TTL in ms (default 10000, max 30000, 0 = off) |
 | `STRIPE_FIXTURE_API_URL` | `apps/backend/src/modules/stripe-checkout/client.ts` | see source and go-live checklist |
 | `STRIPE_TEST_SECRET_KEY` | `apps/backend/src/modules/stripe-checkout/client.ts` | Stripe TEST key only (sk_test_); a live key stops the backend (D-020) |
+| `STRIPE_WEBHOOK_SECRET_PREVIOUS` | `apps/backend/src/modules/stripe-checkout/guard.ts` | rotation, verify-only, optional; secret |
 | `STRIPE_WEBHOOK_SECRET` | `apps/backend/src/api/guards/stripe-webhook.ts` | secret; never commit |
 | `SUPPLIER_COST_TOLERANCE_MINOR` | `apps/backend/src/lib/supplier-orders/money-guards.ts` | minor units a supplier cost may exceed the authorised cost (default 0) |
 | `SUPPLIER_FEED_DIR` | `apps/backend/src/lib/supplier/connectors/feed-source.ts` | see source and go-live checklist |

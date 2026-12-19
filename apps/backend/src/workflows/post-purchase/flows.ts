@@ -31,6 +31,7 @@ import {
 import {
   LOCAL_REFUSAL_CODES,
   REFUND_LEDGER_SOURCE,
+  REVERSED_CODE,
   checkEarlierAttempt,
   classifyProviderOutcome,
   refundGovernanceKey,
@@ -67,8 +68,10 @@ import type {
   OutcomeRecord,
   PaymentFacts,
   RefundRow,
+  RiskRow,
 } from "../../modules/post-purchase/service"
 import { StripeRefundRefused } from "../../modules/stripe-checkout/refund"
+import type { ProviderRefundFailure } from "../../modules/stripe-checkout/refund-events"
 import {
   resolveOrderPayments,
   resolveRefundExecutor,
@@ -401,6 +404,8 @@ async function executeRefundLocked(
         403,
         "only an admin user may retry a refund"
       )
+    // IR-W2-136 M1: a provider reversal still owes its ledger correction.
+    refund = await finishProviderReversal(container, refund)
     refund = await confirmFinal(container, refund)
     retry_payment = singlePayment(facts, refund.payment_id)
     await assertEarlierAttemptsClear(container, refund)
@@ -434,6 +439,10 @@ async function executeRefundLocked(
       409,
       "the payment has no provider reference to refund"
     )
+  // B132-02: every submission re-checks the amount against fresh payment
+  // facts (money may have been refunded elsewhere since the request).
+  if (!retry_payment && refund.payment_id)
+    retry_payment = singlePayment(facts, refund.payment_id)
   const attempt = refund.attempt + 1
   // SEC-0915-58: refuse a self-approved approval before governance consumes it.
   if (input.approval_id)
@@ -594,7 +603,9 @@ export async function reconcileRefund(
     input.store_id
   )
   if (refund.status === "succeeded" || refund.status === "failed") {
-    let r = await confirmFinal(container, refund)
+    // IR-W2-136 M1: the sweep finishes a pending provider reversal itself.
+    let r = await finishProviderReversal(container, refund)
+    r = await confirmFinal(container, r)
     if (r.status === "succeeded") r = await book(container, r)
     return { refund: r, outcome: refund.status }
   }
@@ -935,6 +946,15 @@ type Ledger = {
   record(input: Record<string, unknown>): Promise<{ entry: { id: string } }>
 }
 
+async function refundBookingKey(
+  container: Resolver,
+  r: RefundRow
+): Promise<string> {
+  const base = refundLedgerKey(r.store_id, r.id)
+  const reversals = await postPurchase(container).countProviderReversals(r.id)
+  return reversals > 0 ? `${base}:r${reversals}` : base
+}
+
 /**
  * Writes the ledger reference for a succeeded refund, once: the entry's
  * idempotency key is per refund request, so a repeat returns the same
@@ -965,7 +985,9 @@ async function book(container: Resolver, r: RefundRow): Promise<RefundRow> {
       // Stripe TEST (governed as simulation): ledger source stripe_test (contract 13).
       source: REFUND_LEDGER_SOURCE,
       source_ref: refundLedgerSourceRef(r.provider_refund_id ?? r.id),
-      idempotency_key: refundLedgerKey(r.store_id, r.id),
+      // B134-09: a booking after a provider reversal needs its own key (the
+      // first one now nets to zero); the first booking keeps the old key.
+      idempotency_key: await refundBookingKey(container, r),
       occurred_at: (r.succeeded_at ?? new Date()).toISOString(),
       recorded_by: "post_purchase",
     })
@@ -978,6 +1000,163 @@ async function book(container: Resolver, r: RefundRow): Promise<RefundRow> {
     warn(container, "ledger.record_failed", { refund_request_id: r.id })
     return r
   }
+}
+
+// ----- provider refund failures (B134-09) -----------------------------------------
+
+type LedgerCorrect = {
+  correct(input: Record<string, unknown>): Promise<{ entry: { id: string } }>
+}
+
+const PROVIDER_ACTOR: Actor = { type: "system", id: "stripe_webhook" }
+
+/**
+ * Stripe reports that a refund failed (`refund.failed`, or a refund update
+ * with status failed/canceled): the customer did not get the money. Safe to
+ * replay and to receive out of order:
+ * - submitted (Stripe's answer not final yet): recorded as the provider's
+ *   outcome of the current attempt (failed), as reconcile would;
+ * - succeeded: reversed to failed (`reverseSucceededRefund`), a critical
+ *   `refund_failed` exception is opened (dedupe per provider refund), and
+ *   the booked ledger entry gets a reversing correction (append-only,
+ *   idempotent key), after which the request's ledger link is dropped. A
+ *   crash in between is finished by Stripe's retry of the event;
+ * - already failed by this path: only the unfinished steps run again;
+ * - a refund of another attempt, an unknown refund, or any other state:
+ *   logged, nothing changes.
+ * The failed request keeps its amount committed until an admin retries it
+ * (new attempt, new keys) or cancels it.
+ */
+/**
+ * IR-W2-136 M1: writes the reversing correction of a provider-reversed
+ * refund's booked ledger entry (append-only, idempotent key per entry) and
+ * drops the link. A no-op for any other row. Called by the webhook, the
+ * reconcile sweep (`listRefundsToReconcile` lists these rows), retry and
+ * cancel, so the correction never depends on Stripe redelivering the event.
+ * Throws when the ledger write fails.
+ */
+async function finishProviderReversal(
+  container: Resolver,
+  r: RefundRow
+): Promise<RefundRow> {
+  const entryId = r.ledger_entry_id
+  if (r.status !== "failed" || r.outcome_code !== REVERSED_CODE || !entryId)
+    return r
+  const ledger = container.resolve(FINANCE_LEDGER_MODULE) as LedgerCorrect
+  await ledger.correct({
+    store_id: r.store_id,
+    corrects_entry_id: entryId,
+    amount_minor: r.amount_minor,
+    currency: r.currency,
+    source: REFUND_LEDGER_SOURCE,
+    source_ref: refundLedgerSourceRef(r.provider_refund_id ?? r.id),
+    idempotency_key: `${refundLedgerKey(r.store_id, r.id)}:reversal:${entryId}`,
+    occurred_at: new Date().toISOString(),
+    recorded_by: "post_purchase",
+  })
+  return postPurchase(container).markRefundLedgerReversed({
+    refund_request_id: r.id,
+    store_id: r.store_id,
+    ledger_entry_id: entryId,
+  })
+}
+
+export async function handleProviderRefundFailure(
+  container: Resolver,
+  f: ProviderRefundFailure
+): Promise<{ handled: boolean; refund_request_id?: string }> {
+  const service = postPurchase(container)
+  const r = await service.findRefundForProvider({
+    provider_refund_id: f.id,
+    refund_request_id: f.refund_request_id,
+  })
+  const ignore = (reason: string) => {
+    warn(container, "refund.provider_failure_ignored", {
+      provider_refund_id: f.id,
+      refund_request_id: r?.id ?? null,
+      reason,
+    })
+    return { handled: false, refund_request_id: r?.id }
+  }
+  if (!r) return ignore("unknown_refund")
+  if (r.provider_refund_id && r.provider_refund_id !== f.id)
+    return ignore("other_provider_refund")
+  if (!r.provider_refund_id && f.attempt !== null && f.attempt !== r.attempt)
+    return ignore("other_attempt")
+
+  if (r.status === "submitted") {
+    const rec = await service.recordRefundOutcome({
+      refund_request_id: r.id,
+      store_id: r.store_id,
+      attempt: r.attempt,
+      answer: {
+        source: "create",
+        outcome: {
+          kind: "refund",
+          refund: {
+            id: f.id,
+            status: f.status,
+            amount_minor: f.amount_minor,
+            currency: f.currency,
+          },
+        },
+      },
+      actor: PROVIDER_ACTOR,
+    })
+    await afterOutcome(container, rec, r.attempt)
+    return { handled: rec.applied, refund_request_id: r.id }
+  }
+
+  let current = r
+  if (r.status === "succeeded") {
+    if (r.provider_refund_id !== f.id) return ignore("not_linked")
+    if (f.amount_minor !== r.amount_minor || f.currency !== r.currency)
+      warn(container, "refund.provider_failure_amount_mismatch", {
+        refund_request_id: r.id,
+        provider_refund_id: f.id,
+      })
+    current = (
+      await service.reverseSucceededRefund({
+        refund_request_id: r.id,
+        store_id: r.store_id,
+        provider_refund_id: f.id,
+        provider_status: f.status,
+        actor: PROVIDER_ACTOR,
+      })
+    ).refund
+  } else if (!(r.status === "failed" && r.outcome_code === REVERSED_CODE)) {
+    return ignore(`state_${r.status}`)
+  }
+
+  // Ops first, so a failing ledger write never hides the failure.
+  await openException(container, {
+    kind: "refund_failed",
+    severity: "critical",
+    store_id: current.store_id,
+    order_id: current.order_id,
+    subject_type: "refund_request",
+    subject_id: current.id,
+    dedupe_key: `refund_provider_failed:${current.id}:${f.id}`,
+    reason_code: REVERSED_CODE,
+    evidence: {
+      attempt: current.attempt,
+      provider_refund_id: f.id,
+      provider_status: f.status,
+      failure_reason: f.failure_reason,
+    },
+    recommended_action: "contact_customer_and_retry_or_cancel_refund",
+  })
+
+  const entryId = current.ledger_entry_id
+  // Throws on failure: the webhook answers 5xx and Stripe redelivers; the
+  // reconcile sweep, a retry and a cancel also finish it (IR-W2-136 M1).
+  current = await finishProviderReversal(container, current)
+  warn(container, "refund.provider_failed", {
+    refund_request_id: current.id,
+    provider_refund_id: f.id,
+    reversed_entry: entryId ?? null,
+  })
+  return { handled: true, refund_request_id: current.id }
 }
 
 /**
@@ -1004,6 +1183,8 @@ export async function cancelRefund(
     input.store_id
   )
   if (refund.status !== "failed") return service.cancelRefund(input)
+  // IR-W2-136 M1: write a pending provider reversal before the cancel.
+  await finishProviderReversal(container, refund)
   // Look up first (IR-W2-31 M2): a found refund must not be confirmed failed.
   const found = await checkAttempts(container, refund, "cancel")
   if (found) return resolveFoundSucceeded(container, refund, found, input.actor)
@@ -1389,6 +1570,27 @@ export async function screenOrderRisk(
     result,
     actor: input.actor,
   })
+  // B135-03: a held order waits for an owner approval to release it
+  // (governance action order.risk_release, level 3: owner approval). Requested here so the
+  // approval is pending when the hold starts; a governance error never
+  // lifts the hold (the release route can request it again).
+  let approval_request_id: string | null = null
+  if (assessment.decision === "risk_review") {
+    try {
+      const a = await authorizeRiskRelease(container, {
+        assessment,
+        actor: SYSTEM_RISK_ACTOR,
+      })
+      if (a.decision === "require_approval")
+        approval_request_id = a.approval_request_id
+    } catch {
+      console.warn(
+        formatLog("post-purchase", "risk.approval_request_failed", {
+          order_id: input.order_id,
+        })
+      )
+    }
+  }
   if (assessment.decision === "risk_review" && !assessment.exception_id) {
     const exception_id = await openException(container, {
       kind: "risk_review",
@@ -1404,6 +1606,7 @@ export async function screenOrderRisk(
         rule_version: assessment.rule_version,
         score: assessment.score,
         reasons: assessment.reasons,
+        ...(approval_request_id ? { approval_request_id } : {}),
       },
       recommended_action: "review_order_risk",
     })
@@ -1415,6 +1618,72 @@ export async function screenOrderRisk(
       })
   }
   return { assessment, created }
+}
+
+const SYSTEM_RISK_ACTOR = { type: "system" as const, id: "risk_screening" }
+
+/**
+ * B135-03: governance check for releasing a risk hold. The approval binds
+ * the order, its total and the assessment's rule version and reasons, so an
+ * approval for one assessment cannot release another. `approval_id` is the
+ * owner's approved request when releasing.
+ */
+export async function authorizeRiskRelease(
+  container: Resolver,
+  input: {
+    assessment: Pick<
+      RiskRow,
+      "id" | "order_id" | "store_id" | "rule_version" | "reasons" | "facts"
+    >
+    actor: { type: "admin" | "system" | "agent"; id: string }
+    approval_id?: string
+  }
+): Promise<Authorization> {
+  const a = input.assessment
+  const facts = await orderFacts(container, a.order_id, a.store_id)
+  const total = (a.facts as { order_total_minor?: unknown }).order_total_minor
+  const currency = (a.facts as { currency?: unknown }).currency
+  return resolveGovernance(container).authorize({
+    actor: input.actor,
+    action: "order.risk_release",
+    store_id: a.store_id,
+    market: facts.market,
+    resource: { type: "order", id: a.order_id },
+    effect_mode: "live",
+    ...(typeof total === "number" && typeof currency === "string"
+      ? { amount_minor: total, currency }
+      : {}),
+    params: {
+      assessment_id: a.id,
+      rule_version: a.rule_version,
+      reasons: a.reasons,
+    },
+    risk: "high",
+    data_observed_at: new Date().toISOString(),
+    ...(input.approval_id ? { approval_id: input.approval_id } : {}),
+    idempotency_key: input.approval_id
+      ? `risk_release:${a.order_id}:${input.approval_id}`
+      : `risk_release:${a.order_id}:request:${Date.now()}`,
+  })
+}
+
+/** The newest risk assessment of an order, or 404. */
+export async function latestRiskAssessment(
+  container: Resolver,
+  input: { order_id: string; store_id: string }
+): Promise<RiskRow> {
+  const [row] = await postPurchase(container).listRiskResults({
+    store_id: input.store_id,
+    order_id: input.order_id,
+    limit: 1,
+  })
+  if (!row)
+    throw new PostPurchaseError(
+      "not_found",
+      404,
+      "no risk assessment for this order"
+    )
+  return row
 }
 
 // ----- supplier submission gate -------------------------------------------------------
