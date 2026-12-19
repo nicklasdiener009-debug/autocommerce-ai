@@ -321,6 +321,8 @@ export const nl: Dictionary = {
     noAccessTitle: "Bestelling niet gevonden",
     noAccessText:
       "Open deze pagina in de browser waarmee je hebt besteld. Om je gegevens te beschermen tonen we hier niets.",
+    noAccessLinkHint:
+      "Kom je hier via een link uit een e-mail die niet meer werkt of is verlopen? Open de nieuwste e-mail over je bestelling of neem contact met ons op; je bestelling is niet verloren.",
     backToCart: "Naar de winkelwagen",
     backToShop: "Terug naar de winkel",
     items: "Artikelen",

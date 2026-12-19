@@ -325,6 +325,8 @@ export const de: Dictionary = {
     noAccessTitle: "Bestellung nicht gefunden",
     noAccessText:
       "Öffne diese Seite in dem Browser, mit dem du bestellt hast. Zum Schutz deiner Daten zeigen wir hier nichts an.",
+    noAccessLinkHint:
+      "Du kommst über einen E-Mail-Link, der nicht mehr funktioniert oder abgelaufen ist? Öffne die neueste E-Mail zu deiner Bestellung oder kontaktiere uns; deine Bestellung ist nicht verloren.",
     backToCart: "Zum Warenkorb",
     backToShop: "Zurück zum Shop",
     items: "Artikel",

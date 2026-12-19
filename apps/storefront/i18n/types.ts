@@ -275,6 +275,7 @@ export interface Dictionary {
     unavailableTitle: string
     unavailableText: string
     noAccessText: string
+    noAccessLinkHint: string
     backToCart: string
     backToShop: string
     items: string

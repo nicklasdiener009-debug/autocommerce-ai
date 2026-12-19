@@ -222,6 +222,7 @@ export function PaymentStatus({
           <h1>{p.noAccessTitle}</h1>
           <StatusMessage tone="info">
             <p>{p.noAccessText}</p>
+            <p data-testid="no-access-link-hint">{p.noAccessLinkHint}</p>
           </StatusMessage>
           <p className={styles.actions}>
             <Link href={`/${locale}`} className="button button-secondary">

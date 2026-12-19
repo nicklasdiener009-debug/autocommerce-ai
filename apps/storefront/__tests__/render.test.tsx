@@ -342,6 +342,44 @@ describe("payment states", () => {
     expect(html).not.toContain("Utrecht")
   })
 
+  it.each([
+    ["nl", nl],
+    ["de", de],
+  ] as const)(
+    "failed and expired (%s) say nothing was charged and offer the cart",
+    (locale, dict) => {
+      for (const view of ["failed", "expired"] as const) {
+        const html = renderToStaticMarkup(
+          <PaymentStatus locale={locale} dict={dict} view={view} />
+        )
+        expect(html).toContain(
+          view === "failed" ? dict.payment.failedText : dict.payment.expiredText
+        )
+        expect(html).toContain(`href="/${locale}/cart"`)
+        expect(html).toContain('data-testid="back-to-cart"')
+      }
+    }
+  )
+
+  it.each([
+    ["nl", nl],
+    ["de", de],
+  ] as const)(
+    "no access (%s) explains expired mail links without order data",
+    (locale, dict) => {
+      const html = renderToStaticMarkup(
+        <PaymentStatus
+          locale={locale}
+          dict={dict}
+          view="no_access"
+          order={orderFixture}
+        />
+      )
+      expect(html).toContain(dict.payment.noAccessLinkHint)
+      expect(html).not.toContain("Utrecht")
+    }
+  )
+
   it("renders the paid confirmation from the backend order", () => {
     const html = text(
       renderToStaticMarkup(
