@@ -13,6 +13,11 @@ jest.mock("../../../lib/checkout/cart-binding", () => ({
   verifyBinding: jest.fn(async () => ({ ok: true })),
   flagAttention: jest.fn(),
 }))
+const mockRefundFailure = jest.fn(async () => ({ handled: true }))
+jest.mock("../../../workflows/post-purchase/flows", () => ({
+  handleProviderRefundFailure: (...a: unknown[]) =>
+    (mockRefundFailure as any)(...a),
+}))
 const mockRecordDispute = jest.fn()
 jest.mock("../../../workflows/finance/disputes", () => ({
   recordStripeDispute: (...a: unknown[]) => mockRecordDispute(...a),
@@ -61,6 +66,7 @@ const refundEvent = (id: string, type: string) => ({
       id: "re_test_1",
       object: "refund",
       amount: 1000,
+      currency: "eur",
       status: type === "refund.failed" ? "failed" : "succeeded",
       payment_intent: "pi_test_1",
     },
@@ -159,14 +165,12 @@ async function deliver(
 beforeEach(() => {
   mockVerify.mockReset()
   mockRecordDispute.mockReset().mockResolvedValue(undefined)
+  mockRefundFailure.mockReset().mockResolvedValue({ handled: true })
   process.env.STRIPE_WEBHOOK_SECRET = "whsec_" + "test"
 })
 
 describe("events passed through to Medusa (replay: exactly one effect)", () => {
   const PASS: [string, (id: string) => unknown][] = [
-    ["refund.failed", (id) => refundEvent(id, "refund.failed")],
-    ["charge.refund.updated", (id) => refundEvent(id, "charge.refund.updated")],
-    ["refund.updated", (id) => refundEvent(id, "refund.updated")],
     [
       "payment_intent.succeeded",
       (id) => intentEvent(id, "payment_intent.succeeded"),
@@ -203,24 +207,36 @@ describe("events passed through to Medusa (replay: exactly one effect)", () => {
     }
   )
 
+  // B134-09: refund events are answered by the guard itself (200, never
+  // Medusa's payment workflow). Only a failed refund is recorded, once.
   it.each([
-    "refund.failed",
-    "charge.refund.updated",
-    "payment_intent.payment_failed",
-  ])(
-    "%s is never treated as a capture (no session lookup, no binding check)",
-    async (type) => {
+    ["refund.failed", 1],
+    ["charge.refund.updated", 0],
+    ["refund.updated", 0],
+  ] as [string, number][])(
+    "%s: handled by the guard once, replay is 200 duplicate, never a capture",
+    async (type, recorded) => {
       const w = world()
-      const r = await deliver(
-        w,
-        type.startsWith("payment_intent")
-          ? intentEvent("evt_b1", type)
-          : refundEvent("evt_b1", type)
-      )
-      expect(r.next).toHaveBeenCalledTimes(1)
+      const first = await deliver(w, refundEvent("evt_a2", type))
+      expect(first.res.statusCode).toBe(200)
+      expect(first.next).not.toHaveBeenCalled()
       expect(w.query.graph).not.toHaveBeenCalled()
+      const again = await deliver(w, refundEvent("evt_a2", type))
+      expect(again.next).not.toHaveBeenCalled()
+      expect(again.res.body).toEqual({ received: true, duplicate: true })
+      expect(mockRefundFailure).toHaveBeenCalledTimes(recorded)
     }
   )
+
+  it("payment_intent.payment_failed is never treated as a capture (no session lookup)", async () => {
+    const w = world()
+    const r = await deliver(
+      w,
+      intentEvent("evt_b1", "payment_intent.payment_failed")
+    )
+    expect(r.next).toHaveBeenCalledTimes(1)
+    expect(w.query.graph).not.toHaveBeenCalled()
+  })
 
   it("out of order: refund.failed and charge.refund.updated before the capture do not block it", async () => {
     const w = world()
