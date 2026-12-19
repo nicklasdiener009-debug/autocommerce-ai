@@ -55,7 +55,7 @@ medusaIntegrationTestRunner({
           products: [
             {
               title: `Guard test ${n}`,
-                metadata: { ac_safety: GPSR_SAFETY },
+              metadata: { ac_safety: GPSR_SAFETY },
               handle: `guard-test-${n}`,
               status: "draft",
               sales_channels: channels.map((id) => ({ id })),

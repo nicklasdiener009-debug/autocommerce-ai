@@ -212,7 +212,7 @@ medusaIntegrationTestRunner({
           products: [
             {
               title: "Multi-store product",
-                metadata: { ac_safety: GPSR_SAFETY },
+              metadata: { ac_safety: GPSR_SAFETY },
               handle: HANDLE,
               status: ProductStatus.PUBLISHED,
               shipping_profile_id: profile.id,

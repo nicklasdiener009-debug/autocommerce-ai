@@ -7,7 +7,10 @@ import {
   type CostModel,
 } from "../pricing/cost-model"
 import { recommendPrice, type PriceEvidence } from "../pricing/recommend"
-import { D030_MIN_CONTRIBUTION_MARGIN_BP, type PricingRuleSet } from "../pricing/rules"
+import {
+  D030_MIN_CONTRIBUTION_MARGIN_BP,
+  type PricingRuleSet,
+} from "../pricing/rules"
 
 /**
  * Launch catalogue dry run (B164-04). Pure: reads a supplier feed (CSV with
@@ -170,9 +173,16 @@ export function evaluateFeed(
     if (reasons.length === 0 && cost !== null) {
       const seed = Math.max(
         1,
-        Math.round(((cost * cfg.seed_multiplier_bp) / 10000) * (1 + cfg.vat_bp / 10000))
+        Math.round(
+          ((cost * cfg.seed_multiplier_bp) / 10000) * (1 + cfg.vat_bp / 10000)
+        )
       )
-      const rec = recommendPrice(costModel({ sku, cost }, cfg), seed, rules, evidence)
+      const rec = recommendPrice(
+        costModel({ sku, cost }, cfg),
+        seed,
+        rules,
+        evidence
+      )
       if (
         rec.proposed_minor === null &&
         rec.reason_codes.includes("current_price_compliant") &&
@@ -182,7 +192,9 @@ export function evaluateFeed(
         price = seed
         margin = rec.estimated_margin_bp
       } else if (rec.proposed_minor === null) {
-        reasons.push(...(rec.reason_codes.filter((c) => !/_unavailable$/.test(c)) || []))
+        reasons.push(
+          ...(rec.reason_codes.filter((c) => !/_unavailable$/.test(c)) || [])
+        )
         if (!reasons.length) reasons.push("no_compliant_price")
       } else {
         price = rec.proposed_minor
