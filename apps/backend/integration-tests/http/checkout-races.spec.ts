@@ -496,7 +496,7 @@ medusaIntegrationTestRunner({
       expect([other.status, other.data?.code]).toEqual([200, undefined])
     })
 
-    it("promotion usage limit: parallel paid carts are all honoured, the limit is raised to cover the use (F1)", async () => {
+    it("promotion usage limit: parallel checkouts never pay a promotion beyond its limit (B158-05)", async () => {
       const { createPromotionsWorkflow } =
         await import("@medusajs/medusa/core-flows")
       const code = `RACE${Date.now()}`
@@ -536,9 +536,19 @@ medusaIntegrationTestRunner({
         expect(applied[0].data.code).toBe("below_store_price")
         return
       }
+      // All starts race. Start counts the carts already holding the code in a
+      // live checkout under a lock per code (B158-05): exactly `limit` start,
+      // the rest are refused before payment.
+      const started = await Promise.all(withPromo.map((c) => start(c)))
+      const refusedAtStart = started.filter((r) => r.status !== 200)
+      for (const r of refusedAtStart)
+        expect([r.status, r.data?.code]).toEqual([
+          409,
+          "promotion_limit_reached",
+        ])
       const sessions = []
-      for (const c of withPromo) {
-        const res = await start(c)
+      for (const [i, c] of withPromo.entries()) {
+        const res = started[i]
         if (res.status !== 200) continue
         const cart = await sessionOf(c)
         sessions.push({
@@ -564,11 +574,11 @@ medusaIntegrationTestRunner({
       const [promotion] = await container
         .resolve(Modules.PROMOTION)
         .listPromotions({ code })
-      // Decision F1 (B126-02): a paid order is honoured at the paid price. The
-      // limit is raised by exactly the missing room, never below what was
-      // used, and the overrun is raised as an ops alert.
+      // The limit holds: no paid overrun, so decision F1's honour path (limit
+      // raised, ops alert; promotion-overrun.unit.spec.ts) is not needed here.
       const used = Number(promotion.used ?? 0)
-      expect(Number(promotion.limit)).toBeGreaterThanOrEqual(used)
+      expect(used).toBeLessThanOrEqual(2)
+      expect(Number(promotion.limit)).toBe(2)
 
       let discounted = 0
       let refused = 0
@@ -591,8 +601,10 @@ medusaIntegrationTestRunner({
       expect(discounted).toBe(used)
       expect(discounted + refused).toBe(sessions.length)
       expect(refused).toBe(0)
-      // The race is real: more carts paid than the limit allowed.
-      expect(sessions.length).toBeGreaterThan(2)
+      expect(sessions.length).toBe(2)
+      // The race is real: more carts tried to start than the limit allowed.
+      expect(withPromo.length).toBeGreaterThan(2)
+      expect(refusedAtStart.length).toBe(withPromo.length - 2)
     })
 
     it("last units across carts of different sizes: reserved never exceeds stocked", async () => {
