@@ -64,6 +64,8 @@ class CollectTest(unittest.TestCase):
 
     def test_list_fallback(self):
         self.assertEqual(dd.count_of({"holds": [1, 2]}, "holds"), 2)
+        self.assertEqual(dd.count_of({"holds": [1, 2]}, "holds", 3), 2)
+        self.assertIsNone(dd.count_of({"holds": [1]}, "holds", 1))  # full page, no count: unknown
         self.assertIsNone(dd.count_of({}, "holds"))
 
 
@@ -92,6 +94,31 @@ class FilesTest(unittest.TestCase):
         with tempfile.NamedTemporaryFile("w", suffix=".log", delete=False) as f:
             f.write("[stripe-webhook] webhook.rejected a\nother\n")
         self.assertEqual(dd.webhook_failures(f.name), 1)
+
+
+    def test_webhook_window(self):
+        import os
+        now = time.time()
+        iso = lambda t: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t))
+        old = f"{iso(now - 72 * 3600)} [stripe-webhook] webhook.rejected old\n"
+        new = f"{iso(now - 3600)} [stripe-webhook] webhook.rejected new\n"
+        nots = "[stripe-webhook] payment.orphaned no timestamp\n"
+        with tempfile.NamedTemporaryFile("w", delete=False, suffix=".log") as f:
+            f.write(old)
+        self.assertEqual(dd.webhook_failures(f.name, now), 0)
+        with open(f.name, "a") as g:
+            g.write(new + nots)
+        self.assertEqual(dd.webhook_failures(f.name, now), 2)
+        os.unlink(f.name)
+
+    def test_negative_oss_refused(self):
+        with self.assertRaises(SystemExit):
+            dd.main(["--out", "/tmp/x.md", "--oss-sales-eur", "-5"])
+
+    def test_future_backup_clamped(self):
+        with tempfile.TemporaryDirectory() as d:
+            Path(d, "a.sql").write_text("x")
+            self.assertEqual(dd.backup_age_hours(d, time.time() - 7200), 0.0)
 
 
 if __name__ == "__main__":

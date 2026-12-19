@@ -17,11 +17,13 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sys
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from datetime import datetime, timezone
 from pathlib import Path
 
 GREEN, YELLOW, RED = "GREEN", "YELLOW", "RED"
@@ -29,6 +31,7 @@ RANK = {GREEN: 0, YELLOW: 1, RED: 2}
 UNKNOWN = None
 OSS_THRESHOLD_EUR = 10000
 OSS_WARN_RATIO = 0.8
+WEBHOOK_WINDOW_H = 24
 BACKUP_WARN_H = 26
 BACKUP_RED_H = 50
 RECON_MAX_AGE_H = 26
@@ -55,15 +58,30 @@ def check_local(api: str) -> str:
     return api.rstrip("/")
 
 
-def count_of(body: dict, key: str):
-    if isinstance(body.get("count"), int):
-        return body["count"]
+def count_of(body: dict, key: str, limit: int | None = None):
+    """Total count. A list is only trusted when it is shorter than the query limit
+    (a full page may be truncated, so the true total is unknown)."""
+    c = body.get("count")
+    if isinstance(c, int) and not isinstance(c, bool):
+        return c
     if isinstance(body.get(key), list):
-        return len(body[key])
+        n = len(body[key])
+        if limit is not None and n >= limit:
+            return UNKNOWN
+        return n
     return UNKNOWN
 
 
-def fetch_counts(api: str, token: str | None, store_id: str | None, opener=urllib.request.urlopen):
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *a, **k):
+        return None
+
+
+_default_open = urllib.request.build_opener(_NoRedirect).open
+
+
+def fetch_counts(api: str, token: str | None, store_id: str | None, opener=None):
+    opener = opener or _default_open
     out: dict[str, int | None] = {}
     for name, (path, query, key) in API_SOURCES.items():
         q = dict(query)
@@ -76,7 +94,7 @@ def fetch_counts(api: str, token: str | None, store_id: str | None, opener=urlli
         )
         try:
             with opener(req, timeout=10) as r:
-                out[name] = count_of(json.load(r), key)
+                out[name] = count_of(json.load(r), key, int(query["limit"]))
         except (urllib.error.URLError, OSError, ValueError):
             out[name] = UNKNOWN
     return out
@@ -90,17 +108,45 @@ def backup_age_hours(backup_dir: str | None, now: float):
         times = [f.stat().st_mtime for f in p.iterdir() if f.is_file()]
     except OSError:
         return UNKNOWN
-    return (now - max(times)) / 3600 if times else UNKNOWN
+    return max(0.0, (now - max(times)) / 3600) if times else UNKNOWN  # newest top-level file only
 
 
-def webhook_failures(log_file: str | None):
+def _line_epoch(ln: str):
+    """Epoch of a leading ISO-8601 timestamp, or None when the line has none."""
+    m = re.match(r"\s*\[?(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}:\d{2})(Z|[+-]\d{2}:?\d{2})?", ln)
+    if not m:
+        return None
+    try:
+        t = datetime.fromisoformat(f"{m.group(1)}T{m.group(2)}")
+    except ValueError:
+        return None
+    tz = m.group(3)
+    if tz and tz != "Z":
+        sign = 1 if tz[0] == "+" else -1
+        d = tz[1:].replace(":", "")
+        off = sign * (int(d[:2]) * 3600 + int(d[2:]) * 60)
+        return t.replace(tzinfo=timezone.utc).timestamp() - off
+    return t.replace(tzinfo=timezone.utc).timestamp()
+
+
+def webhook_failures(log_file: str | None, now: float | None = None, window_h: float = WEBHOOK_WINDOW_H):
+    """Failure lines from the last window_h hours. A matching line without a
+    readable timestamp is counted (fail closed)."""
     if not log_file:
         return UNKNOWN
+    now = time.time() if now is None else now
+    n = 0
     try:
         with open(log_file, encoding="utf-8", errors="replace") as f:
-            return sum(any(x in ln for x in WEBHOOK_FAIL_FRAGMENTS) for ln in f)
+            for ln in f:
+                if not any(x in ln for x in WEBHOOK_FAIL_FRAGMENTS):
+                    continue
+                ts = _line_epoch(ln)
+                if ts is None or now - ts <= window_h * 3600:
+                    n += 1
     except OSError:
         return UNKNOWN
+    return n
 
 
 def recon_state(recon_file: str | None, now: float):
@@ -140,7 +186,7 @@ def judge(m: dict) -> list[tuple[str, str, str, str]]:
     count_row("Open stock holds", "stock_holds", note="supplier feed holds")
     count_row("Pending approvals", "pending_approvals", note="waiting for an operator")
     count_row("Failed webhook events (log)", "webhook_failures", red_at=1, note="see launch-week-alerts.md")
-    count_row("Support inbox", "support_inbox", note="open cases")
+    count_row("Support inbox", "support_inbox", note="queue length")
 
     d, age = m.get("recon_discrepancies"), m.get("recon_age_h")
     if d is UNKNOWN:
@@ -186,7 +232,7 @@ def render(rows, level: str, generated: str) -> str:
     return "\n".join(lines)
 
 
-def main(argv=None, opener=urllib.request.urlopen, now: float | None = None) -> int:
+def main(argv=None, opener=None, now: float | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--out", required=True)
     ap.add_argument("--api", default="http://127.0.0.1:9000")
@@ -197,10 +243,12 @@ def main(argv=None, opener=urllib.request.urlopen, now: float | None = None) -> 
     ap.add_argument("--backup-dir")
     ap.add_argument("--oss-sales-eur", type=float)
     a = ap.parse_args(argv)
+    if a.oss_sales_eur is not None and not a.oss_sales_eur >= 0:
+        ap.error("--oss-sales-eur must be >= 0")
     now = time.time() if now is None else now
     api = check_local(a.api)
     m = fetch_counts(api, os.environ.get(a.token_env), a.store_id, opener)
-    m["webhook_failures"] = webhook_failures(a.log_file)
+    m["webhook_failures"] = webhook_failures(a.log_file, now)
     m["recon_discrepancies"], m["recon_age_h"] = recon_state(a.recon_file, now)
     m["backup_age_h"] = backup_age_hours(a.backup_dir, now)
     m["oss_sales_eur"] = a.oss_sales_eur if a.oss_sales_eur is not None else UNKNOWN

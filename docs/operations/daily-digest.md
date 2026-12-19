@@ -24,8 +24,10 @@ Exit code: 0 GREEN, 1 YELLOW, 2 RED. Add `--store-id` to scope the API counts to
 | Ledger reconciliation | `--recon-file`, the saved JSON result of a recon-v1 run | result older than 26 h | any discrepancy |
 | Newest backup | newest file in `--backup-dir` | older than 26 h | older than 50 h |
 | OSS sales | `--oss-sales-eur`, cross-border B2C sales this year | 80% of EUR 10000 | EUR 10000 or more |
-| Support inbox | `GET /admin/ac/support/queue` | open cases | none |
+| Support inbox | `GET /admin/ac/support/queue` | queue length | none |
 
 An item that cannot be read (API down, file missing, option not given) shows `unknown` and counts as YELLOW, so silence is never green.
 
 Notes: the reconciliation run itself is a POST (`/admin/ac/finance/reconciliations`) and is deliberately not triggered here; save its result to a file and pass it in. Delivery of the digest (mail, chat) is the owner's decision. Tests: `python3 -m unittest scripts/tests/test_daily_digest.py`.
+
+Webhook failures count only log lines from the last 24 h (lines without a timestamp are counted). Support/exception counts need a `count` key from the API; a full page without it shows as unknown.
