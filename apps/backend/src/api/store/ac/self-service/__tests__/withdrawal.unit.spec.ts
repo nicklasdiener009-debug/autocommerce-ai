@@ -6,6 +6,7 @@ import { ORDER_ACCESS_MODULE } from "../../../../../modules/order-access"
 import { ORDER_OPS_MODULE } from "../../../../../modules/order-ops"
 import { POST_PURCHASE_MODULE } from "../../../../../modules/post-purchase"
 import { SUPPORT_MODULE } from "../../../../../modules/support"
+import { EXCEPTION_PORT_KEY } from "../../../../../lib/ops/exception-port"
 
 /**
  * B162-04a withdrawal-request route (§ 356a BGB, Art. 11a CRD); harness
@@ -60,6 +61,8 @@ let returns: {
 }[]
 let cases: unknown[]
 let opsStatus: string | null
+let opened: any[]
+let portFails = false
 let transitions: unknown[]
 let logger: Record<string, jest.Mock>
 let ipSeq = 0
@@ -129,6 +132,13 @@ const scope = () => {
     },
     [SUPPORT_MODULE]: {
       createCase: async (...a: unknown[]) => (cases.push(a), { id: "scase_1" }),
+    },
+    [EXCEPTION_PORT_KEY]: {
+      open: async (i: unknown) => {
+        if (portFails) throw new Error("port down")
+        opened.push(i)
+        return { id: "exc_1", created: true }
+      },
     },
     [Modules.LOCKING]: fakeLocking,
     [POST_PURCHASE_MODULE]: {
@@ -215,6 +225,8 @@ beforeEach(() => {
   cases = []
   opsStatus = "routed"
   transitions = []
+  opened = []
+  portFails = false
   logger = { info: jest.fn(), warn: jest.fn(), error: jest.fn() }
   delete process.env.REDIS_URL
   process.env.SELF_SERVICE_IP_RATE_LIMIT = "1000"
@@ -353,5 +365,77 @@ describe("POST withdrawal-request", () => {
       expect(r.code).toBe(400)
     }
     expect(mocks.ack).not.toHaveBeenCalled()
+  })
+
+  describe("ops exception (B170-03)", () => {
+    it("opens none when the return is opened and the ack is sent", async () => {
+      mocks.createReturn.mockResolvedValue(created)
+      await send(withdraw, { order: proof(), name: "A" })
+      expect(opened).toEqual([])
+    })
+
+    it("opens none when a return is already open", async () => {
+      returns = [
+        {
+          status: "under_review",
+          lines: [
+            { order_line_id: "ordli_1", quantity: 2 },
+            { order_line_id: "ordli_2", quantity: 1 },
+          ],
+        },
+      ]
+      await send(withdraw, { order: proof(), name: "A" })
+      expect(opened).toEqual([])
+    })
+
+    it("opens a high withdrawal exception when the workflow fails", async () => {
+      mocks.createReturn.mockRejectedValue(
+        Object.assign(new Error("x"), { code: "return_not_possible" })
+      )
+      const r = await send(withdraw, { order: proof(), name: "A" })
+      expect(r.code).toBe(202)
+      expect(opened).toHaveLength(1)
+      expect(opened[0]).toMatchObject({
+        kind: "withdrawal",
+        severity: "high",
+        order_id: "order_1",
+        reason_code: "withdrawal_no_return_opened",
+        evidence: { return_outcome: "return_not_possible" },
+      })
+      expect(JSON.stringify(opened[0])).not.toMatch(/example\.test|Test Person/)
+    })
+
+    it("opens one when the order is busy (lock fails) or no line is returnable", async () => {
+      lockFault = () => {
+        throw Object.assign(new Error("busy"), { code: "order_busy" })
+      }
+      await send(withdraw, { order: proof(), name: "A" })
+      expect(opened[0]).toMatchObject({
+        reason_code: "withdrawal_no_return_opened",
+        evidence: { return_outcome: "order_busy" },
+      })
+    })
+
+    it("opens one when the acknowledgement is paused", async () => {
+      mocks.createReturn.mockResolvedValue(created)
+      mocks.ack.mockResolvedValue("paused")
+      const r = await send(withdraw, { order: proof(), name: "A" })
+      expect(r.body.acknowledgement).toBe("pending")
+      expect(opened).toHaveLength(1)
+      expect(opened[0]).toMatchObject({
+        kind: "withdrawal",
+        severity: "high",
+        reason_code: "withdrawal_ack_not_sent",
+      })
+    })
+
+    it("still answers 202 when the exception cannot be opened", async () => {
+      mocks.createReturn.mockResolvedValue(created)
+      mocks.ack.mockResolvedValue("failed")
+      portFails = true
+      const r = await send(withdraw, { order: proof(), name: "A" })
+      expect(r.code).toBe(202)
+      expect(logger.error).toHaveBeenCalled()
+    })
   })
 })

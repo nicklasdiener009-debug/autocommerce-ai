@@ -144,6 +144,8 @@ export const nl: Dictionary = {
         "Verzoek ontvangen. We beoordelen je retour en e-mailen je de volgende stap.",
       withdrawReceived:
         "We hebben je herroeping ontvangen. We hebben je een ontvangstbevestiging met datum en tijd per e-mail gestuurd.",
+      withdrawReceivedPending:
+        "We hebben je herroeping ontvangen. De ontvangstbevestiging met datum en tijd volgt per e-mail; dat kan even duren.",
       privacyReceived:
         "Verzoek ontvangen. We e-mailen je zodra we het hebben behandeld.",
       notFound:
