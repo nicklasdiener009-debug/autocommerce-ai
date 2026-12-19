@@ -208,6 +208,7 @@ routes:
   - {route: "/admin/ac/validation/links/[link_id]/cost-inputs", auth: admin}
   - {route: "/admin/ac/validation/runs", auth: admin}
   - {route: "/admin/ac/validation/runs/[id]", auth: admin}
+  - {route: "/hooks/email-events", auth: public}
   - {route: "/ready", auth: public}
   - {route: "/store/ac/checkout/[cart_id]/start", auth: public}
   - {route: "/store/ac/feed", auth: public}
