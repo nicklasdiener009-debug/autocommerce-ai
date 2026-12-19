@@ -286,3 +286,32 @@ describe("supplierDispatchCountries", () => {
     expect(supplierDispatchCountries(undefined).size).toBe(0)
   })
 })
+
+describe("oss alerts open once (B178-09)", () => {
+  const d = (dispatch: string): ThresholdDocument => ({
+    ...inv(100, "2027-03-01T00:00:00Z"),
+    document: { buyer: { country_code: "BE" }, net_minor: 100 },
+    dispatch_countries: [dispatch],
+  })
+  it("a third-country dispatch alert is not opened twice", async () => {
+    const exc = new RecordingExceptionPort()
+    const { p } = ports([d("CN")], exc)
+    const o = { ...opts, transport: "seller" as const }
+    await runOssThresholdAlert(p, exc, o)
+    const n = exc.opened.length
+    await runOssThresholdAlert(p, exc, o)
+    expect(exc.opened.length).toBe(n)
+  })
+  it("a foreign VAT registration alert is not opened twice", async () => {
+    const exc = new RecordingExceptionPort()
+    const { p } = ports([d("DE")], exc)
+    const o = { ...opts, transport: "supplier" as const }
+    await runOssThresholdAlert(p, exc, o)
+    expect(exc.opened.map((e) => e.dedupe_key)).toContain(
+      "foreign_vat_registration_needed:2027:BE"
+    )
+    const n = exc.opened.length
+    await runOssThresholdAlert(p, exc, o)
+    expect(exc.opened.length).toBe(n)
+  })
+})
