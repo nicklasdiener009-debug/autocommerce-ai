@@ -93,6 +93,70 @@ describe("exchange rates", () => {
       rate: v10,
     })
   })
+  describe("equal-rank rate observations", () => {
+    const pick = (rows: ExchangeRate[], age = 7200) =>
+      selectRate(rows, "eur", "gbp", NOW, age)
+    const a = rate()
+    const b = rate({
+      version: "sim-01",
+      observed_at: "2026-12-11T12:00:00+01:00",
+    })
+    const orders = (x: ExchangeRate, y: ExchangeRate, z: ExchangeRate) => [
+      [x, y, z],
+      [x, z, y],
+      [y, x, z],
+      [y, z, x],
+      [z, x, y],
+      [z, y, x],
+    ]
+
+    it.each([{ rate_ppm: 850001 }, { source: "other" }])(
+      "refuses conflicting winners without falling back: %j",
+      (change) => {
+        const older = rate({
+          observed_at: "2026-12-11T10:30:00Z",
+          version: "sim-9",
+        })
+        for (const rows of orders(a, { ...b, ...change }, older)) {
+          expect(pick(rows)).toEqual({ error: "rate_missing" })
+        }
+        expect(pick([a, { ...a, ...change }, a])).toEqual({
+          error: "rate_missing",
+        })
+      }
+    )
+
+    it("accepts duplicates and orders equivalent spellings by raw version then timestamp", () => {
+      expect(pick([a, rate()])).toEqual({ rate: a })
+      const canonical = { ...b, observed_at: "2026-12-11T11:00:00Z" }
+      for (const rows of orders(a, b, canonical)) {
+        expect(pick(rows)).toEqual({ rate: canonical })
+      }
+    })
+
+    it("ignores conflicts below the winning version or instant in any order", () => {
+      const conflict = { ...b, rate_ppm: 850001 }
+      for (const winner of [
+        rate({ version: "sim-2" }),
+        rate({ version: "sim-0", observed_at: "2026-12-11T11:01:00Z" }),
+      ]) {
+        for (const rows of orders(a, conflict, winner)) {
+          expect(pick(rows)).toEqual({ rate: winner })
+        }
+      }
+    })
+
+    it("reports staleness before ambiguity for expired or future winners", () => {
+      expect(pick([a, { ...b, source: "other" }], 3599)).toEqual({
+        error: "rate_stale",
+      })
+      const future = rate({ observed_at: "2026-12-11T12:00:01Z" })
+      expect(pick([future, a, { ...future, rate_ppm: 1 }])).toEqual({
+        error: "rate_stale",
+      })
+    })
+  })
+
   it("selects the newest valid rate of the exact pair and never inverts", () => {
     const older = rate({
       observed_at: "2026-12-11T10:00:00Z",

@@ -90,7 +90,10 @@ export function isRateFresh(
  * rate of the opposite direction and never falls back to an older or stale
  * one: if the newest valid rate is stale, the answer is `rate_stale`.
  * Equal `observed_at`: the greater `version` wins, compared with numeric
- * collation ("sim-10" > "sim-9"), so the choice is deterministic.
+ * collation ("sim-10" > "sim-9"), with no implicit source priority.
+ * Conflicting values or sources at the winning rank leave no usable rate.
+ * Equivalent observations use the smallest raw version then timestamp so
+ * even the returned metadata is independent of input order.
  */
 export function selectRate(
   candidates: readonly unknown[],
@@ -102,6 +105,7 @@ export function selectRate(
   assertMaxAge(max_age_s)
   assertNow(now)
   let best: ExchangeRate | null = null
+  let conflict = false
   for (const candidate of candidates) {
     const rate = parseExchangeRate(candidate)
     if (!rate || rate.base !== base || rate.quote !== quote) {
@@ -113,11 +117,19 @@ export function selectRate(
     }
     const a = Date.parse(rate.observed_at)
     const b = Date.parse(best.observed_at)
-    if (
-      a > b ||
-      (a === b && VERSION_ORDER.compare(rate.version, best.version) > 0)
-    ) {
+    const rank = a - b || VERSION_ORDER.compare(rate.version, best.version)
+    if (rank > 0) {
       best = rate
+      conflict = false
+    } else if (rank === 0) {
+      if (rate.rate_ppm !== best.rate_ppm || rate.source !== best.source) {
+        conflict = true
+      } else if (
+        rate.version < best.version ||
+        (rate.version === best.version && rate.observed_at < best.observed_at)
+      ) {
+        best = rate
+      }
     }
   }
   if (best === null) {
@@ -126,5 +138,5 @@ export function selectRate(
   if (!isRateFresh(best, now, max_age_s)) {
     return { error: "rate_stale" }
   }
-  return { rate: best }
+  return conflict ? { error: "rate_missing" } : { rate: best }
 }

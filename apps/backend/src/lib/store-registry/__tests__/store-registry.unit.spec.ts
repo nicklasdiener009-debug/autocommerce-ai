@@ -642,6 +642,65 @@ describe("cross-store report", () => {
     expect(live.rows[0].reporting).toMatchObject({ label: "estimated" })
   })
 
+  for (const [field, conflict] of [
+    ["amount", { rate_ppm: 88_000 }],
+    ["source", { source: "ecb" }],
+  ] as const) {
+    const first = rate({ version: "v2" })
+    const tied = rate({
+      version: "v02",
+      observed_at: "2026-12-11T12:00:00+01:00",
+      ...conflict,
+    })
+    const older = rate({ observed_at: "2026-12-11T10:00:00Z" })
+    const gbp = rate({
+      base: "gbp",
+      source: "ecb",
+      version: "gb-1",
+      rate_ppm: 1_200_000,
+    })
+    it.each([
+      [first, tied],
+      [tied, first],
+    ])(
+      `excludes only the pair with conflicting ${field} (order %#)`,
+      (a, b) => {
+        const r = crossStoreReport(
+          [fig("a", "eur", 100), fig("b", "sek", 10_000), fig("c", "gbp", 200)],
+          opts([a, b, older, gbp])
+        )
+        expect(r.rows[1].reporting).toEqual({
+          comparable: false,
+          label: "unknown",
+          reason: "rate_missing",
+        })
+        expect(r.excluded_store_ids).toEqual(["b"])
+        expect(r.rows[0].reporting).toMatchObject({
+          amount_minor: 100,
+          label: "actual",
+          rate: null,
+        })
+        expect(r.rows[2].reporting).toMatchObject({
+          amount_minor: 240,
+          label: "estimated",
+          rate: {
+            source: "ecb",
+            version: "gb-1",
+            rate_ppm: 1_200_000,
+            rounding: "round_half_up",
+          },
+        })
+        expect(r.total).toEqual({
+          amount_minor: 340,
+          currency: "eur",
+          stores: 2,
+          order_count: 4,
+          label: "estimated",
+        })
+      }
+    )
+  }
+
   it("never substitutes a stale or missing rate; such stores leave the total", () => {
     const stale = crossStoreReport(
       [fig("a", "eur", 100), fig("b", "sek", 100)],
