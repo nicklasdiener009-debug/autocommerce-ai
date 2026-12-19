@@ -3,8 +3,9 @@
 
 IR numbers were used twice (IR-W2-97, and again later) because reviewers picked
 "the last one + 1" from memory. This looks at every place a number is used:
-review files `IR-W2-<n>[b][-suffix].md` in the reviews folder and `ir` fields
-in the ledger (`REV ... ir=<n>`), and prints max + 1.
+review files `IR-W2-<n>[b][-suffix].md`, ledger `ir` fields (bare numbers,
+IR- or IR-W2- prefixed), and REV report filenames in `ref` and `rep`.
+It prints max + 1 without opening any referenced reports.
 
 Usage (stdlib only, Python 3.11+):
   python3 scripts/org/next_ir.py            print the next free number, e.g. 154
@@ -25,7 +26,7 @@ import sys
 REVIEWS = "/mnt/project-files/reviews"
 LEDGER = "/mnt/project-files/state/ledger.jsonl"
 FILE_RE = re.compile(r"IR-W2-([0-9]+)[a-z]?(?:-.+)?\.md")
-IR_RE = re.compile(r"(?:IR-W2-)?([0-9]+)[a-z]?")
+IR_RE = re.compile(r"(?:IR-(?:W2-)?)?([0-9]+)[a-z]?")
 
 
 def used_numbers(reviews: str, ledger: str) -> set[int]:
@@ -58,6 +59,14 @@ def used_numbers(reviews: str, ledger: str) -> set[int]:
                 continue
             if isinstance(row, dict):
                 remember(IR_RE.fullmatch(str(row.get("ir"))))
+                # A mismatched report still reserves its number. Treat paths
+                # as text only, including paths written on another platform.
+                if row.get("ev") == "REV":
+                    for field in ("ref", "rep"):
+                        value = row.get(field)
+                        if isinstance(value, str) and value.isprintable():
+                            name = value.replace("\\", "/").rsplit("/", 1)[-1]
+                            remember(FILE_RE.fullmatch(name))
     return used
 
 

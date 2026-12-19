@@ -73,11 +73,7 @@ def ref_of(e):
     return str(e.get("ref") or e.get("rep") or "")
 
 
-def ir_of(e):
-    if e.get("ir"):
-        return str(e["ir"])
-    m = re.search(r"IR-W2-(\d+)", ref_of(e))
-    return m.group(1) if m else ""
+ir_of = ledger.ir_of
 
 
 def owner_todos(path):
@@ -105,7 +101,8 @@ def build(events, reports, since=""):
         rev = r["rev"]
         if not (in_window(d) or in_window(rev)):
             continue
-        tag = f" (IR-{ir_of(rev)} {rev.get('v')})" if rev is not None and ir_of(rev) else ""
+        ir = ir_of(rev) if rev else ""
+        tag = f" (IR-{ir} {rev.get('v')})" if ir else ""
         rp = None
         for report in reversed(r["reports"]):
             rp = _report_path(ref_of(report), reports)
@@ -122,9 +119,9 @@ def build(events, reports, since=""):
                     todos.append(f"- {t} ({r['id']})")
     fixes = []
     for e in events:
-        if e["ev"] == "REV" and ir_of(e):
+        if e["ev"] == "REV" and (ir := ir_of(e)):
             counts = f"H{e.get('h', 0)} M{e.get('m', 0)} L{e.get('l', 0)}"
-            line = f"- IR-{ir_of(e)} {e['id']} `{ledger._short(e.get('sha'))}` {e.get('v', '?')} {counts}"
+            line = f"- IR-{ir} {e['id']} `{ledger._short(e.get('sha'))}` {e.get('v', '?')} {counts}"
             if line not in fixes:
                 fixes.append(line)
     decisions = []
@@ -147,8 +144,11 @@ def main(argv=None):
     p.add_argument("--out", default=str(DEFAULT_OUT))
     p.add_argument("--since", default="", help="only events at or after this ISO time")
     a = p.parse_args(argv)
+    output = Path(a.out)
+    if output.exists() and output.samefile(a.ledger):
+        p.error("draft output must be separate from the ledger")
     text = build(ledger.load(a.ledger), Path(a.reports), a.since)
-    Path(a.out).write_text(text, encoding="utf-8")
+    output.write_text(text, encoding="utf-8")
     print(f"wrote {a.out} ({text.count(chr(10))} lines)")
     return 0
 

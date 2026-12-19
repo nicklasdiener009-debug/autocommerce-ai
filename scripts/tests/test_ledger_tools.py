@@ -63,6 +63,23 @@ class LedgerToolsTest(unittest.TestCase):
                 self.assertNotIn("B1-01", accepted)
                 self.assertIn("B1-01", pending)
 
+    def test_draft_cannot_overwrite_ledger_through_an_alias(self):
+        import contextlib
+        import io
+
+        original = self.file.read_bytes()
+        link = self.dir / "notes.md"
+        link.symlink_to(self.file)
+        hardlink = self.dir / "draft.md"
+        hardlink.hardlink_to(self.file)
+        for out in (self.file, link, hardlink):
+            with self.subTest(output=out.name), contextlib.redirect_stderr(io.StringIO()):
+                with self.assertRaises(SystemExit) as failure:
+                    release_notes.main(["--ledger", str(self.file), "--reports", str(self.dir),
+                                        "--out", str(out)])
+                self.assertEqual(failure.exception.code, 2)
+                self.assertEqual(self.file.read_bytes(), original)
+
     def test_states(self):
         self.assertEqual(self.states(), {
             "B1-01": "accepted",      # fix round on its branch, accepted on the fix sha
@@ -214,6 +231,50 @@ class LedgerToolsTest(unittest.TestCase):
         self.assertNotIn(value, text)
         self.assertNotIn("OPS@EXAMPLE.COM", text)
         self.assertIn("[redacted] [redacted]", text)
+
+    def review_outputs(self, fields):
+        review = dict(EVENTS[3])
+        del review["ir"]
+        review.update(fields)
+        events = [EVENTS[0], EVENTS[2], review]
+        return ledger.table(ledger.status(events)), release_notes.build(events, self.dir)
+
+    def test_normalized_review_tags(self):
+        for fields, tag in [
+            ({"ir": 8}, "IR-8"),
+            ({"ir": "0008"}, "IR-8"),
+            ({"ir": "IR-008"}, "IR-8"),
+            ({"ir": "IR-W2-008b"}, "IR-8b"),
+            ({"ref": "reports/IR-W2-008b-fix.md"}, "IR-8b"),
+            ({"ir": "bad", "rep": "IR-W2-8.md"}, "IR-8"),
+            ({"ref": "other.md", "rep": "reviews/IR-W2-8b.md"}, "IR-8b"),
+            ({"ir": "008b", "ref": "IR-W2-8b.md", "rep": "IR-W2-08b-fix.md"}, "IR-8b"),
+        ]:
+            with self.subTest(fields=fields):
+                table, draft = self.review_outputs(fields)
+                self.assertIn(f"{tag} ACCEPT", table)
+                self.assertIn(f"({tag} ACCEPT)", draft)
+                self.assertIn(f"- {tag} B1-01", draft)
+                self.assertNotIn("IR-IR-", table + draft)
+
+    def test_no_guessing_from_ambiguous_or_malformed_review_tags(self):
+        for fields in [
+            {"ir": "IR-8", "rep": "IR-W2-9.md"},
+            {"ref": "IR-W2-8.md", "rep": "IR-W2-8b.md"},
+            {"ir": "untrusted-tag"},
+            {"ir": "IR-W2-8bb"},
+            {"ir": 8.5},
+            {"ref": "prefix-IR-W2-8.md"},
+            {"rep": "IR-W2-8.md/other.md"},
+            {"rep": "IR-W2-8.md.bak"},
+            {"rep": "IR-W2-8-.md"},
+            {"rep": ["IR-W2-8.md"]},
+        ]:
+            with self.subTest(fields=fields):
+                table, draft = self.review_outputs(fields)
+                self.assertIn("ACCEPT", table)
+                self.assertNotIn("IR-", table + draft)
+                self.assertNotIn("untrusted-tag", table + draft)
 
     def test_since_filter(self):
         text = release_notes.build(ledger.load(self.file), self.dir, since="2026-12-13T00:10Z")

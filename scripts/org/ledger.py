@@ -217,13 +217,40 @@ def is_open(r):
     return r["state"] in ("FAIL", "fixes-open", "review-open")
 
 
+def review_ids(event):
+    """Return all valid IDs without prefixes, including conflicting references."""
+    ids = set()
+    explicit = re.fullmatch(r"(?:IR-(?:W2-)?)?([0-9]+)([a-z]?)", str(event.get("ir")))
+    matches = [explicit]
+    for key in ("ref", "rep"):
+        path = event.get(key)
+        if isinstance(path, str) and path.isprintable():
+            name = path.replace("\\", "/").rsplit("/", 1)[-1]
+            matches.append(re.fullmatch(r"IR-W2-([0-9]+)([a-z]?)(?:-.+)?\.md", name))
+    for match in matches:
+        if match:
+            try:
+                ids.add(f"{int(match[1])}{match[2]}")
+            except ValueError:
+                # The decimal string exceeds Python's integer conversion limit.
+                continue
+    return ids
+
+
+def ir_of(event):
+    ids = review_ids(event)
+    return next(iter(ids)) if len(ids) == 1 else ""
+
+
 def table(rows):
     lines = ["ID        STATE        DONE      REV                 FAIL"]
     for r in rows:
         d, v, f = r["done"], r["rev"], r["fail"]
         rev = ""
         if v is not None:
-            rev = f"IR-{v.get('ir', '?')} {v.get('v', '?')} {v.get('h', '0')}/{v.get('m', '0')}/{v.get('l', '0')}"
+            ir = ir_of(v)
+            tag = f"IR-{ir} " if ir else ""
+            rev = f"{tag}{v.get('v', '?')} {v.get('h', '0')}/{v.get('m', '0')}/{v.get('l', '0')}"
         fail = str((f or {}).get("why", ""))[:30]
         lines.append(f"{r['id']:<9} {r['state']:<12} {_short(d.get('sha') if d else ''):<9} {rev:<19} {fail}".rstrip())
     return "\n".join(lines)

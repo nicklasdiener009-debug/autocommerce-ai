@@ -41,6 +41,32 @@ class NextIrTest(unittest.TestCase):
         Path(self.ledger).write_text("\n".join(json.dumps(x) for x in lines) + "\nnot json\n")
         self.assertEqual(next_ir.next_free(self.reviews, self.ledger), 153)
 
+    def test_review_numbers_from_explicit_ids_and_both_report_names(self):
+        rows = [
+            {"ev": "REV", "ir": "IR-007a", "ref": "IR-W2-8.md", "rep": "reviews/IR-W2-9b.md"},
+            {"ev": "REV", "ref": "archive/w2/IR-W2-10c-review.md"},
+            {"ev": "REV", "rep": r"reviews\IR-W2-11-final.md"},
+            {"ev": "REV", "ir": "IR-12"},
+            {"ev": "REV", "ir": "unknown", "rep": "IR-W2-13.md"},
+        ]
+        Path(self.ledger).write_text("".join(json.dumps(row) + "\n" for row in rows))
+        self.assertEqual(next_ir.used_numbers(self.reviews, self.ledger), set(range(7, 14)))
+        self.assertEqual(self.cli(), 14)
+        self.assertEqual(os.listdir(self.reviews), [])
+
+    def test_only_exact_review_basenames_and_number_formats_count(self):
+        rows = [{"ev": "DONE", "ref": "IR-W2-900.md", "rep": "IR-W2-901.md"}]
+        for name in (
+            None, 95, ["IR-W2-90.md"], "IR-W2-91.md/summary.md", "IR-W2-92.md/",
+            "other-IR-W2-93.md", "IR-W2-94.md.tmp", "IR-W2-95ab.md", "IR-W2-96",
+            "IR-W1-97.md", "IR-98.md", "IR-W2-99.md\n", "IR-W2-100-\x00.md",
+        ):
+            rows.append({"ev": "REV", "ref": name, "rep": name})
+        for ir in ("IR-W1-11", "fooIR-12", "IR-13.md", "IR-14ab", "IR-15-extra", "IR-１６"):
+            rows.append({"ev": "REV", "ir": ir})
+        Path(self.ledger).write_text("".join(json.dumps(row) + "\n" for row in rows))
+        self.assertEqual(next_ir.used_numbers(self.reviews, self.ledger), set())
+
     def test_claim_never_hands_out_the_same_number_twice(self):
         self.touch("IR-W2-10.md")
         got = [next_ir.claim(self.reviews, self.ledger) for _ in range(3)]
@@ -118,7 +144,7 @@ class NextIrTest(unittest.TestCase):
 
     def test_parallel_processes_claim_distinct_files_without_clobbering(self):
         self.touch("IR-W2-7.md")
-        Path(self.ledger).write_text('{"ir": "IR-W2-10"}\n')
+        Path(self.ledger).write_text('{"ev":"REV","ir":"IR-8","rep":"nested/IR-W2-10b-check.md"}\n')
         with ThreadPoolExecutor(max_workers=8) as pool:
             numbers = list(pool.map(lambda _: self.cli("--claim"), range(8)))
         self.assertEqual(sorted(numbers), list(range(11, 19)))
@@ -128,7 +154,7 @@ class NextIrTest(unittest.TestCase):
                 f"# IR-W2-{number} (claimed, review in progress)\n",
             )
         self.assertEqual(Path(self.reviews, "IR-W2-7.md").read_text(), "x")
-        self.assertEqual(Path(self.ledger).read_text(), '{"ir": "IR-W2-10"}\n')
+        self.assertEqual(Path(self.ledger).read_text(), '{"ev":"REV","ir":"IR-8","rep":"nested/IR-W2-10b-check.md"}\n')
 
 
 if __name__ == "__main__":
