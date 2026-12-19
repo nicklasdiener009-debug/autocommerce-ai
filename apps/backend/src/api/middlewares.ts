@@ -1,4 +1,8 @@
 import {
+  EMAIL_EVENTS_PATH,
+  emailEventsRateLimit,
+} from "./hooks/email-events/route"
+import {
   authenticate,
   defineMiddlewares,
   type MedusaNextFunction,
@@ -83,6 +87,10 @@ import { preReleaseCancelStock } from "./guards/stock-release-cancel"
 import { orderMoneyLock } from "./guards/order-money-lock"
 import { refuseHeldPaymentRefund } from "./guards/refund-hold"
 import { guestCustomerLock } from "./guards/guest-customer-lock"
+import {
+  CUSTOMER_ACCOUNT_PATHS,
+  refuseCustomerAccounts,
+} from "./guards/customer-accounts"
 import { storeResponseFilter } from "./guards/store-response-filter"
 import { READY_PATH, readyRateLimit } from "./ready/shared"
 import {
@@ -453,6 +461,15 @@ export default defineMiddlewares({
       matcher: `${MEASUREMENT_PATH}/*`,
       middlewares: [measurementAdminRateLimit],
     },
+    // Mail provider bounce and complaint events (B115-01): the route checks
+    // the signature over the raw body.
+    {
+      method: ["POST"],
+      matcher: EMAIL_EVENTS_PATH,
+      bodyParser: { preserveRawBody: true },
+      // B132-08 (IR-W2-102 L3): per-IP limit before the HMAC work.
+      middlewares: [emailEventsRateLimit],
+    },
     // Stripe webhook body parser (B115-05): raw bytes for the signature and
     // an explicit 1 MB limit. A STATIC entry, so it wins Medusa's body-parser
     // lookup over core's own "/hooks/payment/:provider" entry (IR-W2-113 M2).
@@ -643,6 +660,12 @@ export default defineMiddlewares({
       matcher: "/store/carts/:id/line-items",
       middlewares: [capCartLines],
     },
+    // Guest checkout only (D-016, B182-01): customer accounts answer 404
+    // before the auth limits and any database read.
+    ...CUSTOMER_ACCOUNT_PATHS.map((matcher) => ({
+      matcher,
+      middlewares: [refuseCustomerAccounts],
+    })),
     ...[
       "/auth/:actor_type/:auth_provider",
       "/auth/:actor_type/:auth_provider/register",
