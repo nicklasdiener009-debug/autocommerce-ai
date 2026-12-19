@@ -1,5 +1,6 @@
 import type { MedusaContainer } from "@medusajs/framework/types"
 import { Modules } from "@medusajs/framework/utils"
+import { formatLog } from "../lib/log"
 import { PRIVACY_REQUEST_MODULE } from "../modules/privacy-request"
 import type PrivacyRequestModuleService from "../modules/privacy-request/service"
 import { SUPPORT_MODULE } from "../modules/support"
@@ -92,7 +93,9 @@ export async function runRetention(
   } catch (e) {
     failed++
     logger.warn(
-      `[retention] order_email_failed error=${e instanceof Error ? e.name : "unknown"}`
+      formatLog("retention", "order_anon_failed", {
+        error: e instanceof Error ? e.name : "unknown",
+      })
     )
   }
   try {
@@ -103,7 +106,14 @@ export async function runRetention(
     )
   }
   logger.info(
-    `[retention] sweep mode=${mode} contacts=${counts.contacts_erased} support_messages=${counts.support_messages_redacted} privacy_details=${counts.privacy_details_cleared} order_emails=${counts.order_emails_anonymised} failed_steps=${failed}`
+    formatLog("retention", "sweep", {
+      mode,
+      contacts: counts.contacts_erased,
+      support_messages: counts.support_messages_redacted,
+      privacy_details: counts.privacy_details_cleared,
+      order_anonymised: counts.order_emails_anonymised,
+      failed_steps: failed,
+    })
   )
   return counts
 }
