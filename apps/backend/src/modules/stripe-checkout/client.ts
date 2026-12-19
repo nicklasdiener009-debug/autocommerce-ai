@@ -1,6 +1,10 @@
 import { MedusaError } from "@medusajs/framework/utils"
 import Stripe from "stripe"
-import { assertStripeTestKey } from "./guard"
+import {
+  activeStripeKey,
+  assertStripeKeyAllowed,
+  stripeWebhookSecret,
+} from "./guard"
 import { assertReturnSecret } from "./return-url"
 
 export type StripeEndpoint = {
@@ -10,7 +14,10 @@ export type StripeEndpoint = {
 }
 
 export type StripeCheckoutOptions = {
-  /** Stripe TEST secret key (sk_test_...). Live keys are refused. */
+  /**
+   * Stripe secret key: STRIPE_TEST_SECRET_KEY (sk_test_ only) or, under the
+   * live-payments policy in guard.ts, STRIPE_LIVE_SECRET_KEY (B132-08).
+   */
   apiKey?: string
   /** Webhook signing secret (whsec_...). */
   webhookSecret?: string
@@ -37,8 +44,9 @@ export type StripeCheckoutOptions = {
 export function stripeOptionsFromEnv(
   env: Record<string, string | undefined> = process.env
 ): StripeCheckoutOptions {
-  const apiKey = env.STRIPE_TEST_SECRET_KEY || undefined
-  assertStripeTestKey(apiKey)
+  // B132-08 (IR-W2-101 L8): STRIPE_TEST_SECRET_KEY is strictly test; a live
+  // key is read only from STRIPE_LIVE_SECRET_KEY and only under the policy.
+  const apiKey = activeStripeKey(env).key
   const returnSecret = env.CHECKOUT_RETURN_SECRET || undefined
   const returnSecretPrevious = env.CHECKOUT_RETURN_SECRET_PREVIOUS || undefined
   assertReturnSecret(returnSecret, "CHECKOUT_RETURN_SECRET")
@@ -68,7 +76,8 @@ export function stripeOptionsFromEnv(
   }
   return {
     apiKey,
-    webhookSecret: env.STRIPE_WEBHOOK_SECRET || undefined,
+    // L7: live mode verifies with its own secret, never the test one.
+    webhookSecret: stripeWebhookSecret(env),
     returnSecret,
     returnSecretPrevious,
     storefrontUrl: env.STOREFRONT_URL || undefined,
@@ -87,7 +96,7 @@ export function createStripeClient(
   if (!options.apiKey) {
     return null
   }
-  assertStripeTestKey(options.apiKey)
+  assertStripeKeyAllowed(options.apiKey)
   const cacheKey = `${options.apiKey}|${JSON.stringify(options.apiEndpoint ?? {})}`
   let client = clients.get(cacheKey)
   if (!client) {

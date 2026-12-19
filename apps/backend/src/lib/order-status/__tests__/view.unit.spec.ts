@@ -1,4 +1,4 @@
-import { customerActions, presentShipments } from "../view"
+import { customerActions, presentReturns, presentShipments } from "../view"
 import {
   isLinkToken,
   orderStatusUrl,
@@ -88,5 +88,81 @@ describe("customer view of an order", () => {
     expect(
       customerActions("cancellation_requested", []).cancellation_requested
     ).toBe(true)
+  })
+})
+
+describe("presentReturns (B168-03)", () => {
+  it("maps every internal return status to a customer step", () => {
+    const expected: Record<string, string> = {
+      requested: "in_review",
+      under_review: "in_review",
+      escalated: "in_review",
+      authorised: "approved",
+      in_transit: "on_the_way",
+      received: "received",
+      closed: "completed",
+      rejected: "rejected",
+      cancelled: "cancelled",
+    }
+    for (const [status, step] of Object.entries(expected)) {
+      expect(presentReturns([{ status }])[0].step).toBe(step)
+    }
+  })
+
+  it("shows an unknown status as in review, never as an outcome", () => {
+    expect(presentReturns([{ status: "weird" }])[0].step).toBe("in_review")
+    expect(presentReturns([{}])[0].step).toBe("in_review")
+  })
+
+  it("exposes only the step and dates, no ids or internal fields, oldest first", () => {
+    const out = presentReturns([
+      {
+        status: "closed",
+        created_at: new Date("2026-12-10T10:00:00Z"),
+        closed_at: "2026-12-15T10:00:00Z",
+        ...({ id: "ret_1", approval_id: "apr_1", reason_code: "x" } as object),
+      },
+      { status: "requested", created_at: "2026-12-01T10:00:00Z" },
+    ])
+    expect(out.map((r) => r.step)).toEqual(["in_review", "completed"])
+    expect(Object.keys(out[1]).sort()).toEqual([
+      "closed_at",
+      "received_at",
+      "refund",
+      "requested_at",
+      "step",
+    ])
+    expect(JSON.stringify(out)).not.toMatch(/ret_1|apr_1/)
+  })
+
+  it("reads the refund as none, processing or refunded, never an amount", () => {
+    const refunds = new Map([
+      ["r_ok", "succeeded"],
+      ["r_wait", "submitted"],
+      ["r_gone", "cancelled"],
+    ])
+    const rows = [
+      { status: "received", refund_request_id: "r_ok" },
+      { status: "received", refund_request_id: "r_wait" },
+      { status: "received", refund_request_id: "r_gone" },
+      { status: "received", refund_request_id: "r_unknown" },
+      { status: "received" },
+    ]
+    expect(presentReturns(rows, refunds).map((r) => r.refund)).toEqual([
+      "refunded",
+      "processing",
+      "none",
+      "none",
+      "none",
+    ])
+  })
+})
+
+describe("customerActions with returnable units (B169-08)", () => {
+  it("hides the return button when every unit is in an open return", () => {
+    expect(customerActions("fulfilled", [], 0).can_return).toBe(false)
+    expect(customerActions("fulfilled", [], 1).can_return).toBe(true)
+    expect(customerActions("fulfilled", [], null).can_return).toBe(true)
+    expect(customerActions("in_fulfilment", [], 3).can_return).toBe(false)
   })
 })

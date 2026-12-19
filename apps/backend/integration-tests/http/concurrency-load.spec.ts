@@ -213,6 +213,9 @@ medusaIntegrationTestRunner({
 
     /** Waits until the number of orders over the carts stops changing. */
     async function settledOrderCount(cartIds: string[], quietMs = 4000) {
+      // Medusa delays every payment webhook job by 5 s (webhook_delay): a
+      // count of 0 is not "settled" before that (B171-01).
+      const notBefore = Date.now() + 5000 + quietMs
       let last = -1
       let since = Date.now()
       const until = Date.now() + 90_000
@@ -223,7 +226,7 @@ medusaIntegrationTestRunner({
         if (n !== last) {
           last = n
           since = Date.now()
-        } else if (Date.now() - since >= quietMs) {
+        } else if (Date.now() - since >= quietMs && Date.now() >= notBefore) {
           return n
         }
         if (Date.now() > until) throw new Error("orders never settled")
