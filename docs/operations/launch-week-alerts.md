@@ -40,6 +40,7 @@ Dry run of the question "what must wake the owner in launch week, and does each 
 | `detection.*`, scheduler stale (3, A5) | Treat as P1: unreconciled payments may be unseen. Check job logs, restart the worker, then run the reconciliation. |
 | Webhook burst (4) | Check the signing secret and Stripe dashboard delivery log; a burst after a secret rotation is expected. |
 | Checkout start failing (5, 6) | Check Stripe status and backend `/health`; consider the pause switch ([incident-response.md](incident-response.md) section 3). |
+| Held stock feed (`supplier_stock_mass_zero_held`) | Open `GET /admin/ac/suppliers/stock-holds`, compare with the supplier's own feed, release or reject the hold; stock stays unchanged until then ([observability.md](observability.md) section 3). |
 | Supplier lines (7, 10) | Open the supplier page; hold new orders to that supplier if `failing`. |
 | Finance lines (11) | Orders are fine, books are late: run the backfill, no customer impact. |
 | Rate limit in memory (14) | Redis is down or not configured: restore it; abuse limits are weaker meanwhile. |
@@ -49,5 +50,6 @@ Dry run of the question "what must wake the owner in launch week, and does each 
 For a first launch week the money and supplier paths are covered by tests and (for money) runbook text; the main risk is not a missing test but that **nothing watches these lines yet** (A4). Recommended before launch: collect the probe inputs on the VM and choose the delivery channel (owner decision, G2).
 
 ## Change log
+- 2026-12-19 B160-08: probe rules `supplier_http_failed` and `stock_mass_zero_held` (P2) added with a test and a runbook row. Still open: no `dispute` log line exists on `main` (the dispute webhook is on PR 129; add a probe rule when it merges), and ledger drift is covered only by the in-app `reconciliation_mismatch` alert and the `reconciliation_discrepancy` exception, not by a probe log rule.
 - 2026-12-12 B125-05: created.
 - 2026-12-12 B126-04: specs for the untested events, offline probe rules, stale-job and undelivered-notification rules.

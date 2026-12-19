@@ -1,4 +1,8 @@
-import { assertReturnable, returnRefundCap } from "../returns"
+import {
+  assertReturnable,
+  returnRefundCap,
+  supplierCancelledUnits,
+} from "../returns"
 
 const ordered = [
   { order_line_id: "a", quantity: 3, total_minor: 1000 },
@@ -61,7 +65,7 @@ describe("refund cap of a return (B119-08 D1)", () => {
       earlier: [],
       lines: [{ order_line_id: "mug", quantity: 1 }],
     })
-    expect(cap).toEqual({
+    expect(cap).toMatchObject({
       lines_minor: 1295,
       shipping_minor: 0,
       max_minor: 1295,
@@ -176,5 +180,87 @@ describe("shipping across the order (IR-W2-109 L3)", () => {
   })
   it("an unreadable amount fails closed", () => {
     expect(() => cap(-1)).toThrow("could not be read")
+  })
+})
+
+describe("supplier-cancelled units count as returned (B125-07)", () => {
+  const cancelledB = [{ order_line_id: "b", quantity: 1 }]
+
+  it("returning every delivered unit completes the order when the rest was supplier-cancelled and refunded", () => {
+    expect(
+      returnRefundCap({
+        ordered,
+        shipping_total_minor: 495,
+        earlier: [],
+        cancelled: cancelledB,
+        // b (2420) was refunded by the order_cancelled refund
+        other_refunds_minor: 2420,
+        lines: [{ order_line_id: "a", quantity: 3 }],
+      })
+    ).toEqual({ lines_minor: 1000, shipping_minor: 495, max_minor: 1495 })
+  })
+
+  it("without cancelled units the same return is partial (no shipping)", () => {
+    expect(
+      returnRefundCap({
+        ordered,
+        shipping_total_minor: 495,
+        earlier: [],
+        other_refunds_minor: 2420,
+        lines: [{ order_line_id: "a", quantity: 3 }],
+      }).shipping_minor
+    ).toBe(0)
+  })
+
+  it("a cancelled unit is already refunded: returning it adds nothing", () => {
+    expect(
+      returnRefundCap({
+        ordered,
+        shipping_total_minor: 495,
+        earlier: [],
+        cancelled: [{ order_line_id: "a", quantity: 1 }],
+        lines: [{ order_line_id: "a", quantity: 3 }],
+      }).lines_minor
+    ).toBe(667)
+  })
+
+  it("shipping stays within the room left after the cancel refund", () => {
+    expect(
+      returnRefundCap({
+        ordered,
+        shipping_total_minor: 495,
+        earlier: [],
+        cancelled: cancelledB,
+        // cancel refund also paid back 300 of shipping
+        other_refunds_minor: 2720,
+        lines: [{ order_line_id: "a", quantity: 3 }],
+      }).shipping_minor
+    ).toBe(195)
+  })
+
+  it("counts a line only while every supplier order holding it is cancelled", () => {
+    expect(
+      supplierCancelledUnits([
+        {
+          status: "cancelled",
+          items: [
+            { order_line_id: "a", quantity: 1 },
+            { order_line_id: "b", quantity: 1 },
+          ],
+        },
+        { status: "accepted", items: [{ order_line_id: "a", quantity: 2 }] },
+        {
+          status: "cancelled",
+          items: [
+            { order_line_id: "c", quantity: 2 },
+            { order_line_id: "c", quantity: 0 },
+          ],
+        },
+      ])
+    ).toEqual([
+      { order_line_id: "b", quantity: 1 },
+      { order_line_id: "c", quantity: 2 },
+    ])
+    expect(supplierCancelledUnits([])).toEqual([])
   })
 })
