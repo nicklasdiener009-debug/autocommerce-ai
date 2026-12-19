@@ -24,7 +24,7 @@ export function ProductGrid({
   }
   return (
     <ul className={styles.grid} data-testid="product-grid">
-      {products.map((product) => {
+      {products.map((product, index) => {
         const price = product.fromPrice
           ? formatMoney(
               product.fromPrice.amount,
@@ -49,6 +49,7 @@ export function ProductGrid({
                 alt=""
                 size={600}
                 sizes="(min-width: 48rem) 15rem, 100vw"
+                priority={index < 2}
                 className={styles.image}
               />
               <span className={styles.body}>

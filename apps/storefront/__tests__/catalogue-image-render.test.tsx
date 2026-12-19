@@ -100,6 +100,21 @@ describe("ProductGrid", () => {
     expect(html).toContain('width="600"')
     expect(html).toContain('alt=""')
   })
+
+  it("marks the first two images eager (LCP) and lazy-loads the rest", () => {
+    const html = renderToStaticMarkup(
+      createElement(ProductGrid, {
+        locale: "nl",
+        dict: nl,
+        products: [
+          { ...remoteProduct(), id: "p1", handle: "a" },
+          { ...remoteProduct(), id: "p2", handle: "b" },
+          { ...remoteProduct(), id: "p3", handle: "c" },
+        ],
+      })
+    )
+    expect(html.match(/loading="lazy"/g)).toHaveLength(1)
+  })
 })
 
 describe("CartContents", () => {
