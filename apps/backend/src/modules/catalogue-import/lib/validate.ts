@@ -1,5 +1,6 @@
 import type { ParsedFeed } from "./parse"
 import { gpsrRequired } from "../../../lib/product-safety"
+import { productGaps } from "../../../lib/catalogue/product-gates"
 import {
   AMOUNT,
   feedEnvelopeSchema,
@@ -151,6 +152,24 @@ export function validateFeed(
         "missing_field",
         "product safety information (GPSR Art. 19) is required to publish"
       )
+    }
+    if (p.status === "published") {
+      // B184-05: one gate for listing and buying; the reason codes are shown
+      // in the import report. GPSR keeps its own message above.
+      const gaps = productGaps(
+        {
+          safety: p.safety,
+          images: p.images,
+          prices_minor: p.variants.map((v) =>
+            v.prices.length === 1
+              ? Math.round(Number(v.prices[0].amount) * 100)
+              : null
+          ),
+        },
+        { require_gpsr: false, require_origin: gpsrRequired() }
+      )
+      for (const g of gaps)
+        err("publish", "publish_gate", `cannot publish: ${g}`)
     }
     if (p.status === "published" && !p.content["nl-NL"]) {
       err(
