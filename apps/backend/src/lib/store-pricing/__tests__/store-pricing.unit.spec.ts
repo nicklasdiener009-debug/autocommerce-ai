@@ -213,13 +213,102 @@ describe("cart pricing hook", () => {
   )
 })
 
+const SAFE = {
+  manufacturer: {
+    name: "Example Maker BV",
+    address: "1 Teststraat, 3511 AA Utrecht",
+    contact: "safety@maker.example.test",
+    country: "NL",
+  },
+  warnings: {
+    "de-DE": "Nicht für Kinder unter 3 Jahren.",
+    "nl-NL": "Niet voor kinderen onder 3 jaar.",
+  },
+}
+
+describe("requireVariantInCartChannel GPSR gate (B170-04)", () => {
+  const saved = { ...process.env }
+  beforeEach(() => {
+    // integration-tests/setup.js sets it to 0 for HTTP specs; the gate is on here.
+    delete process.env.CATALOGUE_GPSR_REQUIRED
+  })
+  afterEach(() => {
+    process.env = { ...saved }
+  })
+  async function add(metadata: Record<string, unknown> | undefined) {
+    const json = jest.fn()
+    const res = { status: jest.fn(() => ({ json })) }
+    const next = jest.fn()
+    const graph = jest.fn(async ({ entity }: { entity: string }) =>
+      entity === "cart"
+        ? { data: [{ sales_channel_id: "sc_a" }] }
+        : {
+            data: [
+              {
+                id: "v1",
+                product: {
+                  status: "published",
+                  sales_channels: [{ id: "sc_a" }],
+                  metadata,
+                },
+              },
+            ],
+          }
+    )
+    const req = {
+      params: { id: "cart_1" },
+      body: { variant_id: "v1", quantity: 1 },
+      publishable_key_context: { sales_channel_ids: [] },
+      scope: { resolve: () => ({ graph }) },
+    }
+    await requireVariantInCartChannel(req as any, res as any, next)
+    return { res, json, next }
+  }
+
+  it("refuses a published variant without safety data (default on)", async () => {
+    delete process.env.CATALOGUE_GPSR_REQUIRED
+    const { next, res, json } = await add({})
+    expect(next).not.toHaveBeenCalled()
+    expect(res.status).toHaveBeenCalledWith(409)
+    expect(json).toHaveBeenCalledWith(
+      expect.objectContaining({ code: "product_safety_missing" })
+    )
+  })
+
+  it("refuses incomplete safety data", async () => {
+    const { next, res } = await add({ ac_safety: { manufacturer: {} } })
+    expect(next).not.toHaveBeenCalled()
+    expect(res.status).toHaveBeenCalledWith(409)
+  })
+
+  it("accepts complete safety data", async () => {
+    const { next } = await add({ ac_safety: SAFE })
+    expect(next).toHaveBeenCalledTimes(1)
+  })
+
+  it("=0 turns it off outside production only", async () => {
+    process.env.CATALOGUE_GPSR_REQUIRED = "0"
+    process.env.NODE_ENV = "test"
+    expect((await add({})).next).toHaveBeenCalledTimes(1)
+    process.env.NODE_ENV = "production"
+    const { next, res } = await add({})
+    expect(next).not.toHaveBeenCalled()
+    expect(res.status).toHaveBeenCalledWith(409)
+  })
+})
+
 describe("requireVariantInCartChannel", () => {
   function run(opts: {
     params?: Record<string, string>
     body: unknown
     cartChannel?: string | null
     keyChannels?: string[]
-    variants: { id: string; status: string; channels: string[] }[]
+    variants: {
+      id: string
+      status: string
+      channels: string[]
+      metadata?: Record<string, unknown>
+    }[]
   }) {
     const json = jest.fn()
     const res = { status: jest.fn(() => ({ json })) }
@@ -233,6 +322,7 @@ describe("requireVariantInCartChannel", () => {
               product: {
                 status: v.status,
                 sales_channels: v.channels.map((id) => ({ id })),
+                metadata: v.metadata ?? { ac_safety: SAFE },
               },
             })),
           }

@@ -4,7 +4,8 @@
 import type { Locale } from "@/i18n/config"
 import { marketCountry } from "@/i18n/config"
 
-export type ServiceKind = "cancel" | "return" | "privacy"
+/** "withdraw": the online withdrawal function (§ 356a BGB, Art. 11a CRD; B162-04a). */
+export type ServiceKind = "cancel" | "return" | "privacy" | "withdraw"
 
 export const CANCEL_REASONS = [
   "changed_mind",
@@ -28,6 +29,8 @@ export type ServiceFieldError =
 
 export type ServiceOutcome =
   | "received"
+  /** Withdrawal received, but the acknowledgement e-mail is not out yet (B170-03). */
+  | "received_ack_pending"
   | "not_found"
   | "not_cancellable"
   | "already_requested"
@@ -36,7 +39,7 @@ export type ServiceOutcome =
   | "unavailable"
 
 export type ServiceField =
-  "display_id" | "email" | "reason" | "kind" | "message" | "lines"
+  "display_id" | "email" | "reason" | "kind" | "message" | "lines" | "name"
 
 /** One returnable order line, as the order-lines route answers it. */
 export interface ReturnLine {
@@ -125,6 +128,7 @@ export interface ParsedService {
   reason: string
   kind: string
   message: string
+  name: string
 }
 
 export function parseServiceForm(
@@ -143,7 +147,11 @@ export function parseServiceForm(
     ? kindRaw
     : ""
   const message = text(form, "message").slice(0, MAX_MESSAGE)
+  const name = text(form, "name")
+    .replace(/[\u0000-\u001f<>]/g, " ")
+    .trim()
   const fieldErrors: ServiceState["fieldErrors"] = {}
+  if (kind === "withdraw" && !name) fieldErrors.name = "required"
 
   if (!email) fieldErrors.email = "required"
   else if (email.length > 254 || !EMAIL.test(email))
@@ -167,7 +175,8 @@ export function parseServiceForm(
     values: {
       display_id: displayRaw,
       email: text(form, "email"),
-      reason: kind === "privacy" ? undefined : reason,
+      reason: kind === "privacy" || kind === "withdraw" ? undefined : reason,
+      name: kind === "withdraw" ? text(form, "name") : undefined,
       kind: privacyKind,
       message,
     },
@@ -177,6 +186,7 @@ export function parseServiceForm(
     reason,
     kind: privacyKind,
     message,
+    name: name.slice(0, 200),
   }
 }
 
@@ -207,6 +217,15 @@ export function buildServiceBody(
       ? { order_ref: proof.orderRef, token: proof.token }
       : {}),
   }
+  if (kind === "withdraw") {
+    // No reason: a withdrawal needs none. Language picks the e-mail copy.
+    return {
+      order,
+      name: parsed.name,
+      language: locale,
+      ...(lines && lines.length > 0 ? { lines } : {}),
+    }
+  }
   return kind === "cancel"
     ? { order, reason: parsed.reason, language: locale }
     : {
@@ -222,8 +241,14 @@ export function outcomeFromResponse(res: {
   ok: boolean
   status: number
   code: string | null
+  data?: unknown
 }): ServiceOutcome {
-  if (res.ok) return "received"
+  if (res.ok) {
+    const d = res.data as { acknowledgement?: unknown } | null | undefined
+    return d && d.acknowledgement === "pending"
+      ? "received_ack_pending"
+      : "received"
+  }
   if (res.status === 404) return "not_found"
   if (res.status === 429) return "rate_limited"
   if (res.status === 409 && res.code === "not_cancellable")
@@ -242,6 +267,8 @@ export function outcomeText(
   t: {
     cancelReceived: string
     returnReceived: string
+    withdrawReceived: string
+    withdrawReceivedPending: string
     privacyReceived: string
     notFound: string
     notCancellable: string
@@ -255,9 +282,15 @@ export function outcomeText(
     case "received":
       return kind === "cancel"
         ? t.cancelReceived
-        : kind === "return"
-          ? t.returnReceived
-          : t.privacyReceived
+        : kind === "withdraw"
+          ? t.withdrawReceived
+          : kind === "return"
+            ? t.returnReceived
+            : t.privacyReceived
+    case "received_ack_pending":
+      return kind === "withdraw"
+        ? t.withdrawReceivedPending
+        : outcomeText(kind, "received", t)
     case "not_found":
       return t.notFound
     case "not_cancellable":

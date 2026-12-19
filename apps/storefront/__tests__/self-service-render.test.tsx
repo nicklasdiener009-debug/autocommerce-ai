@@ -6,6 +6,7 @@ vi.mock("@/lib/self-service-actions", () => ({
   returnRequestAction: vi.fn(),
   orderLinesAction: vi.fn(),
   privacyRequestAction: vi.fn(),
+  withdrawalRequestAction: vi.fn(),
   newsletterSignupAction: vi.fn(),
 }))
 
@@ -17,7 +18,7 @@ import { emptyServiceState, type ServiceState } from "@/lib/self-service"
 
 const noop = () => {}
 const render = (
-  kind: "cancel" | "return" | "privacy",
+  kind: "cancel" | "return" | "privacy" | "withdraw",
   state: ServiceState,
   orderRef: string | null = null,
   locale: "nl" | "de" = "nl"
@@ -128,5 +129,24 @@ describe("return picker render (AG-016-06)", () => {
     expect(render("return", emptyServiceState)).not.toContain(
       "service-load-lines"
     )
+  })
+})
+
+describe("withdrawal form (B162-04a)", () => {
+  it("asks name, order and e-mail, no reason, and submits with Widerruf bestätigen", () => {
+    const html = render("withdraw", emptyServiceState, null, "de")
+    for (const id of ["svc-name", "svc-display_id", "svc-email"])
+      expect(html).toContain(`for="${id}"`)
+    expect(html).not.toContain("svc-reason")
+    expect(html).toContain("Widerruf bestätigen")
+  })
+  it("shows the receipt outcome", () => {
+    const html = render(
+      "withdraw",
+      { ...emptyServiceState, outcome: "received" },
+      null,
+      "nl"
+    )
+    expect(html).toContain("ontvangstbevestiging met datum en tijd")
   })
 })

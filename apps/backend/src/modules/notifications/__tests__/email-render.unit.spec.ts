@@ -1,4 +1,5 @@
 import { CUSTOMER_TEMPLATES } from "../templates/customer"
+import { orderLegalSeller } from "../templates/order-legal"
 import {
   render,
   renderOpsUnreconciled,
@@ -18,7 +19,12 @@ import {
  * and privacy requests) in nl and de (ack also en). AG-013-11 adds shipped, cancel, refund,
  * return, newsletter and privacy-completed templates (matrix below).
  */
-const opts = { envLabel: "TEST", supportContact: "help@shop-nl.example" }
+// Fixed (empty) seller so snapshots never depend on LEGAL_* in the env (B162-04).
+const opts = {
+  envLabel: "TEST",
+  supportContact: "help@shop-nl.example",
+  legalSeller: orderLegalSeller({}),
+}
 const BAD = /undefined|null|NaN|\[object|\{\{|\}\}|%s|\$\{/
 
 const order = (locale: EmailLocale, currency = "eur"): OrderEmailData => ({

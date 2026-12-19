@@ -12,6 +12,7 @@ import {
 import { applyTestEnv, TEST_ENV } from "../helpers"
 import { seedDemo, type SeedResult } from "../../src/scripts/seed-demo"
 import { storeSetup } from "../../src/modules/store-launch/setup"
+import { GPSR_SAFETY } from "../fixtures/gpsr"
 
 /**
  * AG-007-12 (security review S-01, S-04): Medusa's own admin routes cannot put
@@ -54,6 +55,7 @@ medusaIntegrationTestRunner({
           products: [
             {
               title: `Guard test ${n}`,
+              metadata: { ac_safety: GPSR_SAFETY },
               handle: `guard-test-${n}`,
               status: "draft",
               sales_channels: channels.map((id) => ({ id })),

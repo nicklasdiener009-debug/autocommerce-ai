@@ -156,6 +156,24 @@ export const returnBody = z.strictObject({
     .optional(),
 })
 
+/**
+ * POST /store/ac/self-service/withdrawal-request (B162-04a, § 356a BGB,
+ * Art. 11a CRD): the consumer's name, the contract (order proof) and the
+ * e-mail for the acknowledgement. No reason is asked: withdrawal needs none.
+ * Without `lines` the whole order is withdrawn.
+ */
+export const withdrawalBody = z.strictObject({
+  order: orderProof,
+  name: z
+    .string()
+    .trim()
+    .min(1)
+    .max(200)
+    .regex(/^[^\u0000-\u001f<>]+$/, "name is invalid"),
+  language: z.enum(["nl", "de"]).default("nl"),
+  lines: returnBody.shape.lines,
+})
+
 export const privacyBody = z
   .strictObject({
     kind: z.enum(["access", "deletion"]),

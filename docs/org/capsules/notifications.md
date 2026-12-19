@@ -27,6 +27,7 @@ Last verified: 33cb9017 (PR 120 head, branch claude/prompt-009-015-wave-2c). Pat
 - Bounce handler e24d9718 (IR-102); B106-04 lifecycle mails; B109-03 delivered mail EN; B111-08 mail snapshots.
 
 ## Gotchas
+- Order confirmation carries the statutory legal part (seller, withdrawal text, model form) from templates/order-legal.ts after LEGAL_SEPARATOR; its wording mirrors apps/storefront/lib/legal-content, change both (B162-04).
 - Mail snapshot tests fail on any template wording change; update snapshots deliberately.
 
 ## Update rule

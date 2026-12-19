@@ -11,6 +11,7 @@ const TITLES = {
   cancel: ["cancelTitle", "cancelIntro"],
   return: ["returnTitle", "returnIntro"],
   privacy: ["privacyTitle", "privacyIntro"],
+  withdraw: ["withdrawTitle", "withdrawIntro"],
 } as const
 
 async function Body({

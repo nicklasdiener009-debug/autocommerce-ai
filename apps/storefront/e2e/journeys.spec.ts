@@ -241,7 +241,12 @@ for (const locale of LOCALES) {
     try {
       await chooseFooter(page, locale)
       const links = tid(page, T.footerService).getByRole("link")
-      await expect(links).toHaveCount(3)
+      // cancel, return, withdraw (B162-04a), privacy
+      await expect(links).toHaveCount(4)
+      await expect(page.getByTestId("footer-withdraw")).toHaveAttribute(
+        "href",
+        `/${locale}/service/withdraw`
+      )
       await links.first().click()
       await expect(page).toHaveURL(new RegExp(`/${locale}/service/cancel$`))
     } finally {

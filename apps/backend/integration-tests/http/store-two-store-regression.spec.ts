@@ -14,6 +14,7 @@ import {
 import { applyTestEnv, NL_ADDRESS, TEST_EMAIL, TEST_ENV } from "../helpers"
 import { SupplierTestServer, acmeCatalogue } from "../fixtures/supplier-server"
 import { translateOptionTitles } from "../fixtures/option-titles"
+import { GPSR_SAFETY } from "../fixtures/gpsr"
 import { seedDemo, type SeedResult } from "../../src/scripts/seed-demo"
 import lifecycleBackfill from "../../src/scripts/lifecycle-backfill"
 import researchGenerate from "../../src/scripts/research-generate"
@@ -458,11 +459,21 @@ medusaIntegrationTestRunner({
           .retrieveApiKey(store.publishable_key_id)
         keys[store.id] = k.token
       }
+      const { data: meta } = await query.graph({
+        entity: "product",
+        fields: ["id", "metadata"],
+        filters: { id: good.product_id },
+      })
       await updateProductsWorkflow(container).run({
         input: {
           selector: { id: good.product_id },
           update: {
             thumbnail: "/demo/mug.svg",
+            // GPSR gate stays on: the imported product carries safety data.
+            metadata: {
+              ...((meta[0] as any).metadata ?? {}),
+              ac_safety: GPSR_SAFETY,
+            },
             images: [
               {
                 url: "/demo/mug.svg",

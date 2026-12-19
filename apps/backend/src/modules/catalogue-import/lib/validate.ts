@@ -1,4 +1,5 @@
 import type { ParsedFeed } from "./parse"
+import { gpsrRequired } from "../../../lib/product-safety"
 import {
   AMOUNT,
   feedEnvelopeSchema,
@@ -142,6 +143,13 @@ export function validateFeed(
         "status",
         "unknown_field",
         "supplier catalogue runs never set a status (publishing stays manual)"
+      )
+    }
+    if (p.status === "published" && gpsrRequired() && !p.safety) {
+      err(
+        "safety",
+        "missing_field",
+        "product safety information (GPSR Art. 19) is required to publish"
       )
     }
     if (p.status === "published" && !p.content["nl-NL"]) {

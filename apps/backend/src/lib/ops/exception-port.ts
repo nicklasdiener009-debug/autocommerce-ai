@@ -22,6 +22,7 @@ export type ExceptionKind =
   | "governance_denied"
   | "budget_overrun"
   | "operating_cycle_failed"
+  | "withdrawal"
 
 export type OpenExceptionInput = {
   kind: ExceptionKind

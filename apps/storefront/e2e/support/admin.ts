@@ -54,6 +54,7 @@ type SourceProduct = {
   subtitle: string | null
   description: string | null
   thumbnail: string | null
+  metadata?: { ac_safety?: unknown } | null
   shipping_profile?: { id: string } | null
   sales_channels: { id: string; name: string }[]
   categories: { id: string }[]
@@ -76,6 +77,7 @@ const PRODUCT_FIELDS = [
   "subtitle",
   "description",
   "thumbnail",
+  "metadata",
   "shipping_profile.id",
   "sales_channels.id",
   "sales_channels.name",
@@ -126,6 +128,10 @@ export async function cloneProduct(
       description: src.description ?? undefined,
       status: "published",
       thumbnail: src.thumbnail,
+      // GPSR: a product without safety data is not sold or listed (B168-11).
+      metadata: src.metadata?.ac_safety
+        ? { ac_safety: src.metadata.ac_safety }
+        : undefined,
       images: copy.images.map((url) => ({ url })),
       shipping_profile_id: src.shipping_profile?.id,
       // Only the general demo channel: a launched store's channel is managed by

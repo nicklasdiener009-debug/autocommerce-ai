@@ -138,6 +138,7 @@ export async function applyCreate(
               rec.target_status === "published",
               createSrc
             ),
+            ...(p.safety ? { ac_safety: p.safety } : {}),
           },
           thumbnail: images[0],
           images: imagesWithAlt(images, base.title),
@@ -168,7 +169,15 @@ export async function applyCreate(
   await syncStock(ctx, productId, p)
   await syncTranslations(ctx, productId, p)
   if (rec.target_status === "published") {
-    await publishLast(ctx, productId, p, {}, createSrc)
+    // Product metadata is replaced on update, so the publish write carries the
+    // safety information the create wrote (IR-248 M1).
+    await publishLast(
+      ctx,
+      productId,
+      p,
+      p.safety ? { ac_safety: p.safety } : {},
+      createSrc
+    )
   }
   return productId
 }
@@ -249,6 +258,12 @@ export async function applyUpdate(
   const base = p.content[BASE_LOCALE]
   const publishAtEnd =
     rec.target_status === "published" && existing.status !== "published"
+  // GPSR safety info (B162-04b) travels in product metadata; every metadata
+  // write below starts from this merged value so none drops it.
+  const metadata: Record<string, unknown> =
+    fields.has("safety") && p.safety
+      ? { ...existing.metadata, ac_safety: p.safety }
+      : existing.metadata
   const prevSrc = (existing.metadata?.ac_import as any)?.images_src as
     string | undefined
   if (publishAtEnd) {
@@ -259,12 +274,16 @@ export async function applyUpdate(
           {
             id: existing.id,
             metadata: {
-              ...existing.metadata,
+              ...metadata,
               ac_import: importMeta(ctx, p, true, prevSrc),
             },
           },
         ],
       },
+    })
+  } else if (fields.has("safety") && p.safety) {
+    await updateProductsWorkflow(ctx.container).run({
+      input: { products: [{ id: existing.id, metadata }] },
     })
   }
 
@@ -301,7 +320,7 @@ export async function applyUpdate(
                   thumbnail: upd.thumbnail,
                   images: imagesWithAlt(upd.images, base.title),
                   metadata: {
-                    ...existing.metadata,
+                    ...metadata,
                     ac_import: importMeta(ctx, p, publishAtEnd, newSrc),
                   },
                 }),
@@ -378,7 +397,7 @@ export async function applyUpdate(
   await syncStock(ctx, existing.id, p)
   await syncTranslations(ctx, existing.id, p)
   if (publishAtEnd) {
-    await publishLast(ctx, existing.id, p, existing.metadata, newSrc)
+    await publishLast(ctx, existing.id, p, metadata, newSrc)
   }
 }
 

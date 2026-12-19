@@ -2,6 +2,12 @@ import { MedusaError } from "@medusajs/framework/utils"
 import { renderOwnerDigest } from "./owner-digest"
 import { renderFulfilment } from "./fulfilment"
 import { CUSTOMER_TEMPLATES, renderCustomerEmail } from "./customer"
+import {
+  LEGAL_SEPARATOR,
+  orderLegalBlocks,
+  orderLegalSeller,
+  type OrderLegalSeller,
+} from "./order-legal"
 
 /**
  * Email templates (docs/architecture/order-notifications.md section 5).
@@ -55,6 +61,8 @@ export type RenderOptions = {
   /** Shown in every subject and body, e.g. TEST or STAGING. Never empty. */
   envLabel: string
   supportContact: string
+  /** Seller for the legal part of the order confirmation; default from LEGAL_* env (B162-04). */
+  legalSeller?: OrderLegalSeller
 }
 
 export type Rendered = { subject: string; text: string; html: string }
@@ -201,6 +209,10 @@ export function renderOrderConfirmation(
 
   const subject = oneLine(`[${env}] ${c.subject(ref)}`)
   const statusUrl = httpsOnly(data.status_url)
+  const legal = orderLegalBlocks(
+    data.locale === "de-DE" ? "de-DE" : "nl-NL",
+    opts.legalSeller ?? orderLegalSeller()
+  )
 
   const text = [
     `[${env}] ${c.testNotice}`,
@@ -225,6 +237,9 @@ export function renderOrderConfirmation(
     c.invoiceNote,
     "",
     `${c.support} ${opts.supportContact}`,
+    "",
+    LEGAL_SEPARATOR,
+    ...legal.flatMap((b) => ["", b.heading, ...b.paragraphs]),
   ].join("\n")
 
   const e = escapeHtml
@@ -246,6 +261,8 @@ export function renderOrderConfirmation(
 <p>${e(c.subtotal)}: ${e(money(data.subtotal))}<br>${e(c.shipping)}: ${e(money(data.shipping_total))}<br>${e(c.tax)}: ${e(money(data.tax_total))}<br><strong>${e(c.total)}: ${e(money(data.total))}</strong></p>
 ${statusUrl ? `<p><a href="${e(statusUrl)}">${e(c.statusLink)}</a></p>\n` : ""}<p>${e(c.invoiceNote)}</p>
 <p>${e(c.support)} ${e(opts.supportContact)}</p>
+<hr>
+${legal.map((b) => `<h2>${e(b.heading)}</h2>\n${b.paragraphs.map((x) => `<p>${e(x)}</p>`).join("\n")}`).join("\n")}
 </body></html>`
   return { subject, text, html }
 }

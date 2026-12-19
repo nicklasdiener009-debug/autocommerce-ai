@@ -3,6 +3,22 @@ import type { ValidProduct } from "./validate"
 import { BASE_LOCALE, LOCALES, type Locale, type RecordError } from "./schema"
 
 /**
+ * JSON with sorted keys: Postgres jsonb returns keys in its own order, so a
+ * stored metadata block never equals the feed's by plain JSON.stringify.
+ */
+export function canonicalJson(v: unknown): string {
+  return JSON.stringify(v, (_k, x) =>
+    x && typeof x === "object" && !Array.isArray(x)
+      ? Object.fromEntries(
+          Object.entries(x as Record<string, unknown>).sort(([a], [b]) =>
+            a < b ? -1 : a > b ? 1 : 0
+          )
+        )
+      : x
+  )
+}
+
+/**
  * Plan step (catalogue-import.md section 6.4): compares each valid feed
  * product with fresh Medusa state and decides one action. Pure: the state is
  * loaded by state.ts, the plan is applied by apply.ts.
@@ -284,6 +300,13 @@ export function planProduct(
   if (imagesManaged && imagesDiffer) {
     c({ field: "images", old: existing.images, new: p.images })
   }
+  // GPSR safety info (B162-04b): managed only when the feed carries it.
+  if (
+    p.safety &&
+    canonicalJson(existing.metadata?.ac_safety ?? null) !==
+      canonicalJson(p.safety)
+  )
+    c({ field: "safety", new: "changed" })
   const wantCats = p.category ? [p.category] : []
   const categoryManaged = !(opts.supplier && !p.category)
   if (

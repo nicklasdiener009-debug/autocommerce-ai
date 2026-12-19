@@ -113,6 +113,22 @@ describe("outcomes", () => {
       "received"
     )
     expect(
+      outcomeFromResponse({
+        ok: true,
+        status: 202,
+        code: null,
+        data: { acknowledgement: "pending" },
+      })
+    ).toBe("received_ack_pending")
+    expect(
+      outcomeFromResponse({
+        ok: true,
+        status: 202,
+        code: null,
+        data: { acknowledgement: "sent" },
+      })
+    ).toBe("received")
+    expect(
       outcomeFromResponse({ ok: false, status: 404, code: "not_found" })
     ).toBe("not_found")
     expect(
@@ -205,5 +221,46 @@ describe("return picker (AG-016-06)", () => {
       expect(d.service.pickedOf).toContain("{max}")
       expect(d.service.fieldErrors.no_items.length).toBeGreaterThan(5)
     }
+  })
+})
+
+// B162-04a: online withdrawal function (§ 356a BGB, Art. 11a CRD).
+describe("withdrawal function", () => {
+  it("requires a name, asks no reason and builds the withdrawal body", () => {
+    expect(
+      parseServiceForm(
+        "withdraw",
+        form({ display_id: "7", email: "a@b.nl", name: "  " })
+      ).fieldErrors
+    ).toEqual({ name: "required" })
+    const p = parseServiceForm(
+      "withdraw",
+      form({ display_id: "7", email: "a@b.nl", name: " Test <Person> " })
+    )
+    expect(p.fieldErrors).toEqual({})
+    expect(p.name).toBe("Test  Person")
+    expect(p.values.reason).toBeUndefined()
+    expect(
+      buildServiceBody("withdraw", p, {}, "de", [
+        { order_line_id: "ordli_1", quantity: 1 },
+      ])
+    ).toEqual({
+      order: { display_id: 7, email: "a@b.nl" },
+      name: "Test  Person",
+      language: "de",
+      lines: [{ order_line_id: "ordli_1", quantity: 1 }],
+    })
+    expect(buildServiceBody("withdraw", p, {}, "nl")).not.toHaveProperty(
+      "lines"
+    )
+  })
+  it("labels the two steps as the law asks and confirms receipt", () => {
+    expect(de.footer.withdrawLink).toBe("Vertrag widerrufen")
+    expect(de.service.withdrawConfirm).toBe("Widerruf bestätigen")
+    expect(nl.footer.withdrawLink).toBe("Overeenkomst herroepen")
+    expect(nl.service.withdrawConfirm).toBe("Herroeping bevestigen")
+    expect(outcomeText("withdraw", "received", de.service.outcomes)).toMatch(
+      /Eingangsbestätigung mit Datum und Uhrzeit/
+    )
   })
 })
