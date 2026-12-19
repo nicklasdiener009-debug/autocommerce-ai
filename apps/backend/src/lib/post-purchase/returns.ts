@@ -157,7 +157,9 @@ export function returnWindowEnd(
     const shown = Date.UTC(l.year, l.month - 1, l.day, l.hour, l.minute, l.second)
     guess += wall - shown
   }
-  return new Date(guess)
+  // Never shorter than days x 24 h: a spring-forward day inside the window must not
+  // take an hour away from the buyer (IR-254 M1).
+  return new Date(Math.max(guess, delivered_at.getTime() + days * 86_400_000))
 }
 
 export function evaluateReturn(

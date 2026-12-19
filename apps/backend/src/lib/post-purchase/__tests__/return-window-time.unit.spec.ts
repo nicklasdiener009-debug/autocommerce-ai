@@ -50,6 +50,15 @@ describe("return window time boundaries (B184-03)", () => {
     expect(within(d, "2026-04-03T22:00:00Z")).toBe(false)
   })
 
+  it("late delivery before spring-forward is never shortened below 14 x 24 h (IR-254 M1)", () => {
+    const d = "2026-03-19T22:59:00Z" // 23:59 CET, spring-forward 29 Mar inside the window
+    expect(returnWindowEnd(new Date(d), 14).toISOString()).toBe(
+      "2026-04-02T22:59:00.000Z"
+    )
+    expect(within(d, "2026-04-02T22:58:59Z")).toBe(true)
+    expect(within(d, "2026-04-02T22:59:00Z")).toBe(false)
+  })
+
   it("fall-back (25 Oct 2026): the 25-hour day does not lengthen the window", () => {
     const d = "2026-10-15T08:00:00Z" // 10:00 CEST
     // Ends local midnight starting 30 Oct... 15+14+1 = 30 Oct 00:00 CET = 29 Oct 23:00Z.
@@ -80,7 +89,7 @@ describe("return window time boundaries (B184-03)", () => {
     expect(e.reasons).toContain("delivery_unknown")
   })
 
-  it("properties: the end is a local midnight, 14 to 15 days after delivery, monotone in days", () => {
+  it("properties: the end is a local midnight (or exactly days x 24 h), never under days x 24 h and at most 15 days after delivery, monotone in days", () => {
     const tz = "Europe/Amsterdam"
     fc.assert(
       fc.property(
@@ -102,9 +111,10 @@ describe("return window time boundaries (B184-03)", () => {
               .format(end)
               .replace(":", "")
           )
-          expect(h).toBe(0)
+          const exactly = end.getTime() === at.getTime() + days * 86_400_000
+          if (!exactly) expect(h).toBe(0)
           const gapH = (end.getTime() - at.getTime()) / 3_600_000
-          expect(gapH).toBeGreaterThan(days * 24 - 1)
+          expect(gapH).toBeGreaterThanOrEqual(days * 24)
           expect(gapH).toBeLessThanOrEqual((days + 1) * 24 + 1)
           expect(returnWindowEnd(at, days + 1, tz).getTime()).toBeGreaterThan(
             end.getTime()
