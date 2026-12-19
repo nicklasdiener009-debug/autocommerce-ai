@@ -258,6 +258,88 @@ describe.each([
     expect(html).not.toContain("/request/cancel")
   })
 
+  it("shows each return step with the current one marked (B168-03)", () => {
+    const steps = [
+      "in_review",
+      "approved",
+      "on_the_way",
+      "received",
+      "completed",
+    ] as const
+    for (const [i, step] of steps.entries()) {
+      const html = render(
+        paid({
+          returns: [
+            {
+              step,
+              requested_at: "2026-12-10T10:00:00.000Z",
+              received_at: null,
+              closed_at: null,
+            },
+          ],
+        })
+      )
+      expect(html).toContain('data-testid="order-returns"')
+      expect(html).toContain(`data-step="${step}"`)
+      expect(html).toContain('aria-label="' + dict.orderStatus.returnProgress)
+      // exactly one current step, and it is this one
+      expect(html.match(/aria-current="step"/g)).toHaveLength(1)
+      const items = html.match(/<li [^>]*data-done="(true|false)"/g) ?? []
+      expect(items).toHaveLength(steps.length)
+      expect(items.filter((x) => x.includes('"true"'))).toHaveLength(i + 1)
+      expect(text(html)).toContain(dict.orderStatus.returnSteps[step])
+    }
+  })
+
+  it("shows a rejected or cancelled return as text without a progress list", () => {
+    for (const step of ["rejected", "cancelled"] as const) {
+      const html = render(
+        paid({
+          returns: [
+            {
+              step,
+              requested_at: null,
+              received_at: null,
+              closed_at: null,
+            },
+          ],
+        })
+      )
+      expect(text(html)).toContain(dict.orderStatus.returnSteps[step])
+      expect(html).not.toContain("return-progress")
+    }
+  })
+
+  it("shows the refund as text only, with no amount (B169-08)", () => {
+    const row = (refund: "none" | "processing" | "refunded") =>
+      render(
+        paid({
+          returns: [
+            {
+              step: "received",
+              requested_at: "2026-12-10T10:00:00.000Z",
+              received_at: null,
+              closed_at: null,
+              refund,
+            },
+          ],
+        })
+      )
+    expect(row("none")).not.toContain("return-refund")
+    expect(row("processing")).toContain(
+      dict.orderStatus.returnRefund.processing
+    )
+    const done = row("refunded")
+    expect(done).toContain(dict.orderStatus.returnRefund.refunded)
+    const panel = done.match(/data-testid="return-refund"[^<]*<\/?[^>]*>?[^<]*/)
+    expect(panel?.[0] ?? "").not.toMatch(/€|EUR|\d/)
+  })
+
+  it("shows no returns panel without returns", () => {
+    expect(render(paid())).not.toContain("order-returns")
+    expect(render(paid({ returns: [] }))).not.toContain("order-returns")
+  })
+
   it("offers no request when none is allowed, and notes a pending cancellation", () => {
     expect(render(paid())).not.toContain('data-testid="order-requests"')
     const html = render(
