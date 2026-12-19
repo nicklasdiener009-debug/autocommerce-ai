@@ -825,20 +825,25 @@ medusaIntegrationTestRunner({
           (await tr("received", { evidence_ref: "scan:sim-1" })).data
             .return_request.status
         ).toBe("received")
-        // B119-08: a partial return refunds at most the returned lines (the
-        // shipping only once every line is back), so one of the two mugs is
-        // refunded at its unit price, not half of the captured total (which
-        // includes shipping and is refused with 409 refund_exceeds_return).
-        const { data: lineRows } = await query().graph({
+        // One of the two mugs comes back: the customer is owed that unit's
+        // paid share of the line, without shipping (shipping only on the
+        // return that completes the withdrawal; B119-08 D1, IR-W2-111, and
+        // the 12 Dec decision "return shipping refunds capped at shipping
+        // paid"). Half the capture would include half the shipping and is
+        // refused with 409 refund_exceeds_return.
+        const { data: lines } = await query().graph({
           entity: "order",
-          fields: ["items.unit_price"],
+          fields: ["id", "items.id", "items.quantity", "items.unit_price"],
           filters: { id: c.order_id },
         })
-        const amount = majorToMinor(
-          lineRows[0].items[0].unit_price as number,
-          "eur"
-        )!
-        expect(amount).toBeGreaterThan(0)
+        const item = lines[0].items.find((i: any) => i.id === line_id)
+        // One unit's paid price (VAT included, no discount in this scenario):
+        // the stored unit_price, read independently of the cap's own totals.
+        const u = item.unit_price
+        const amount = Math.round(
+          Number(u !== null && typeof u === "object" ? u.numeric : u) * 100
+        )
+        expect(Number.isSafeInteger(amount) && amount > 0).toBe(true)
         expect(amount).toBeLessThan(
           Math.floor((await capturedMinor(c.order_id)) / 2)
         )

@@ -65,7 +65,7 @@ describe("refund cap of a return (B119-08 D1)", () => {
       earlier: [],
       lines: [{ order_line_id: "mug", quantity: 1 }],
     })
-    expect(cap).toMatchObject({
+    expect(cap).toEqual({
       lines_minor: 1295,
       shipping_minor: 0,
       max_minor: 1295,
