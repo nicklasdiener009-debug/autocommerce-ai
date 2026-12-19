@@ -258,6 +258,108 @@ medusaIntegrationTestRunner({
       }
     })
 
+    it("a session alone cannot mint a secret API key: password step-up (IR-W2-268 M1)", async () => {
+      // The bypass: session -> own secret key -> key requests a launch
+      // approval as an "agent" -> session approves it in one step. Minting
+      // the key is the step that must need the password.
+      const PASSWORD = "k7#Qm2vL9pXz-apikey-step-up"
+      const email = "apikey-stepup@example.test"
+      const reg = await api.post(
+        "/auth/user/emailpass/register",
+        { email, password: PASSWORD },
+        ok
+      )
+      expect(reg.status).toBe(200)
+      const user = await container.resolve(Modules.USER).createUsers({ email })
+      const authMod = container.resolve(Modules.AUTH)
+      const [pi] = await authMod.listProviderIdentities({
+        entity_id: email,
+        provider: "emailpass",
+      })
+      await authMod.updateAuthIdentities({
+        id: pi.auth_identity_id!,
+        app_metadata: { user_id: user.id },
+      })
+      const jwt = generateJwtToken(
+        {
+          actor_id: user.id,
+          actor_type: "user",
+          auth_identity_id: pi.auth_identity_id,
+          app_metadata: { user_id: user.id },
+        },
+        { secret: TEST_ENV.JWT_SECRET, expiresIn: "1d" }
+      )
+      const s = await api.post("/auth/session", {}, { headers: bearer(jwt), ...ok })
+      expect(s.status).toBe(200)
+      const cookie = String(s.headers["set-cookie"] ?? "").split(";")[0]
+      const keys = container.resolve(Modules.API_KEY)
+      const secretCount = async () =>
+        (await keys.listApiKeys({ type: "secret", title: "laundering key" })).length
+
+      for (const headers of [{ cookie }, bearer(jwt)]) {
+        // Medusa's own create route no longer mints secret keys at all.
+        const core = await api.post(
+          "/admin/api-keys",
+          { title: "laundering key", type: "secret" },
+          { headers, ...ok }
+        )
+        expect([core.status, core.data?.code]).toEqual([
+          403,
+          "secret_key_needs_step_up",
+        ])
+        const none = await api.post(
+          "/admin/ac/api-keys",
+          { title: "laundering key" },
+          { headers, ...ok }
+        )
+        expect([none.status, none.data?.code]).toEqual([401, "step_up_required"])
+        const wrong = await api.post(
+          "/admin/ac/api-keys",
+          { title: "laundering key", password: "not-the-password" },
+          { headers, ...ok }
+        )
+        expect([wrong.status, wrong.data?.code]).toEqual([401, "step_up_failed"])
+      }
+      expect(await secretCount()).toBe(0)
+
+      // With the password typed again the admin still creates a key (token
+      // shown once), and the password is neither stored nor echoed.
+      const good = await api.post(
+        "/admin/ac/api-keys",
+        { title: "laundering key", password: PASSWORD },
+        { headers: { cookie }, ...ok }
+      )
+      expect(good.status).toBe(200)
+      expect(good.data.api_key).toMatchObject({
+        title: "laundering key",
+        type: "secret",
+        created_by: user.id,
+      })
+      expect(typeof good.data.api_key.token).toBe("string")
+      expect(JSON.stringify(good.data)).not.toContain(PASSWORD)
+      expect(await secretCount()).toBe(1)
+
+      // A secret key cannot use the step-up route to mint another key.
+      const basic = {
+        authorization: `Basic ${Buffer.from(`${good.data.api_key.token}:`).toString("base64")}`,
+      }
+      const byKey = await api.post(
+        "/admin/ac/api-keys",
+        { title: "laundering key", password: PASSWORD },
+        { headers: basic, ...ok }
+      )
+      expect(byKey.status).toBe(403)
+      expect(await secretCount()).toBe(1)
+
+      // Publishable (storefront) keys need no step-up.
+      const pub = await api.post(
+        "/admin/api-keys",
+        { title: "storefront key", type: "publishable" },
+        { headers: { cookie }, ...ok }
+      )
+      expect(pub.status).toBe(200)
+    })
+
     it("refuses weak passwords on register, accepts a strong one (B138-01)", async () => {
       const weak = await api.post(
         "/auth/user/emailpass/register",

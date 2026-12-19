@@ -36,6 +36,7 @@ import {
   validateCartCreateItems,
 } from "./guards/public-abuse"
 import { refuseCartEditWhilePaying } from "./guards/cart-payment-pending"
+import { refuseCoreSecretApiKeyCreate } from "./guards/api-key-step-up"
 import {
   PAYMENT_WEBHOOK_MATCHER,
   STRIPE_WEBHOOK_BODY_LIMIT,
@@ -517,6 +518,13 @@ export default defineMiddlewares({
         refuseApiKeyIdentityWrite,
       ],
     })),
+    // IR-W2-268 M1: minting a secret key (an agent identity) needs the
+    // password again, so a session alone cannot launder its own approvals.
+    {
+      method: ["POST"],
+      matcher: "/admin/api-keys",
+      middlewares: [refuseCoreSecretApiKeyCreate],
+    },
     // Store prices are written only through the store_launch service.
     ...["/admin/price-lists", "/admin/price-lists/*"].map((matcher) => ({
       method: ["POST" as const, "DELETE" as const],
