@@ -169,7 +169,15 @@ export async function applyCreate(
   await syncStock(ctx, productId, p)
   await syncTranslations(ctx, productId, p)
   if (rec.target_status === "published") {
-    await publishLast(ctx, productId, p, {}, createSrc)
+    // Product metadata is replaced on update, so the publish write carries the
+    // safety information the create wrote (IR-248 M1).
+    await publishLast(
+      ctx,
+      productId,
+      p,
+      p.safety ? { ac_safety: p.safety } : {},
+      createSrc
+    )
   }
   return productId
 }
@@ -273,7 +281,7 @@ export async function applyUpdate(
         ],
       },
     })
-  } else if (fields.has("safety")) {
+  } else if (fields.has("safety") && p.safety) {
     await updateProductsWorkflow(ctx.container).run({
       input: { products: [{ id: existing.id, metadata }] },
     })
