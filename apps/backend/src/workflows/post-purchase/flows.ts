@@ -17,6 +17,11 @@ import {
   riskRulesSchema,
   type RiskRules,
 } from "../../lib/order-ops/risk"
+import {
+  REFUND_HELD_CODE,
+  REFUND_HELD_MESSAGE,
+  shipmentAfterCancelHold,
+} from "../../lib/ops/shipment-after-cancel-hold"
 import { PostPurchaseError } from "../../lib/post-purchase/errors"
 import {
   ORDER_BUSY_CODE,
@@ -43,11 +48,13 @@ import {
   evaluateReturn,
   resolveReturnPolicy,
   returnPoliciesFromEnv,
+  supplierCancelledUnits,
   type ReturnReasonCode,
 } from "../../lib/post-purchase/returns"
 import { supplierSubmissionBlockers } from "../../lib/post-purchase/supplier-gate"
 import { FINANCE_LEDGER_MODULE } from "../../modules/finance-ledger"
 import { ORDER_OPS_MODULE } from "../../modules/order-ops"
+import { SUPPLIER_ORDER_MODULE } from "../../modules/supplier-order"
 import { POST_PURCHASE_MODULE } from "../../modules/post-purchase"
 import {
   AC_REFUND_SUCCEEDED,
@@ -190,6 +197,49 @@ function singlePayment(
   return list[0]
 }
 
+/**
+ * B125-07: units of the order that the supplier cancelled (every supplier
+ * order holding the line is `cancelled`). The module counts them towards a
+ * full withdrawal only when the customer got an `order_cancelled` refund. A
+ * failed read answers none: no early shipping refund (fail safe).
+ */
+async function cancelledUnits(
+  container: Resolver,
+  store_id: string,
+  order_id: string
+): Promise<{ order_line_id: string; quantity: number }[]> {
+  try {
+    const so = container.resolve(SUPPLIER_ORDER_MODULE) as {
+      listScoped: (
+        f: { store_id: string; order_id: string },
+        p: { limit: number }
+      ) => Promise<{ supplier_orders: { id: string; status: string }[] }>
+      getSupplierOrder: (
+        id: string,
+        store_id: string
+      ) => Promise<{
+        status: string
+        items: { order_line_id: string; quantity: number }[]
+      }>
+    }
+    const { supplier_orders } = await so.listScoped(
+      { store_id, order_id },
+      { limit: 100 }
+    )
+    if (!supplier_orders.some((o) => o.status === "cancelled")) return []
+    const full = await Promise.all(
+      supplier_orders.map((o) => so.getSupplierOrder(o.id, store_id))
+    )
+    return supplierCancelledUnits(full)
+  } catch (e) {
+    warn(container, "supplier_orders_unreadable", {
+      order_id,
+      code: (e as { code?: string })?.code ?? "unknown",
+    })
+    return []
+  }
+}
+
 // ----- refunds --------------------------------------------------------------------
 
 export async function createRefund(
@@ -221,6 +271,24 @@ export async function createRefund(
     currency: input.currency,
     reason_code: input.reason_code,
     return_request_id: input.return_request_id ?? null,
+    // B119-08 D1: the module caps a return-linked refund at the return's value.
+    ...(input.return_request_id
+      ? {
+          return_value: {
+            ordered: facts.lines.map((l) => ({
+              order_line_id: l.order_line_id,
+              quantity: l.quantity,
+              total_minor: l.total_minor ?? null,
+            })),
+            shipping_total_minor: facts.shipping_total_minor ?? null,
+            cancelled: await cancelledUnits(
+              container,
+              input.store_id,
+              input.order_id
+            ),
+          },
+        }
+      : {}),
     idempotency_key: input.idempotency_key,
     actor: input.actor,
   })
@@ -271,6 +339,18 @@ export async function executeRefund(
   }
 }
 
+/** IR-W2-131 M2: no refund while a shipment_after_cancel exception is open. */
+async function assertNoShipmentAfterCancelHold(
+  container: Resolver,
+  order_id: string
+): Promise<void> {
+  const exception_id = await shipmentAfterCancelHold(container, order_id)
+  if (exception_id)
+    throw new PostPurchaseError(REFUND_HELD_CODE, 409, REFUND_HELD_MESSAGE, {
+      exception_id,
+    })
+}
+
 async function executeRefundLocked(
   container: Resolver,
   input: Parameters<typeof executeRefund>[1]
@@ -280,6 +360,7 @@ async function executeRefundLocked(
     input.refund_request_id,
     input.store_id
   )
+  await assertNoShipmentAfterCancelHold(container, refund.order_id)
   let retry_payment: PaymentFacts | null = null
   // Fresh order facts for governance (market, data_observed_at) and a retry.
   const facts = await orderFacts(container, refund.order_id, input.store_id)
@@ -1143,6 +1224,10 @@ export async function createReturn(
     order_id: input.order_id,
     market: facts.market,
     lines: input.lines,
+    ordered: facts.lines.map((l) => ({
+      order_line_id: l.order_line_id,
+      quantity: l.quantity,
+    })),
     reason_code: input.reason_code,
     idempotency_key: input.idempotency_key,
     policy,
