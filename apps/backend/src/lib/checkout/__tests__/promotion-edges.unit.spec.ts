@@ -422,11 +422,11 @@ describe("remaining defensive paths", () => {
       }
     }
     expect(installPromotionOverrunHonour(Svc)).toBe(true)
-    await new Svc().registerUsage.call(
-      new Svc(),
-      [{ code: "TENOFF", amount: 1 }] as never,
-      {} as never
-    )
+    const register = Svc.prototype.registerUsage as unknown as (
+      actions: unknown,
+      context: unknown
+    ) => Promise<unknown>
+    await register.call(new Svc(), [{ code: "TENOFF", amount: 1 }], {})
     expect(state).toEqual({ limit: 2, used: 2 })
     expect(String(logger.warn.mock.calls[0][0])).toContain(
       "promotion.usage_overrun"
