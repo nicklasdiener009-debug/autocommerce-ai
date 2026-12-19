@@ -34,6 +34,32 @@ it("shipment: fulfillment id, honours no_notification", async () => {
   await shipment({ event: { data: { id: "x" } }, container: c } as any)
   expect(send).not.toHaveBeenCalled()
 })
+// B140-05b G4: the recovery sweep would otherwise send the suppressed mail.
+it("shipment with no_notification records a skipped row for the sweep", async () => {
+  const suppressed: unknown[][] = []
+  const withStore = {
+    resolve: () => ({
+      recordSuppressed: async (...a: unknown[]) => void suppressed.push(a),
+    }),
+  } as any
+  await shipment({
+    event: { data: { id: "ful_9", no_notification: true } },
+    container: withStore,
+  } as any)
+  expect(suppressed).toEqual([["order-shipped", "ful_9", "no_notification"]])
+  expect(send).not.toHaveBeenCalled()
+  const broken = {
+    resolve: () => {
+      throw new Error("down")
+    },
+  } as any
+  await expect(
+    shipment({
+      event: { data: { id: "ful_9", no_notification: true } },
+      container: broken,
+    } as any)
+  ).resolves.toBeUndefined()
+})
 it("canceled: order id only", async () => {
   await canceled({ event: { data: { id: "order_1" } }, container: c } as any)
   expect(send).toHaveBeenCalledWith(c, "order-cancelled", "order_1")
