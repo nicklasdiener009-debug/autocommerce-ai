@@ -123,7 +123,7 @@
         "salesUnreadable": "{{count}} order(s) with unreadable payment are not in revenue.",
         "exceptionsBySeverity": "Open exceptions",
         "approvalsPending": "Pending approvals",
-        "pausesTitle": "Pause switches",
+        "pausesTitle": "Pauses",
         "pausesNone": "No pause active.",
         "supportTitle": "Support (7 days)",
         "supportEscalatedNow": "Escalated now: {{count}}",
@@ -280,6 +280,9 @@
     },
     "support": {
       "cases": "Support cases ({{count}})",
+      "range": "Showing {{from}}-{{to}} of {{count}}",
+      "prev": "Previous",
+      "next": "Next",
       "priority": "Priority",
       "category": "Category",
       "language": "Language",
