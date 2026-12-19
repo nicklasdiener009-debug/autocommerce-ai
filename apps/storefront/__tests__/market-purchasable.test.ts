@@ -15,7 +15,9 @@ describe("fail-closed markets (B172-06)", () => {
     expect(isMarketPurchasable("constructor")).toBe(false)
   })
   it("hides a configured but disabled market", () => {
-    expect(purchasableLocales(["nl", "fr"], { nl: true, fr: false })).toEqual(["nl"])
+    expect(purchasableLocales(["nl", "fr"], { nl: true, fr: false })).toEqual([
+      "nl",
+    ])
   })
   it("every shipped locale is offered today", () => {
     expect(purchasableLocales(locales)).toEqual([...locales])
@@ -26,7 +28,9 @@ describe("fail-closed markets (B172-06)", () => {
       "utf8"
     )
     for (const market of Object.keys(MARKET_SHIPPING_ENABLED)) {
-      const m = new RegExp(`${market}:\\s*\\{[^}]*enabled:\\s*(true|false)`).exec(backend)
+      const m = new RegExp(
+        `${market}:\\s*\\{[^}]*enabled:\\s*(true|false)`
+      ).exec(backend)
       expect(m?.[1] === "true").toBe(MARKET_SHIPPING_ENABLED[market])
     }
   })

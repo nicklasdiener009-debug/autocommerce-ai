@@ -26,7 +26,10 @@ export function isMarketPurchasable(
   market: string,
   enabled: Readonly<Record<string, boolean>> = MARKET_SHIPPING_ENABLED
 ): boolean {
-  return Object.prototype.hasOwnProperty.call(enabled, market) && enabled[market] === true
+  return (
+    Object.prototype.hasOwnProperty.call(enabled, market) &&
+    enabled[market] === true
+  )
 }
 
 export function purchasableLocales<T extends string>(

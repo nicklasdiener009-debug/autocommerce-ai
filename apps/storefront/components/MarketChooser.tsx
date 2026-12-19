@@ -6,9 +6,10 @@ import styles from "./MarketChooser.module.css"
 const offered = purchasableLocales(locales)
 
 export function MarketChooser({ suggested }: { suggested: Locale | null }) {
-  const ordered = suggested && offered.includes(suggested)
-    ? [suggested, ...offered.filter((locale) => locale !== suggested)]
-    : [...offered]
+  const ordered =
+    suggested && offered.includes(suggested)
+      ? [suggested, ...offered.filter((locale) => locale !== suggested)]
+      : [...offered]
   return (
     <div className={styles.chooser} data-testid="market-chooser">
       <p className={styles.banner} role="note">

@@ -13,12 +13,22 @@ describe("fail-closed markets (B172-06)", () => {
     expect(marketBlockReason("fr")).toBe("no_shipping_rate")
   })
   it("a configured but disabled rate is blocked with its own reason", () => {
-    const rates = { fr: { amount_minor: 695, free_from_minor: 6000, enabled: false } }
+    const rates = {
+      fr: { amount_minor: 695, free_from_minor: 6000, enabled: false },
+    }
     expect(isMarketPurchasable("fr", rates)).toBe(false)
     expect(marketBlockReason("fr", rates)).toBe("shipping_rate_disabled")
   })
   it("junk input and prototype keys are never purchasable", () => {
-    for (const v of [undefined, null, 1, "", "constructor", "__proto__", "toString"])
+    for (const v of [
+      undefined,
+      null,
+      1,
+      "",
+      "constructor",
+      "__proto__",
+      "toString",
+    ])
       expect(isMarketPurchasable(v)).toBe(false)
   })
   it("every shipped rate is explicitly enabled or the test must change", () => {
