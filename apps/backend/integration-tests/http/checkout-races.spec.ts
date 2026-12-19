@@ -11,6 +11,7 @@ import {
   WEBHOOK_PATH,
 } from "../helpers"
 import { StripeFixtureServer } from "../fixtures/stripe-fixture-server"
+import { memoryOutbox } from "../../src/modules/notifications/providers/email/memory-outbox"
 import { seedDemo, type SeedResult } from "../../src/scripts/seed-demo"
 import { ORDER_ACCESS_MODULE } from "../../src/modules/order-access"
 import { detectUnreconciledPayments } from "../../src/modules/notifications/detection"
@@ -29,6 +30,9 @@ import { detectUnreconciledPayments } from "../../src/modules/notifications/dete
  */
 
 applyTestEnv()
+// IR-W2-231: the double-submit case asserts the operator alert mail.
+process.env.MAIL_TRANSPORT = "memory"
+process.env.NOTIFY_OPERATOR_EMAIL = "ops@example.com"
 jest.setTimeout(240 * 1000)
 
 const stripe = new StripeFixtureServer()
@@ -161,6 +165,7 @@ medusaIntegrationTestRunner({
         cartId,
         orderRef: res.data.order_ref as string,
         token: res.data.access_token as string,
+        psId: ps.id as string,
         csId: ps.data.checkout_session_id as string,
       }
     }
@@ -298,7 +303,8 @@ medusaIntegrationTestRunner({
     it("double submit: a restarted checkout expires the old session; a forged paid event for it makes no second order", async () => {
       // A shopper edits the cart after start and starts again. The old
       // Checkout Session is expired at Stripe (it can no longer be paid);
-      // a paid event for it racing the real one is refused as orphaned.
+      // a paid event for it racing the real one makes no order and opens a
+      // payment_uncertain exception for that session (B171-01).
       const cartId = await readyCart(SKU, 1)
       const first = await started(cartId)
       const edit = await post(`/store/carts/${cartId}/line-items`, {
@@ -310,7 +316,11 @@ medusaIntegrationTestRunner({
       expect(second.csId).not.toBe(first.csId)
       expect(stripe.mustGet(first.csId).status).toBe("expired")
       const evs = [first.csId, second.csId].map((id) =>
-        signedEvent("checkout.session.completed", stripe.markPaid(id))
+        signedEvent(
+          "checkout.session.completed",
+          // The expired one stands for a forged or slipped-through payment.
+          stripe.markPaid(id, { slipThroughExpired: id === first.csId })
+        )
       )
       const res = await Promise.all(
         evs.map((ev) => deliver(ev.payload, ev.header))
@@ -332,10 +342,39 @@ medusaIntegrationTestRunner({
       expect(
         logs.some(
           (l) =>
-            l.includes("payment.orphaned") &&
+            l.includes("payment.session_gone") &&
             l.includes(evs[0].payload.match(/"id":"(evt_[^"]+)"/)![1])
         )
       ).toBe(true)
+      const knex = container.resolve(
+        ContainerRegistrationKeys.PG_CONNECTION
+      ) as any
+      expect(
+        await knex("ops_exception").where({
+          subject_id: first.psId,
+          kind: "payment_uncertain",
+          status: "open",
+        })
+      ).toHaveLength(1)
+      // IR-W2-231 M1: the cart's order came from the OTHER session, so the
+      // charge on the replaced one is a second payment, never "reconciled":
+      // the operator gets exactly one alert for it.
+      const alerts = () =>
+        memoryOutbox.filter(
+          (m) =>
+            m.template === "ops-payment-unreconciled" &&
+            m.text.includes(first.psId)
+        )
+      await waitFor(async () => alerts().length > 0, { timeoutMs: 60_000 })
+      await sleep(1500)
+      expect(alerts()).toHaveLength(1)
+      expect(
+        memoryOutbox.filter(
+          (m) =>
+            m.template === "ops-payment-unreconciled" &&
+            m.text.includes(second.psId)
+        )
+      ).toHaveLength(0)
     })
 
     it("capture vs cart edit: an edit racing the paid webhook never yields an order that differs from the charge", async () => {
@@ -497,7 +536,7 @@ medusaIntegrationTestRunner({
       expect([other.status, other.data?.code]).toEqual([200, undefined])
     })
 
-    it("promotion usage limit: parallel paid carts never use a promotion beyond its limit", async () => {
+    it("promotion usage limit: parallel checkouts never pay a promotion beyond its limit (B158-05)", async () => {
       const { createPromotionsWorkflow } =
         await import("@medusajs/medusa/core-flows")
       const code = `RACE${Date.now()}`
@@ -537,9 +576,19 @@ medusaIntegrationTestRunner({
         expect(applied[0].data.code).toBe("below_store_price")
         return
       }
+      // All starts race. Start counts the carts already holding the code in a
+      // live checkout under a lock per code (B158-05): exactly `limit` start,
+      // the rest are refused before payment.
+      const started = await Promise.all(withPromo.map((c) => start(c)))
+      const refusedAtStart = started.filter((r) => r.status !== 200)
+      for (const r of refusedAtStart)
+        expect([r.status, r.data?.code]).toEqual([
+          409,
+          "promotion_limit_reached",
+        ])
       const sessions = []
-      for (const c of withPromo) {
-        const res = await start(c)
+      for (const [i, c] of withPromo.entries()) {
+        const res = started[i]
         if (res.status !== 200) continue
         const cart = await sessionOf(c)
         sessions.push({
@@ -565,7 +614,11 @@ medusaIntegrationTestRunner({
       const [promotion] = await container
         .resolve(Modules.PROMOTION)
         .listPromotions({ code })
-      expect(Number(promotion.used ?? 0)).toBeLessThanOrEqual(2)
+      // The limit holds: no paid overrun, so decision F1's honour path (limit
+      // raised, ops alert; promotion-overrun.unit.spec.ts) is not needed here.
+      const used = Number(promotion.used ?? 0)
+      expect(used).toBeLessThanOrEqual(2)
+      expect(Number(promotion.limit)).toBe(2)
 
       let discounted = 0
       let refused = 0
@@ -585,11 +638,13 @@ medusaIntegrationTestRunner({
           refused++
         }
       }
-      expect(discounted).toBeLessThanOrEqual(2)
-      expect(discounted).toBe(Number(promotion.used ?? 0))
+      expect(discounted).toBe(used)
       expect(discounted + refused).toBe(sessions.length)
-      // The race is real: more carts paid than the limit allowed.
-      expect(sessions.length).toBeGreaterThan(2)
+      expect(refused).toBe(0)
+      expect(sessions.length).toBe(2)
+      // The race is real: more carts tried to start than the limit allowed.
+      expect(withPromo.length).toBeGreaterThan(2)
+      expect(refusedAtStart.length).toBe(withPromo.length - 2)
     })
 
     it("last units across carts of different sizes: reserved never exceeds stocked", async () => {

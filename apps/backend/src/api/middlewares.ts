@@ -1,4 +1,8 @@
 import {
+  EMAIL_EVENTS_PATH,
+  emailEventsRateLimit,
+} from "./hooks/email-events/route"
+import {
   authenticate,
   defineMiddlewares,
   type MedusaNextFunction,
@@ -7,6 +11,11 @@ import {
 } from "@medusajs/framework/http"
 import { ADMIN_AC_PATH, liveAdminActor } from "./admin/ac/live-actor"
 import { AUDITED_METHODS, adminMutationAudit } from "./admin/ac/audit"
+import {
+  adminWriteAudit,
+  liveAdminUser,
+  passwordPolicy,
+} from "./guards/admin-auth"
 import {
   blockStorePaymentCreation,
   hideCompletedCart,
@@ -206,6 +215,12 @@ export default defineMiddlewares({
     {
       matcher: "/store/*",
       middlewares: [storeResponseFilter],
+    },
+    // Every admin route, core ones included (B119-03, IR-W2-105): a deleted
+    // user's token or session gets 403, and every write is audit-logged.
+    {
+      matcher: "/admin/*",
+      middlewares: [adminWriteAudit as never, liveAdminUser as never],
     },
     // Readiness probe (AG-015-21): public, so rate limited per IP, fail open.
     {
@@ -446,6 +461,15 @@ export default defineMiddlewares({
       matcher: `${MEASUREMENT_PATH}/*`,
       middlewares: [measurementAdminRateLimit],
     },
+    // Mail provider bounce and complaint events (B115-01): the route checks
+    // the signature over the raw body.
+    {
+      method: ["POST"],
+      matcher: EMAIL_EVENTS_PATH,
+      bodyParser: { preserveRawBody: true },
+      // B132-08 (IR-W2-102 L3): per-IP limit before the HMAC work.
+      middlewares: [emailEventsRateLimit],
+    },
     // Stripe webhook body parser (B115-05): raw bytes for the signature and
     // an explicit 1 MB limit. A STATIC entry, so it wins Medusa's body-parser
     // lookup over core's own "/hooks/payment/:provider" entry (IR-W2-113 M2).
@@ -650,6 +674,15 @@ export default defineMiddlewares({
       method: ["POST" as const],
       matcher,
       middlewares: [authIpRateLimit, authFailureLimit],
+    })),
+    // Password policy where a password is set (B138-01).
+    ...[
+      "/auth/:actor_type/:auth_provider/register",
+      "/auth/:actor_type/:auth_provider/update",
+    ].map((matcher) => ({
+      method: ["POST" as const],
+      matcher,
+      middlewares: [passwordPolicy as never],
     })),
     // No metadata in any store cart or line-item body.
     {
