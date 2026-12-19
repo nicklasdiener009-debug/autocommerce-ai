@@ -13,6 +13,7 @@ import { containerValidationDeps } from "../validation/run/medusa"
 import { ValidationError, readEligibility } from "../validation/run/run"
 import type { MonitoringPorts } from "./load"
 import { freshnessOf } from "./rules"
+import { readAllPages } from "./paginate"
 
 /**
  * Medusa reads for the monitoring loader. Nothing here writes: stores come
@@ -43,21 +44,27 @@ export function containerMonitoringPorts(
 
     async channelProducts(sales_channel_id) {
       // The product-to-channel link table, then the products themselves.
-      const { data: links } = await query.graph({
-        entity: "product_sales_channel",
-        fields: ["product_id"],
-        filters: { sales_channel_id },
+      const links = await readAllPages(async (skip, take) => {
+        const { data } = await query.graph({
+          entity: "product_sales_channel",
+          fields: ["product_id"],
+          filters: { sales_channel_id },
+          pagination: { skip, take, order: { product_id: "ASC" } },
+        } as any)
+        return data as any[]
       })
-      const ids = [
-        ...new Set((links as any[]).map((l) => l?.product_id).filter(Boolean)),
-      ]
+      const ids = [...new Set(links.map((l) => l?.product_id).filter(Boolean))]
       if (!ids.length) return []
-      const { data } = await query.graph({
-        entity: "product",
-        fields: ["id", "status", "variants.id"],
-        filters: { id: ids },
+      const data = await readAllPages(async (skip, take) => {
+        const r = await query.graph({
+          entity: "product",
+          fields: ["id", "status", "variants.id"],
+          filters: { id: ids },
+          pagination: { skip, take, order: { id: "ASC" } },
+        } as any)
+        return r.data as any[]
       })
-      return (data as any[])
+      return data
         .filter((p) => p?.id)
         .map((p) => ({
           id: p.id,
