@@ -534,9 +534,12 @@ describe("submit", () => {
     })
     gate.mockRejectedValueOnce(blocked)
     expect(await failure(submit(t.container))).toBe(blocked)
+    // IR-263: the gate gets the supplier order so it can tell which lines a
+    // succeeded refund covers.
     expect(gate).toHaveBeenCalledWith(t.container, {
       order_id: "order_1",
       store_id: STORE,
+      supplier_order: expect.objectContaining({ id: "suord_1" }),
     })
     expect(t.service.claimSubmission).not.toHaveBeenCalled()
     expect(t.governance.authorize).not.toHaveBeenCalled()
