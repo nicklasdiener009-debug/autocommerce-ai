@@ -1,5 +1,6 @@
 import type Stripe from "stripe"
 import { fromCents } from "./money"
+import type { ProviderRefundStatus } from "../../lib/post-purchase/refunds"
 
 /**
  * Pure mapping of verified Stripe events and retrieved Checkout Sessions
@@ -325,5 +326,132 @@ export function mapDisputeEvent(
       (event.type === "charge.dispute.closed" && status === "won"),
     dispute_created_at: unixDate(d.created, now),
     event_created_at: unixDate(event.created, now),
+  }
+}
+
+// ----- refund events (B183-09) ----------------------------------------------------
+
+/**
+ * Refund events handled by the webhook guard instead of waiting for the
+ * reconcile sweep. Both carry a Stripe Refund object. `refund.updated` is
+ * recorded by the failure recorder in the guard (B134-09).
+ */
+export const REFUND_EVENT_TYPES = [
+  "refund.failed",
+  "charge.refund.updated",
+] as const
+
+export type RefundEventType = (typeof REFUND_EVENT_TYPES)[number]
+
+export const isRefundEventType = (t: unknown): t is RefundEventType =>
+  (REFUND_EVENT_TYPES as readonly unknown[]).includes(t)
+
+export type MappedRefundEvent =
+  | {
+      action: "refund"
+      event_type: RefundEventType
+      /** Stripe refund id (re_...). */
+      refund_id: string
+      /** Our refund request id and attempt from the refund metadata (set on create), when present. */
+      refund_request_id: string | null
+      attempt: number | null
+      payment_intent_id: string | null
+      status: ProviderRefundStatus
+      amount_minor: number
+      currency: string
+    }
+  | { action: "not_supported"; reason: string; refund_id?: string }
+
+const REFUND_ID = /^re_[A-Za-z0-9_]{1,250}$/
+const REFUND_REQUEST_ID = /^[A-Za-z0-9_-]{1,128}$/
+const ATTEMPT = /^[1-9][0-9]{0,3}$/
+const CURRENCY = /^[a-z]{3}$/
+const REFUND_STATUSES: readonly string[] = [
+  "pending",
+  "requires_action",
+  "succeeded",
+  "failed",
+  "canceled",
+]
+
+/**
+ * Pure mapping of a verified refund event; fails closed: anything that is
+ * not a well-formed TEST refund maps to not_supported. A refund.failed event
+ * whose object does not say `failed` or `canceled` is not trusted either.
+ */
+export function mapRefundEvent(event: Stripe.Event): MappedRefundEvent {
+  if (!isRefundEventType(event.type)) {
+    return { action: "not_supported", reason: "unhandled_event_type" }
+  }
+  const r = event.data?.object as Partial<Stripe.Refund> | undefined
+  if (!r || r.object !== "refund") {
+    return { action: "not_supported", reason: "not_a_refund" }
+  }
+  const refund_id = typeof r.id === "string" ? r.id : ""
+  if (!REFUND_ID.test(refund_id)) {
+    return { action: "not_supported", reason: "invalid_refund_id" }
+  }
+  if (event.livemode !== false) {
+    return { action: "not_supported", reason: "livemode", refund_id }
+  }
+  const status = String(r.status ?? "")
+  if (!REFUND_STATUSES.includes(status)) {
+    return { action: "not_supported", reason: "invalid_status", refund_id }
+  }
+  if (
+    event.type === "refund.failed" &&
+    status !== "failed" &&
+    status !== "canceled"
+  ) {
+    return { action: "not_supported", reason: "status_not_failed", refund_id }
+  }
+  const amount = r.amount
+  if (
+    typeof amount !== "number" ||
+    !Number.isSafeInteger(amount) ||
+    amount < 0
+  ) {
+    return { action: "not_supported", reason: "invalid_amount", refund_id }
+  }
+  const currency = typeof r.currency === "string" ? r.currency : ""
+  if (!CURRENCY.test(currency)) {
+    return { action: "not_supported", reason: "invalid_currency", refund_id }
+  }
+  const pi = idOf(r.payment_intent)
+  if (pi !== null && !PI_ID.test(pi)) {
+    return {
+      action: "not_supported",
+      reason: "invalid_payment_intent",
+      refund_id,
+    }
+  }
+  const meta = (r.metadata ?? {}) as Record<string, unknown>
+  const rawId = meta.ac_refund_request_id
+  const rawAttempt = meta.ac_refund_attempt
+  let refund_request_id: string | null = null
+  let attempt: number | null = null
+  if (rawId !== undefined || rawAttempt !== undefined) {
+    // Our metadata is written together; half or malformed metadata is not ours.
+    if (
+      typeof rawId !== "string" ||
+      !REFUND_REQUEST_ID.test(rawId) ||
+      typeof rawAttempt !== "string" ||
+      !ATTEMPT.test(rawAttempt)
+    ) {
+      return { action: "not_supported", reason: "invalid_metadata", refund_id }
+    }
+    refund_request_id = rawId
+    attempt = Number(rawAttempt)
+  }
+  return {
+    action: "refund",
+    event_type: event.type,
+    refund_id,
+    refund_request_id,
+    attempt,
+    payment_intent_id: pi,
+    status: status as ProviderRefundStatus,
+    amount_minor: amount,
+    currency,
   }
 }

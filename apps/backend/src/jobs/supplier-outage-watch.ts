@@ -35,8 +35,8 @@ export function containerOutageWatchPorts(
       registry.listSuppliers({ status: ["active", "failing"] }),
     getSupplier: (id) => registry.getSupplier(id),
     lock: medusaLock(container),
-    degradeStock: async (id, policy) =>
-      (await stock()).degradeForOutage(id, policy),
+    degradeStock: async (id, policy, guard) =>
+      (await stock()).degradeForOutage(id, policy, guard),
   }
 }
 
