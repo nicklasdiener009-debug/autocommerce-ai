@@ -1,9 +1,9 @@
-# Completion report — Stage 009: Order operations and finance (DRAFT)
+# Completion report — Stage 009: Order operations and finance
 
-Status: draft, not accepted
+Status: accepted in test mode 2026-12-19 (FINAL-08), leftovers listed in the acceptance section
 Owner: CEO
 
-Draft prepared 2026-12-12 for the lead's final acceptance (AG-0915-STAGE). Evidence classes used below: **agent-reported**, **independently reproduced**, **not tested**. Nothing in this draft is independently reproduced unless a line says so; reviewer verdicts are static reviews and are named as such. State: see the update section below (main a07c809, wave 2a merged).
+Prepared 2026-12-12 as a draft and accepted on 2026-12-19 from the evidence in the acceptance section at the end. The body below is the 2026-12-12 text with its own state updates; where it conflicts with the acceptance section, the acceptance section wins. Evidence classes: **independently reproduced** (re-run on current main by FINAL-06 or a reviewer in this closing set), **agent-reported** (worker gates, reviewed by an opus diff review), **not tested** (named). Everything runs in TEST MODE: simulation connectors, Stripe test keys, mock ad adapters, AI off. Nothing is live and nothing was sent.
 
 1. **Assignment:** PROMPT-009: supplier order routing and submission, order operations orchestration, finance ledger and exceptions, risk, returns and governed test-mode refunds, post-purchase wiring (AG-009-01, -01b, -02, -02b, -02c, -03, -03c, -04, -04c, -05).
 
@@ -39,7 +39,7 @@ Draft prepared 2026-12-12 for the lead's final acceptance (AG-0915-STAGE). Evide
 
 13. **Recommended next steps:** merge wave 2b and 2c under D-019 with green CI on the exact head; close the open items; re-measure support on blind set 8 after round 6; keep every live switch off until the owner approves.
 
-14. **Git branch and commit reference:** claude/prompt-009-015-stage-reports (draft). Branches: task/AG-009-01..05 (heads 3e2b739/0448ac4, 1683900/2f61a5c/0391d65, 237fb94/51a7fb0, e04ebec, 1d45f23), task/AG-015-F01-paid-cancel-refund 20183a1. Reviews: IR-W2-06, 07, 14, 17, 20, 24, 25, 31, SEC-W2-delta.
+14. **Git branch and commit reference:** claude/prompt-009-015-stage-reports. Branches: task/AG-009-01..05 (heads 3e2b739/0448ac4, 1683900/2f61a5c/0391d65, 237fb94/51a7fb0, e04ebec, 1d45f23), task/AG-015-F01-paid-cancel-refund 20183a1. Reviews: IR-W2-06, 07, 14, 17, 20, 24, 25, 31, SEC-W2-delta.
 
 ## State update 2026-12-12 05:40Z (B49)
 Evidence: branch@sha, review file in the project reviews folder (IR-/SEC-), or the lead handover 2026-12-12T0515Z. All of it is **agent-reported or static review**; nothing here is independently reproduced.
@@ -56,3 +56,23 @@ Evidence: branch@sha, review file in the project reviews folder (IR-/SEC-), or t
 ## Change log
 - 2026-12-12 Draft created (B17); no rule changed.
 - 2026-12-12 Refreshed (B49): state update section added; stale 'not merged' claims corrected.
+
+## Final acceptance 2026-12-19 (FINAL-08)
+**Verdict: ACCEPTED IN TEST MODE, with leftovers.** Rows: P009-22, P009-23, P009-24 (this report). Main at the time of writing: bb96b34a. Test mode only; self-review against the repository evidence, not legal or financial advice.
+
+| Evidence | Result | Class |
+|---|---|---|
+| Integration of waves 2a, 2b, 2c on main | PR 120 merged d302af52; IR-W2-103 and IR-W2-171 ACCEPT, CI 20/20 on 91e8d45 | agent-reported + opus diff review |
+| Simulation phases A and B, adversarial 2c, checkout races, concurrency load on main dd5df5a | phase-a 12 passed + 2 todo, phase-b 15/15, security-2c-adversarial 57/57, checkout-races 9/9, concurrency-load 16/16 (reports-0915/FINAL-06-verify.md, P009-22, P009-23) | independently reproduced |
+| IR-W2-25 Medium: duplicate e-mail after a transport error | already closed on main by ae84a191; unit notices.unit.spec.ts:274 green (FINAL-04, IR-W2-264 ACCEPT) | agent-reported + opus review |
+| Goodwill and return shipping refunds capped at shipping paid (D-065) | no bug found; 2000-case property test pins that shipping-attributed refunds never exceed shipping paid; plain goodwill is capped by captured money only (owner guide says so) | agent-reported + opus review |
+| Refund and dispute webhooks (refund.failed, charge.refund.updated) | staging stripe-cli forwarded only 4 checkout events: found failing-first and fixed in PR 207 (6b9f7589, IR-W2-264 ACCEPT) | agent-reported + opus review |
+
+Leftovers (not closed by this acceptance):
+- phase-a has 2 todo tests: P009-22 step coverage is complete only if they are not steps 1-13 (B185-12 decides; if they map to steps they must be implemented, never skipped).
+- PR 207 (FINAL-04) and PR 205, 208, 209 are open and not merged: acceptance of their parts applies to the reviewed head only.
+- A per-refund 'goodwill shipping' cap needs a new label field: owner/DEC item, not built.
+- No real supplier, no live Stripe, no real e-mail (SMTP) transport was exercised: simulation and Stripe TEST only.
+
+Draft markers: removed from the title and status of this report. The older state-update sections above stay as history.
+- 2026-12-19 Accepted in test mode (FINAL-08): draft markers removed, acceptance section added.

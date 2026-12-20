@@ -26,6 +26,7 @@ Every file in this folder, grouped by when you need it. Status is as stated in e
 ## Run and recover
 - [observability.md](observability.md), [request-ids-and-readiness.md](request-ids-and-readiness.md), [log-privacy.md](log-privacy.md).
 - [backup-restore.md](backup-restore.md), [data-retention.md](data-retention.md).
+- [day-1-runbook.md](day-1-runbook.md): one-page first-day operations, links to everything below.
 - [incident-response.md](incident-response.md), [rollback-playbooks.md](rollback-playbooks.md), [troubleshooting.md](troubleshooting.md), [support-handoff.md](support-handoff.md).
 
 ## Performance

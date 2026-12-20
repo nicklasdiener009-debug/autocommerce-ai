@@ -182,6 +182,34 @@ describe("shipping across the order (IR-W2-109 L3)", () => {
   it("an unreadable amount fails closed", () => {
     expect(() => cap(-1)).toThrow("could not be read")
   })
+  it("B184-06: shipping refunds never exceed the shipping paid, whatever the goodwill", () => {
+    for (const paid of [0, 495, 595]) {
+      for (const goodwill of [0, 1, paid - 1, paid, paid + 1, 100000]) {
+        if (goodwill < 0) continue
+        const r = returnRefundCap({
+          ordered,
+          shipping_total_minor: paid,
+          earlier: [],
+          lines: full,
+          other_refunds_minor: goodwill,
+        })
+        expect(r.shipping_minor).toBe(Math.max(0, paid - goodwill))
+        expect(r.shipping_minor + Math.min(goodwill, paid)).toBeLessThanOrEqual(
+          paid
+        )
+      }
+    }
+  })
+  it("B184-06: free shipping (nothing paid) refunds no shipping", () => {
+    const r = returnRefundCap({
+      ordered,
+      shipping_total_minor: 0,
+      earlier: [],
+      lines: full,
+      other_refunds_minor: 0,
+    })
+    expect(r).toEqual({ lines_minor: 3420, shipping_minor: 0, max_minor: 3420 })
+  })
 })
 
 describe("supplier-cancelled lines count as returned for shipping (B165-06)", () => {

@@ -181,6 +181,27 @@ def is_weak(val: str, min_len: int) -> str | None:
     return None
 
 
+SENDER_VARS = ("MAIL_FROM", "MAIL_SUPPORT_CONTACT", "NOTIFY_OPERATOR_EMAIL")
+SENDER_ADDR_RE = re.compile(r"(?:^|<)\s*[^\s@<>]+@([A-Za-z0-9.-]+\.[A-Za-z]{2,})\s*>?\s*$")
+PLACEHOLDER_TLDS = (".invalid", ".test", ".example", ".localhost", ".local", ".internal")
+PLACEHOLDER_DOMAINS = ("example.com", "example.net", "example.org", "localhost")
+PLACEHOLDER_WORDS = ("changeme", "change-me", "placeholder", "your-", "your_", "todo", "xxx", "no-reply@example")
+
+
+def sender_problem(val: str) -> str | None:
+    """Why a sender/contact value cannot go to production (no value is echoed)."""
+    low = val.lower()
+    if any(w in low for w in PLACEHOLDER_WORDS):
+        return "looks like a placeholder"
+    m = SENDER_ADDR_RE.search(val.strip())
+    if not m:
+        return "not an e-mail address (name <user@domain> or user@domain)"
+    dom = m.group(1).lower()
+    if dom in PLACEHOLDER_DOMAINS or dom.endswith(PLACEHOLDER_TLDS) or any(dom.endswith("." + d) for d in PLACEHOLDER_DOMAINS):
+        return "placeholder or reserved domain"
+    return None
+
+
 def check_all(env: dict[str, str], owner_live: bool = False) -> list[tuple[str, str, str]]:
     """Return (status, name, message) rows. Messages never contain values."""
     # owner_live: kept for the CLI; no effect since B119-10 (live keys always BLOCK).
@@ -254,6 +275,14 @@ def check_all(env: dict[str, str], owner_live: bool = False) -> list[tuple[str, 
             add("OK" if ok else "BLOCK", name, "number" if ok else "not a whole number")
         else:
             add("OK", name, "set")
+
+    # one seller and one mail sender serve all stores: production needs real ones
+    if env.get("NODE_ENV") == "production":
+        for n in SENDER_VARS:
+            if env.get(n):
+                why = sender_problem(env[n])
+                if why:
+                    add("BLOCK", n, f"{why} (docs/operations/mail-sender-setup.md)")
 
     # secrets must differ from each other
     by_val: dict[str, list[str]] = {}
