@@ -78,6 +78,28 @@ export interface InventoryPort {
   loadVariants(variantIds: string[]): Promise<Map<string, InventoryVariant>>
   /** Writes levels; throws if any write fails (the caller then isolates). */
   setLevels(writes: LevelWrite[]): Promise<void>
+  /**
+   * Lowers existing levels towards a target, never raises them (supplier
+   * outage degrade, IR-W2-217 L2). Under the per inventory item lock that
+   * Medusa's own reservations and fulfilments take, it reads level and
+   * reserved again and sets the level to max(target, reserved) only when that
+   * is below the current level. Absolute writes from an earlier read could
+   * otherwise undo a fulfilment or drop below a new reservation. Throws if any
+   * write fails (the caller then isolates).
+   */
+  lowerLevels(lowers: LevelLower[]): Promise<void>
+}
+
+export type LevelLower = { inventory_item_id: string; target: number }
+
+/** The level `lowerLevels` writes, or null to leave it (pure, shared by adapters). */
+export function loweredLevel(
+  current: number,
+  reserved: number,
+  target: number
+): number | null {
+  const floor = Math.max(target, reserved)
+  return current > floor ? floor : null
 }
 
 export type CostStatus = "valid" | "invalid" | "missing" | "stale"

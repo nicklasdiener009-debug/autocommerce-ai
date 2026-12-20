@@ -10,6 +10,7 @@ Last verified: task/PR-payments (dc361513 + B180-04) merged with main incl. B171
 - src/api/guards/stripe-webhook.ts (raw body, size limit, path)
 - src/api/store/checkout, src/workflows/post-purchase/flows.ts (refund execute)
 - src/jobs/{detect-unreconciled-payments,refund-reconcile-sweep}.ts
+- scripts/ops/stripe_webhook_setup.py (repo root): webhook endpoint setup; subscribes every `export const *_EVENT_TYPES` array in src/modules/stripe-checkout, so a new handled event goes in such an array (test: scripts/tests/test_stripe_webhook_setup.py).
 
 ## Invariants
 - Live keys: backend refuses to start unless the secret is sk_test_ (guard.ts, D-020). Names the variable, never its value.

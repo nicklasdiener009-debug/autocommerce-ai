@@ -652,6 +652,34 @@ medusaIntegrationTestRunner({
       await inventory.deleteReservationItems([r.id])
     })
 
+    it("B185-05: the outage degrade (lowerLevels) keeps reservations taken meanwhile and never raises a level", async () => {
+      const [, b] = [...variantOf.keys()]
+      const vid = variantOf.get(b)!
+      const inventory = container.resolve(Modules.INVENTORY)
+      const port = medusaInventory(container, seed.stock_location_id)
+      const { item } = await itemLevel(vid)
+      await port.setLevels([
+        { inventory_item_id: item, quantity: 4, create: false },
+      ])
+      // The degrade read 4 with nothing reserved; a checkout reserves 2 before it writes.
+      const [r] = await inventory.createReservationItems([
+        {
+          inventory_item_id: item,
+          location_id: seed.stock_location_id,
+          quantity: 2,
+        },
+      ])
+      await port.lowerLevels([{ inventory_item_id: item, target: 0 }])
+      expect(await itemLevel(vid)).toMatchObject({ stocked: 2, reserved: 2 })
+      await inventory.deleteReservationItems([r.id])
+      // The level dropped below the target meanwhile: the degrade never raises it.
+      await port.setLevels([
+        { inventory_item_id: item, quantity: 0, create: false },
+      ])
+      await port.lowerLevels([{ inventory_item_id: item, target: 1 }])
+      expect((await itemLevel(vid)).stocked).toBe(0)
+    })
+
     /** Supplier in stock with 6, the given reservations, then out of stock (AG8-21 clamp). */
     async function clampedWith(
       ext: string,
