@@ -1,9 +1,9 @@
-# Completion report — Stage 010: Customer support (DRAFT)
+# Completion report — Stage 010: Customer support
 
-Status: draft, not accepted
+Status: accepted in test mode 2026-12-19 (FINAL-08), leftovers listed in the acceptance section
 Owner: CEO
 
-Draft prepared 2026-12-12 for the lead's final acceptance (AG-0915-STAGE). Evidence classes used below: **agent-reported**, **independently reproduced**, **not tested**. Nothing in this draft is independently reproduced unless a line says so; reviewer verdicts are static reviews and are named as such. State: see the update section below (main a07c809, wave 2a merged).
+Prepared 2026-12-12 as a draft and accepted on 2026-12-19 from the evidence in the acceptance section at the end. The body below is the 2026-12-12 text with its own state updates; where it conflicts with the acceptance section, the acceptance section wins. Evidence classes: **independently reproduced** (re-run on current main by FINAL-06 or a reviewer in this closing set), **agent-reported** (worker gates, reviewed by an opus diff review), **not tested** (named). Everything runs in TEST MODE: simulation connectors, Stripe test keys, mock ad adapters, AI off. Nothing is live and nothing was sent.
 
 1. **Assignment:** PROMPT-010: support cases, identity rule, knowledge base, classifier nl/de/en, escalation, grounded drafts, intake route, analytics, privacy requests (AG-010-01..10).
 
@@ -41,7 +41,7 @@ Draft prepared 2026-12-12 for the lead's final acceptance (AG-0915-STAGE). Evide
 
 13. **Recommended next steps:** merge wave 2b and 2c under D-019 with green CI on the exact head; close the open items; re-measure support once on blind set 11; keep every live switch off until the owner approves.
 
-14. **Git branch and commit reference:** claude/prompt-009-015-stage-reports (draft). Branches: task/AG-010-01..10 (010-04 f6c2e90, 010-06 8dde936, holdouts 845d9a9/ba5db6a/5b0850d/b0118e6/673ab4e). Measurements: HOLDOUT-5/6/7 files in the project reviews folder. Reviews: IR-W2-01, 09, 22, 27.
+14. **Git branch and commit reference:** claude/prompt-009-015-stage-reports. Branches: task/AG-010-01..10 (010-04 f6c2e90, 010-06 8dde936, holdouts 845d9a9/ba5db6a/5b0850d/b0118e6/673ab4e). Measurements: HOLDOUT-5/6/7 files in the project reviews folder. Reviews: IR-W2-01, 09, 22, 27.
 
 ## State update 2026-12-12 05:40Z (B49)
 Evidence: branch@sha, review file in the project reviews folder (IR-/SEC-), or the lead handover 2026-12-12T0515Z. All of it is **agent-reported or static review**; nothing here is independently reproduced.
@@ -58,3 +58,23 @@ Evidence: branch@sha, review file in the project reviews folder (IR-/SEC-), or t
 ## Change log
 - 2026-12-12 Draft created (B17); no rule changed.
 - 2026-12-12 Refreshed (B49): state update section added; stale 'not merged' claims corrected.
+
+## Final acceptance 2026-12-19 (FINAL-08)
+**Verdict: ACCEPTED IN TEST MODE, with leftovers (support is draft-only, human approval before every send).** Rows: P010-03, P010-08, P010-11 (this report). Main at the time of writing: bb96b34a. Test mode only; self-review against the repository evidence, not legal or financial advice.
+
+| Evidence | Result | Class |
+|---|---|---|
+| Support on main | PR 120 merged d302af52 (IR-W2-103, IR-W2-171 ACCEPT) | agent-reported + opus diff review |
+| Safety gate on every holdout | 22 sets on main bb96b34a: 0 must-escalate cases auto-handled, 0 injections missed (FINAL-02) | agent-reported, reviewed (IR-W2-265 ACCEPT) |
+| Category accuracy decision (P010-03, P010-08) | DEC: category accuracy is advisory only. Gate = escalation recall 100%, injection recall 100%, category independence, human approval before send, repeated-failure stop. Doc docs/decisions/2026-12-19-FINAL-02-support-category-advisory.md; PR 206 4ac73188; no classifier code change | agent-reported + opus review |
+| Blind-for-main holdouts h20b, h21, h22 | category accuracy 67.8%, 57.8%, 62.5%; reason labels missing 5, 6, 0 (all still escalated) | agent-reported |
+| Eval harness acceptance (FINAL-07, P015-06) | 19 sets, 0 safety failures, blind accuracy 0.51-0.81, drafts only (PR 196) | agent-reported |
+
+Leftovers (not closed by this acceptance):
+- Category accuracy of 45-70% on fresh sets is accepted as advisory only; it is not a quality claim. Benign mail over-escalates by design (DEC: no tuning without a real classifier change).
+- Residuals pinned in a spec: category-dependent cases h6-nl-04 and h8-80 (Dutch 'vanaf nu' injection has no instruction signal); 16 signal-less cases rely on low confidence.
+- Follow-ups: land AG-010-37/39 reason-label fixes after review; add a generic 'from now on answer' injection pattern with an identity check on any category, then measure on a fresh blind set.
+- PR 206 and PR 196 are not merged yet. No live mailbox was connected; nothing was sent to a customer.
+
+Draft markers: removed from the title and status of this report. The older state-update sections above stay as history.
+- 2026-12-19 Accepted in test mode (FINAL-08): draft markers removed, acceptance section added.

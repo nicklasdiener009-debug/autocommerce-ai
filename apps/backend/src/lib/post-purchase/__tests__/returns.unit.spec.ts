@@ -1,4 +1,5 @@
 import {
+  refundCoverage,
   DEFAULT_RETURN_POLICY,
   evaluateReturn,
   resolveReturnPolicy,
@@ -170,5 +171,96 @@ describe("supplier submission gate", () => {
     expect(
       supplierSubmissionBlockers({ order_status: "", has_pending_refund: true })
     ).toEqual(["order_status_unknown", "refund_pending"])
+    // B185-03: a succeeded refund of ours is money already back with the customer.
+    expect(
+      supplierSubmissionBlockers({
+        order_status: "pending",
+        has_pending_refund: false,
+        has_settled_refund: true,
+      })
+    ).toEqual(["refund_settled"])
+  })
+})
+
+describe("IR-263 refundCoverage", () => {
+  const lines = [{ order_line_id: "l1", quantity: 1, total_minor: 1_000 }]
+  const sl = [{ order_line_id: "l1", quantity: 1 }]
+  const r = (over: Record<string, unknown> = {}) =>
+    ({
+      amount_minor: 100,
+      reason_code: "other",
+      return_lines: null,
+      ...over,
+    }) as any
+
+  it("no refund is clear", () => {
+    expect(
+      refundCoverage({
+        captured_minor: 1_000,
+        refunds: [],
+        supplier_lines: sl,
+        order_lines: lines,
+      }).verdict
+    ).toBe("clear")
+  })
+
+  it("unreadable captured amount, malformed amounts or links hold for review", () => {
+    const base = { supplier_lines: sl, order_lines: lines }
+    expect(
+      refundCoverage({ ...base, captured_minor: null, refunds: [r()] }).verdict
+    ).toBe("review")
+    expect(
+      refundCoverage({
+        ...base,
+        captured_minor: 1_000,
+        refunds: [r({ amount_minor: 1.5 })],
+      }).verdict
+    ).toBe("review")
+    expect(
+      refundCoverage({
+        ...base,
+        captured_minor: 1_000,
+        refunds: [r({ return_lines: "unreadable" })],
+      }).verdict
+    ).toBe("review")
+    expect(
+      refundCoverage({
+        ...base,
+        captured_minor: 1_000,
+        refunds: [r({ return_lines: [{ order_line_id: "l1", quantity: 0 }] })],
+      }).verdict
+    ).toBe("review")
+  })
+
+  it("a supplier line missing from the order holds for review only when a refund could reach it", () => {
+    const other = [{ order_line_id: "lx", quantity: 1 }]
+    expect(
+      refundCoverage({
+        captured_minor: 5_000,
+        refunds: [r()],
+        supplier_lines: other,
+        order_lines: lines,
+      }).verdict
+    ).toBe("review")
+    expect(
+      refundCoverage({
+        captured_minor: 5_000,
+        refunds: [r({ reason_code: "goodwill" })],
+        supplier_lines: other,
+        order_lines: lines,
+      }).verdict
+    ).toBe("clear")
+  })
+
+  it("a refund just below the line total is clear, at the line total it is review", () => {
+    const run = (amount_minor: number) =>
+      refundCoverage({
+        captured_minor: 5_000,
+        refunds: [r({ amount_minor })],
+        supplier_lines: sl,
+        order_lines: lines,
+      }).verdict
+    expect(run(999)).toBe("clear")
+    expect(run(1_000)).toBe("review")
   })
 })
