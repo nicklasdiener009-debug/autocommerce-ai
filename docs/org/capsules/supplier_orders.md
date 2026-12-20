@@ -27,8 +27,9 @@ Last verified: 33cb9017 (PR 120 head, branch claude/prompt-009-015-wave-2c). Pat
 - Supplier-cancel path 2ecfd92c (IR-92/99), B121-05 stack; B111-01 cancel path.
 
 ## Gotchas
-- Supplier outage (B167-04, src/lib/supplier/outage.ts): order-ops stepSubmission skips the connector while the supplier is in outage (uncounted wait `supplier_outage`); the outage watch job lowers stock and alerts. The watch degrades a supplier only under its stock run lock (syncLockKey(id,"stock"), skipped as `busy` when a run holds it) and re-reads the supplier inside the lock (IR-W2-207).
+- Supplier outage (B167-04, src/lib/supplier/outage.ts): order-ops stepSubmission skips the connector while the supplier is in outage (uncounted wait `supplier_outage`); the outage watch job lowers stock and alerts. The watch degrades a supplier only under its stock run lock (syncLockKey(id,"stock"), skipped as `busy` when a run holds it) and re-reads the supplier inside the lock (IR-W2-207). It writes through InventoryPort.lowerLevels, which re-reads level and reserved under Medusa's per inventory item lock and only lowers to max(target, reserved), and it renews the stock run lease before each batch of 200 offers; a lost lease stops it (IR-W2-217 L1/L2, B185-05).
 - Cancelled lines feed order_ops and finance (cost reversal); change all three together.
+- Refund gate (IR-263, assertSupplierSubmissionAllowed gets the supplier order): a succeeded refund blocks (`refund_settled`) only when it covers every line of the supplier order or the whole payment; goodwill and refunds too small for a line never block; partial coverage or no line link that could reach a line -> 409 `refund_review` + ops exception `supplier_refund_review:<so id>`. Pure rule: lib/post-purchase/supplier-gate.ts refundCoverage.
 
 ## Update rule
 - Whoever changes this module updates this file and bumps Last verified to their head sha.

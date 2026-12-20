@@ -1355,6 +1355,65 @@ class PostPurchaseModuleService extends MedusaService({
     return rows.length > 0
   }
 
+  /**
+   * B185-03: minor units our own Stripe refunds have paid back for the order
+   * in that currency (status `succeeded`). These refunds never reach Medusa
+   * (the provider's refundPayment stays disabled), so Medusa's
+   * `summary.refunded_total` and payment refunds stay 0: every reader of
+   * "money already refunded" adds this sum to Medusa's refunds.
+   */
+  @InjectManager()
+  async succeededRefundMinor(
+    order_id: string,
+    currency: string,
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<number> {
+    const sql = sharedContext.manager as unknown as Sql
+    const rows = await sql.execute(
+      `select coalesce(sum("amount_minor"), 0) as "total" from "refund_request" where "order_id" = ? and lower("currency") = lower(?) and "status" = 'succeeded' and "deleted_at" is null`,
+      [requireId(order_id, "order_id"), String(currency ?? "")]
+    )
+    return int(rows[0]?.total ?? 0)
+  }
+
+  /**
+   * IR-263: our succeeded refunds of the order in that currency, each with the
+   * lines of the return it belongs to (null without a return), for the
+   * supplier gate to tell which lines a refund covers. Store-agnostic by
+   * order_id like succeededRefundMinor; a read error propagates (fail closed).
+   */
+  @InjectManager()
+  async succeededRefundsForGate(
+    order_id: string,
+    currency: string,
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<
+    {
+      amount_minor: number
+      reason_code: string
+      return_lines: { order_line_id: string; quantity: number }[] | null
+    }[]
+  > {
+    const sql = sharedContext.manager as unknown as Sql
+    const rows = await sql.execute(
+      `select r."amount_minor", r."reason_code", r."return_request_id", rr."lines" as "return_lines" from "refund_request" r left join "return_request" rr on rr."id" = r."return_request_id" and rr."deleted_at" is null where r."order_id" = ? and lower(r."currency") = lower(?) and r."status" = 'succeeded' and r."deleted_at" is null order by r."created_at", r."id"`,
+      [requireId(order_id, "order_id"), String(currency ?? "")]
+    )
+    return rows.map((r: Record<string, unknown>) => {
+      let lines: unknown = r.return_lines ?? null
+      if (typeof lines === "string") lines = JSON.parse(lines)
+      // A refund naming a return we cannot read: not null (that would read as
+      // "no line link"), but a malformed link the gate holds for review.
+      if (r.return_request_id && lines === null) lines = "unreadable"
+      return {
+        amount_minor: int(r.amount_minor),
+        reason_code: String(r.reason_code),
+        return_lines: lines as
+          { order_line_id: string; quantity: number }[] | null,
+      }
+    })
+  }
+
   @InjectManager()
   async getRefund(
     refund_request_id: string,
@@ -1438,6 +1497,32 @@ class PostPurchaseModuleService extends MedusaService({
       [REVERSED_CODE, page(limit, 25, 100)]
     )
     return rows.map(toRefund)
+  }
+
+  /**
+   * B183-09: the refund request a verified Stripe refund event is about,
+   * across stores: by our id from the refund metadata, else by the Stripe
+   * refund id recorded on the request. Null when none matches. Read errors
+   * propagate (the webhook then answers 500 and Stripe retries).
+   */
+  @InjectManager()
+  async findRefundForProviderEvent(
+    input: { refund_request_id: string | null; provider_refund_id: string },
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<RefundRow | null> {
+    const sql = sharedContext.manager as unknown as Sql
+    const rows =
+      input.refund_request_id !== null
+        ? await sql.execute(
+            `select * from "refund_request" where "id" = ? and "deleted_at" is null limit 1`,
+            [requireId(input.refund_request_id, "refund_request_id")]
+          )
+        : await sql.execute(
+            `select * from "refund_request" where "provider_refund_id" = ? and "deleted_at" is null order by "created_at" asc limit 2`,
+            [requireId(input.provider_refund_id, "provider_refund_id")]
+          )
+    // Two requests naming the same Stripe refund cannot be told apart: no match.
+    return rows.length === 1 ? toRefund(rows[0]) : null
   }
 
   // ===== returns =====================================================================

@@ -1,9 +1,9 @@
-# Completion report — Stage 013: Marketing operations (DRAFT)
+# Completion report — Stage 013: Marketing operations
 
-Status: draft, not accepted
+Status: accepted in test mode 2026-12-19 (FINAL-08), leftovers listed in the acceptance section
 Owner: CEO
 
-Draft prepared 2026-12-12 for the lead's final acceptance (AG-0915-STAGE). Evidence classes used below: **agent-reported**, **independently reproduced**, **not tested**. Nothing in this draft is independently reproduced unless a line says so; reviewer verdicts are static reviews and are named as such. State: see the update section below (main a07c809, wave 2a merged).
+Prepared 2026-12-12 as a draft and accepted on 2026-12-19 from the evidence in the acceptance section at the end. The body below is the 2026-12-12 text with its own state updates; where it conflicts with the acceptance section, the acceptance section wins. Evidence classes: **independently reproduced** (re-run on current main by FINAL-06 or a reviewer in this closing set), **agent-reported** (worker gates, reviewed by an opus diff review), **not tested** (named). Everything runs in TEST MODE: simulation connectors, Stripe test keys, mock ad adapters, AI off. Nothing is live and nothing was sent.
 
 1. **Assignment:** PROMPT-013: channel adapter framework and SEO, marketing plans, consent and suppression, attribution, ad budgets via governance, confirm page (AG-013-01..05).
 
@@ -37,7 +37,7 @@ Draft prepared 2026-12-12 for the lead's final acceptance (AG-0915-STAGE). Evide
 
 13. **Recommended next steps:** merge wave 2b and 2c under D-019 with green CI on the exact head; close the open items; re-measure support on blind set 8 after round 6; keep every live switch off until the owner approves.
 
-14. **Git branch and commit reference:** claude/prompt-009-015-stage-reports (draft). Branches: task/AG-013-01 735c03a, 013-02 3119fa9, 013-02c 5612676, 013-03 3bedf6b, 013-04 2cfedc8. Reviews: IR-W2-05, 19, 28, 30.
+14. **Git branch and commit reference:** claude/prompt-009-015-stage-reports. Branches: task/AG-013-01 735c03a, 013-02 3119fa9, 013-02c 5612676, 013-03 3bedf6b, 013-04 2cfedc8. Reviews: IR-W2-05, 19, 28, 30.
 
 ## State update 2026-12-12 05:40Z (B49)
 Evidence: branch@sha, review file in the project reviews folder (IR-/SEC-), or the lead handover 2026-12-12T0515Z. All of it is **agent-reported or static review**; nothing here is independently reproduced.
@@ -54,3 +54,23 @@ Evidence: branch@sha, review file in the project reviews folder (IR-/SEC-), or t
 ## Change log
 - 2026-12-12 Draft created (B17); no rule changed.
 - 2026-12-12 Refreshed (B49): state update section added; stale 'not merged' claims corrected.
+
+## Final acceptance 2026-12-19 (FINAL-08)
+**Verdict: ACCEPTED IN TEST MODE, with leftovers (mock ad adapters only, budget EUR 0).** Rows: P013-05, P013-08, P013-09, P013-10 (this report). Main at the time of writing: bb96b34a. Test mode only; self-review against the repository evidence, not legal or financial advice.
+
+| Evidence | Result | Class |
+|---|---|---|
+| Creatives, attribution, optimisation row review | IR-W2-255 (FINAL-01, opus): P013-05 ACCEPT after fix (certification, safety and performance claim blockers in EN/DE/NL), P013-08 ACCEPT after fix (refunded orders never credited, property test), P013-09 ACCEPT; PR 198 bc4d1c1 | independently reviewed (opus) |
+| Marketing HTTP coverage | marketing-ops.spec.ts 39 tests with commerce-ceo.spec.ts, green on the review branch; marketing-ops lib and workflows 300/300 (IR-W2-255 gates) | agent-reported |
+| Controls | approval gates, budget controls, reconciliation, dedupe, consent and pause covered; campaigns are `simulated` (mock adapters only) | agent-reported |
+| Marketing area in business state | B185-06 adds campaign counts (active, awaiting approval, needing attention) to the read model, IR-W2-261 ACCEPT | agent-reported + sonnet diff review |
+
+Leftovers (not closed by this acceptance):
+- P013-08: no attribution window on order claims (claim time vs order time); consent is enforced on the mail side, not in the attribution summary.
+- P013-05: text creatives only: no image assets, usage rights or generation cost yet.
+- P013-09: inventory and supplier reliability are not optimisation inputs.
+- Confirm-page Playwright spec against the REAL backend: not tested (only a stub is known).
+- No ad provider is live; the ad spend budget is EUR 0 and nothing was spent or published.
+
+Draft markers: removed from the title and status of this report. The older state-update sections above stay as history.
+- 2026-12-19 Accepted in test mode (FINAL-08): draft markers removed, acceptance section added.

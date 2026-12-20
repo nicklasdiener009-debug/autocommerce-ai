@@ -375,6 +375,64 @@ moduleIntegrationTestRunner<PostPurchaseModuleService>({
         ])
       })
 
+      it("B183-09: finds the refund of a webhook event across stores by our id, else by the Stripe refund id", async () => {
+        const s = await submitted()
+        expect(
+          (
+            await service.findRefundForProviderEvent({
+              refund_request_id: s.id,
+              provider_refund_id: "re_wh_1",
+            })
+          )?.id
+        ).toBe(s.id)
+        // No Stripe refund id recorded yet: a lookup by refund id finds nothing.
+        expect(
+          await service.findRefundForProviderEvent({
+            refund_request_id: null,
+            provider_refund_id: "re_wh_1",
+          })
+        ).toBeNull()
+        await service.recordRefundOutcome({
+          refund_request_id: s.id,
+          store_id: STORE,
+          attempt: 1,
+          answer: {
+            source: "create",
+            outcome: {
+              kind: "refund",
+              refund: {
+                id: "re_wh_1",
+                status: "pending",
+                amount_minor: 1_000,
+                currency: "eur",
+              },
+            },
+          },
+          actor: SYSTEM,
+        })
+        const byRefund = await service.findRefundForProviderEvent({
+          refund_request_id: null,
+          provider_refund_id: "re_wh_1",
+        })
+        expect(byRefund).toMatchObject({ id: s.id, store_id: STORE })
+        expect(
+          await service.findRefundForProviderEvent({
+            refund_request_id: "pprfd_missing",
+            provider_refund_id: "re_wh_1",
+          })
+        ).toBeNull()
+        expect(
+          (
+            await failure(
+              service.findRefundForProviderEvent({
+                refund_request_id: "bad id; drop",
+                provider_refund_id: "re_wh_1",
+              })
+            )
+          ).code
+        ).toBe("invalid_request")
+      })
+
       it("succeeded only from the provider's succeeded refund of the exact amount", async () => {
         const s = await submitted()
         const pending = await service.recordRefundOutcome({
@@ -930,6 +988,40 @@ moduleIntegrationTestRunner<PostPurchaseModuleService>({
         )
       })
 
+      it("B185-03 succeededRefundMinor sums only succeeded refunds of that currency", async () => {
+        const o = order()
+        expect(await service.succeededRefundMinor(o, "eur")).toBe(0)
+        await create(o, { amount_minor: 300 }) // requested: not money back yet
+        const s = await submitted(o, 1_000)
+        expect(await service.succeededRefundMinor(o, "EUR")).toBe(0)
+        await service.recordRefundOutcome({
+          refund_request_id: s.id,
+          store_id: STORE,
+          attempt: 1,
+          answer: {
+            source: "lookup",
+            lookup: {
+              kind: "found",
+              refund: {
+                id: "re_b185",
+                status: "succeeded",
+                amount_minor: 1_000,
+                currency: "eur",
+              },
+            },
+            now: new Date(),
+            settle_ms: 0,
+          },
+          actor: SYSTEM,
+        })
+        expect(await service.succeededRefundMinor(o, "EUR")).toBe(1_000)
+        expect(await service.succeededRefundMinor(o, "usd")).toBe(0)
+        expect(await service.succeededRefundMinor(order(), "eur")).toBe(0)
+        expect(
+          (await failure(service.succeededRefundMinor("bad id!", "eur"))).code
+        ).toBe("invalid_request")
+      })
+
       it("transition history is append-only in the database", async () => {
         const m = new Migration20261211182954({} as never, {} as never)
         await m.up()
@@ -998,6 +1090,97 @@ moduleIntegrationTestRunner<PostPurchaseModuleService>({
           actor: ADMIN,
           ...over,
         } as never)
+
+      it("IR-263 succeededRefundsForGate lists succeeded refunds with their return lines", async () => {
+        const o = order()
+        expect(await service.succeededRefundsForGate(o, "eur")).toEqual([])
+        const ret = (await createReturn(o)).return_request
+        const succeed = async (over: Record<string, unknown>, ref: string) => {
+          const { refund } = await create(o, over)
+          await service.submitRefundForApproval({
+            refund_request_id: refund.id,
+            store_id: STORE,
+            actor: ADMIN,
+          })
+          await service.beginRefundSubmission({
+            refund_request_id: refund.id,
+            store_id: STORE,
+            attempt: 1,
+            governance_key: `refund:${refund.id}:attempt:1`,
+            authorization: ALLOW,
+            actor: ADMIN,
+          })
+          await service.recordRefundOutcome({
+            refund_request_id: refund.id,
+            store_id: STORE,
+            attempt: 1,
+            answer: {
+              source: "lookup",
+              lookup: {
+                kind: "found",
+                refund: {
+                  id: ref,
+                  status: "succeeded",
+                  amount_minor: over.amount_minor as number,
+                  currency: "eur",
+                },
+              },
+              now: new Date(),
+              settle_ms: 0,
+            },
+            actor: SYSTEM,
+          })
+          return refund.id
+        }
+        await create(o, { amount_minor: 200 }) // requested: not listed
+        await succeed({ amount_minor: 495, reason_code: "goodwill" }, "re_g263")
+        // The module refunds a return only once received; link it in SQL so
+        // the read is pinned without walking the whole return flow.
+        const linked = await succeed(
+          { amount_minor: 1_000, reason_code: "customer_return" },
+          "re_r263"
+        )
+        await sql(
+          `update "refund_request" set "return_request_id" = ? where "id" = ?`,
+          [ret.id, linked]
+        )
+        const rows = await service.succeededRefundsForGate(o, "EUR")
+        expect(rows).toHaveLength(2)
+        expect(rows).toEqual(
+          expect.arrayContaining([
+            { amount_minor: 495, reason_code: "goodwill", return_lines: null },
+            {
+              amount_minor: 1_000,
+              reason_code: "customer_return",
+              return_lines: expect.arrayContaining([
+                expect.objectContaining({
+                  order_line_id: "line_2",
+                  quantity: 1,
+                }),
+                expect.objectContaining({
+                  order_line_id: "line_1",
+                  quantity: 2,
+                }),
+              ]),
+            },
+          ])
+        )
+        expect(await service.succeededRefundsForGate(o, "usd")).toEqual([])
+        // A return the refund names but that cannot be read: not "no link".
+        await sql(
+          `update "return_request" set "deleted_at" = now() where "id" = ?`,
+          [ret.id]
+        )
+        const gone = (await service.succeededRefundsForGate(o, "eur")).find(
+          (r) => r.reason_code === "customer_return"
+        )
+        expect(gone?.return_lines).not.toBeNull()
+        expect(Array.isArray(gone?.return_lines)).toBe(false)
+        expect(
+          (await failure(service.succeededRefundsForGate("bad id!", "eur")))
+            .code
+        ).toBe("invalid_request")
+      })
 
       it("creates under review with the policy stored, idempotent", async () => {
         const o = order()
