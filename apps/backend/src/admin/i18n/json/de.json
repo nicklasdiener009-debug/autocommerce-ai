@@ -544,7 +544,7 @@
       "note": "Scores sind Recherche-Scores, keine Nachfrageprognosen. Kosten, Preis und Marge sind die mit jedem Score gespeicherten Werte. Das Senden zur Validierung startet nur den bestehenden Validierungslauf: Margenuntergrenze, Inhaltsprüfung und Vier-Augen-Freigaben gelten weiter auf der Launch-Seite.",
       "product": "Produkt",
       "supplier": "Lieferant",
-      "score": "Score",
+      "score": "Bewertung",
       "cost": "Einkaufspreis",
       "price": "Preis",
       "margin": "Marge",
