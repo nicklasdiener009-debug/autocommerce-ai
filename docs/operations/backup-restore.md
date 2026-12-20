@@ -24,7 +24,7 @@ Everything durable lives in **one Postgres database**. Medusa core and every Aut
 Not in Postgres:
 - **Secrets** (`JWT_SECRET`, `COOKIE_SECRET`, `STRIPE_*`, `REDIS` and database passwords, `RESTIC_PASSWORD`): never in a backup. They live in the owner's password manager and are re-typed on a new server ([staging runbook](staging-runbook.md) section 4.4). Losing `RESTIC_PASSWORD` makes every backup unreadable.
 - **Code and release config**: Git (GitHub) is the backup. The release tag that matches a snapshot must be known (section 4).
-- **Assets**: product images are stored as URLs only today (catalogue import never downloads them), so there is no file store to back up. GUESS: this changes once media uploads exist; that work must add a file backup.
+- **Assets**: supplier product images are mirrored into the `mirror-data` volume (B169-01); the files are rebuildable from the import and are not in the nightly backup. Decision, size budget and restore check: [image-mirror.md](image-mirror.md). GUESS: media uploads, once they exist, need a file backup.
 
 ### Redis: what is safe to lose
 Redis carries Medusa's event bus (BullMQ queue), the Redis workflow engine, distributed locks and the shared rate-limit counters ([medusa-config.ts](../../apps/backend/medusa-config.ts), [rate-limit](../../apps/backend/src/lib/rate-limit/index.ts)). It is **not backed up** (staging runbook section 9) and that is safe because:
@@ -159,3 +159,7 @@ Findings of this run, fixed in the same change:
 - 2026-12-11 PROMPT-015 AG-015-03a: created; recovery targets, data inventory, Redis loss rules, restore after an older snapshot, controlled restore test with evidence.
 - 2026-12-11 AG-015-03a review fixes (IR-W2-04): restore re-activates the pause before the worker starts (H1); trigger count and comparison source, staging fingerprint via `docker compose exec`, row counts in `backup.sh` (M1, M2); stricter sandbox guard (M3); TRUNCATE probe and error-text match (L3); grouping limit (L2); re-run on `main` 4076b02 and which values change between runs (L4, L5).
 - 2026-12-19 B160-04: drill gets a `ledger_balance` step and a re-run on current `main`.
+
+## Restore check from the latest dump (B178-03)
+
+[`scripts/ops/restore_check.py`](../../scripts/ops/restore_check.py) restores the newest `*.dump` of a directory into a scratch database (`ac_restore_*` only, same guards as `restore_test.py`) and then checks two things: key table row counts are not below the counts the backup run recorded (`--expected counts.json`, e.g. `{"order": 12, "product": 8}`), and order numbers stay continuous (`order_display_id_seq` is at or above the highest `order.display_id`, no duplicate, no gap). Run: `python3 scripts/ops/restore_check.py --dump-dir /backups --db ac_restore_check --expected counts.json`. Exit 0 prints `RESTORE CHECK OK`. The checker is unit-tested with fixtures ([`test_restore_check.py`](../../scripts/tests/test_restore_check.py)); it has not been run against a real dump in this environment (no database here), the `order_display_id_seq` name follows from `"display_id" SERIAL` on table `order` in `@medusajs/order` 2.23.1 migration `Migration20240604100512` (checked in the npm package; Postgres names a SERIAL sequence table_column_seq), but a real dump has not confirmed it.

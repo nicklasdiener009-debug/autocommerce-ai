@@ -1,4 +1,8 @@
 import {
+  EMAIL_EVENTS_PATH,
+  emailEventsRateLimit,
+} from "./hooks/email-events/route"
+import {
   authenticate,
   defineMiddlewares,
   type MedusaNextFunction,
@@ -8,12 +12,21 @@ import {
 import { ADMIN_AC_PATH, liveAdminActor } from "./admin/ac/live-actor"
 import { AUDITED_METHODS, adminMutationAudit } from "./admin/ac/audit"
 import {
+  adminWriteAudit,
+  liveAdminUser,
+  passwordPolicy,
+} from "./guards/admin-auth"
+import {
   blockStorePaymentCreation,
   hideCompletedCart,
   rejectMetadata,
   requireOwnOrder,
   validateLineQuantity,
 } from "./guards/store-hardening"
+import {
+  cartCreateRateLimit,
+  capCatalogueLimit,
+} from "./guards/store-read-limits"
 import {
   isAdminOrderCancelPath,
   refusePaidOrderCancel,
@@ -74,6 +87,11 @@ import { preReleaseCancelStock } from "./guards/stock-release-cancel"
 import { orderMoneyLock } from "./guards/order-money-lock"
 import { refuseHeldPaymentRefund } from "./guards/refund-hold"
 import { guestCustomerLock } from "./guards/guest-customer-lock"
+import {
+  CUSTOMER_ACCOUNT_PATHS,
+  refuseCustomerAccounts,
+} from "./guards/customer-accounts"
+import { storeResponseFilter } from "./guards/store-response-filter"
 import { READY_PATH, readyRateLimit } from "./ready/shared"
 import {
   MEASUREMENT_PATH,
@@ -190,6 +208,19 @@ export default defineMiddlewares({
     {
       matcher: "/*",
       middlewares: [requestIdMiddleware as never],
+    },
+    // No supplier ids or internal ac_* metadata in any store response
+    // (B125-02). Registered before every other store middleware, so error
+    // bodies they write are filtered too.
+    {
+      matcher: "/store/*",
+      middlewares: [storeResponseFilter],
+    },
+    // Every admin route, core ones included (B119-03, IR-W2-105): a deleted
+    // user's token or session gets 403, and every write is audit-logged.
+    {
+      matcher: "/admin/*",
+      middlewares: [adminWriteAudit as never, liveAdminUser as never],
     },
     // Readiness probe (AG-015-21): public, so rate limited per IP, fail open.
     {
@@ -430,6 +461,15 @@ export default defineMiddlewares({
       matcher: `${MEASUREMENT_PATH}/*`,
       middlewares: [measurementAdminRateLimit],
     },
+    // Mail provider bounce and complaint events (B115-01): the route checks
+    // the signature over the raw body.
+    {
+      method: ["POST"],
+      matcher: EMAIL_EVENTS_PATH,
+      bodyParser: { preserveRawBody: true },
+      // B132-08 (IR-W2-102 L3): per-IP limit before the HMAC work.
+      middlewares: [emailEventsRateLimit],
+    },
     // Stripe webhook body parser (B115-05): raw bytes for the signature and
     // an explicit 1 MB limit. A STATIC entry, so it wins Medusa's body-parser
     // lookup over core's own "/hooks/payment/:provider" entry (IR-W2-113 M2).
@@ -456,7 +496,7 @@ export default defineMiddlewares({
     ...STORE_PRICED_ROUTES.map((matcher) => ({
       method: ["GET" as const],
       matcher,
-      middlewares: [addStoreToPricingContext],
+      middlewares: [capCatalogueLimit, addStoreToPricingContext],
     })),
     // Store prices are written only through the store_launch service.
     ...["/admin/price-lists", "/admin/price-lists/*"].map((matcher) => ({
@@ -620,6 +660,12 @@ export default defineMiddlewares({
       matcher: "/store/carts/:id/line-items",
       middlewares: [capCartLines],
     },
+    // Guest checkout only (D-016, B182-01): customer accounts answer 404
+    // before the auth limits and any database read.
+    ...CUSTOMER_ACCOUNT_PATHS.map((matcher) => ({
+      matcher,
+      middlewares: [refuseCustomerAccounts],
+    })),
     ...[
       "/auth/:actor_type/:auth_provider",
       "/auth/:actor_type/:auth_provider/register",
@@ -628,6 +674,15 @@ export default defineMiddlewares({
       method: ["POST" as const],
       matcher,
       middlewares: [authIpRateLimit, authFailureLimit],
+    })),
+    // Password policy where a password is set (B138-01).
+    ...[
+      "/auth/:actor_type/:auth_provider/register",
+      "/auth/:actor_type/:auth_provider/update",
+    ].map((matcher) => ({
+      method: ["POST" as const],
+      matcher,
+      middlewares: [passwordPolicy as never],
     })),
     // No metadata in any store cart or line-item body.
     {
@@ -645,7 +700,7 @@ export default defineMiddlewares({
     {
       method: ["POST"],
       matcher: "/store/carts",
-      middlewares: [requireKeyChannelOnCartCreate],
+      middlewares: [cartCreateRateLimit, requireKeyChannelOnCartCreate],
     },
     {
       method: ["POST"],

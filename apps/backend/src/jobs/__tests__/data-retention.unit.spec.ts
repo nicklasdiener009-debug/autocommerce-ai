@@ -195,7 +195,7 @@ describe("data retention job", () => {
       expect.objectContaining({ failed_steps: 1 })
     )
     const warned = logger.warn.mock.calls.map((c) => c[0]).join(" ")
-    expect(warned).toContain("order_email_failed error=Error")
+    expect(warned).toContain("order_anon_failed error=Error")
     expect(warned).not.toContain("a@b.test")
   })
 
@@ -203,7 +203,7 @@ describe("data retention job", () => {
     orders.listAndCountOrders.mockRejectedValue("boom")
     await runRetention(container, new Date(), ON)
     const warned = logger.warn.mock.calls.map((c) => c[0])
-    expect(warned).toContain("[retention] order_email_failed error=unknown")
+    expect(warned).toContain("[retention] order_anon_failed error=unknown")
   })
 
   it("default export is a no-op without the switch", async () => {

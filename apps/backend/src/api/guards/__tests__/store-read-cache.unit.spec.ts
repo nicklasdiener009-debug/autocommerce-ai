@@ -401,3 +401,26 @@ describe("invalidation subscriber", () => {
     expect(warn).toHaveBeenCalledTimes(1)
   })
 })
+
+describe("supplier ids never reach the cache (IR-W2-211 High)", () => {
+  const raw = {
+    products: [
+      {
+        handle: "mug",
+        external_id: "acme-feed:SUP-77",
+        metadata: { ac_import: { source: "acme-feed" }, brand: "Mug Co" },
+        variants: [{ metadata: { ac_external_id: "SUP-77-M" } }],
+      },
+    ],
+  }
+  const LEAK = /external_id|ac_import|ac_external_id|acme-feed|SUP-77/
+
+  it("a repeat anonymous read replays a filtered body, as the first answer is filtered", async () => {
+    const first = await run(req(), raw)
+    const second = await run(req(), raw)
+    expect(second.routed).toBe(false) // served from the cache
+    expect(JSON.stringify(first.out.body)).not.toMatch(LEAK)
+    expect(JSON.stringify(second.served)).not.toMatch(LEAK)
+    expect(second.served.products[0].metadata).toEqual({ brand: "Mug Co" })
+  })
+})
