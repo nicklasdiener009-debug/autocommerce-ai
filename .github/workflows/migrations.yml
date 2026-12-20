@@ -59,3 +59,8 @@ jobs:
           REDIS_URL: redis://localhost:6379
           BASE_REF: origin/${{ github.base_ref }}
         run: python3 scripts/ops/migration_check.py --db --base-ref "$BASE_REF"
+      - name: Migration safety (second run of every up() over seeded data)
+        env:
+          ADMIN_DATABASE_URL: postgres://postgres:ci-only@localhost:5432/postgres
+          REDIS_URL: redis://localhost:6379
+        run: python3 scripts/ops/migration_safety.py --db
