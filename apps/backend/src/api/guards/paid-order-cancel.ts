@@ -12,6 +12,7 @@ import {
   type ExceptionPort,
   type OpenExceptionInput,
 } from "../../lib/ops/exception-port"
+import { POST_PURCHASE_MODULE } from "../../modules/post-purchase"
 import { majorToMinor } from "../../lib/finance/medusa-facts"
 
 /**
@@ -27,7 +28,9 @@ import { majorToMinor } from "../../lib/finance/medusa-facts"
  * a cancel. So a cancel of an order with captured money not yet refunded is
  * refused with 409 `refund_required` and opens one `cancellation_conflict`
  * exception for the order (deduped while open). Once the refunds cover the
- * captures, the cancel passes through to Medusa unchanged.
+ * captures, the cancel passes through to Medusa unchanged. Refunds are
+ * Medusa's plus our succeeded post_purchase refunds (B185-03), read
+ * fail-closed.
  *
  * Any future code path that cancels an order (job, workflow, agent action,
  * another route) must call `checkOrderCancellable` first: this guard only
@@ -84,6 +87,26 @@ export function unrefundedCapture(order: any): {
     captured_minor: captured,
     refunded_minor: refunded,
     outstanding_minor: Math.max(0, captured - refunded),
+  }
+}
+
+/**
+ * B185-03: adds the refunds our post_purchase flow made at Stripe. They are
+ * never written to Medusa (the provider's refundPayment stays disabled), so
+ * without this a fully refunded order could never be cancelled. Medusa
+ * refunds of our provider are always 0, so nothing is counted twice.
+ */
+export function withOwnRefunds(
+  money: ReturnType<typeof unrefundedCapture>,
+  own_minor: number
+): ReturnType<typeof unrefundedCapture> {
+  if (!Number.isSafeInteger(own_minor) || own_minor < 0)
+    throw new Error("own refunds unreadable")
+  const refunded = money.refunded_minor + own_minor
+  return {
+    captured_minor: money.captured_minor,
+    refunded_minor: refunded,
+    outstanding_minor: Math.max(0, money.captured_minor - refunded),
   }
 }
 
@@ -157,7 +180,17 @@ export async function checkOrderCancellable(
 
   let money: ReturnType<typeof unrefundedCapture> | null
   try {
-    money = unrefundedCapture(order)
+    money = withOwnRefunds(
+      unrefundedCapture(order),
+      await scope
+        .resolve<{
+          succeededRefundMinor(o: string, c: string): Promise<number>
+        }>(POST_PURCHASE_MODULE)
+        .succeededRefundMinor(
+          order.id,
+          String(order.currency_code ?? "").toLowerCase()
+        )
+    )
   } catch {
     money = null
   }
