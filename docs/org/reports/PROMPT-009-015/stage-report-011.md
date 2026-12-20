@@ -1,9 +1,9 @@
-# Completion report — Stage 011: Governance and the runtime commerce CEO (DRAFT)
+# Completion report — Stage 011: Governance and the runtime commerce CEO
 
-Status: draft, not accepted
+Status: accepted in test mode 2026-12-19 (FINAL-08), leftovers listed in the acceptance section
 Owner: CEO
 
-Draft prepared 2026-12-12 for the lead's final acceptance (AG-0915-STAGE). Evidence classes used below: **agent-reported**, **independently reproduced**, **not tested**. Nothing in this draft is independently reproduced unless a line says so; reviewer verdicts are static reviews and are named as such. State: see the update section below (main a07c809, wave 2a merged).
+Prepared 2026-12-12 as a draft and accepted on 2026-12-19 from the evidence in the acceptance section at the end. The body below is the 2026-12-12 text with its own state updates; where it conflicts with the acceptance section, the acceptance section wins. Evidence classes: **independently reproduced** (re-run on current main by FINAL-06 or a reviewer in this closing set), **agent-reported** (worker gates, reviewed by an opus diff review), **not tested** (named). Everything runs in TEST MODE: simulation connectors, Stripe test keys, mock ad adapters, AI off. Nothing is live and nothing was sent.
 
 1. **Assignment:** PROMPT-011: action catalogue, policy evaluation, autonomy settings, parameter-bound approvals, concurrent-safe budgets, pause switches, then the runtime agent catalogue and commerce CEO read model (AG-011-01, 01b, 02).
 
@@ -37,7 +37,7 @@ Draft prepared 2026-12-12 for the lead's final acceptance (AG-0915-STAGE). Evide
 
 13. **Recommended next steps:** merge wave 2b and 2c under D-019 with green CI on the exact head; close the open items; re-measure support on blind set 8 after round 6; keep every live switch off until the owner approves.
 
-14. **Git branch and commit reference:** claude/prompt-009-015-stage-reports (draft). Branches: task/AG-011-01 2411d3c, 011-01b d96e7f5, 011-02 bf04291. Reviews: IR-W2-02, 13, 32, SEC-W2-delta.
+14. **Git branch and commit reference:** claude/prompt-009-015-stage-reports. Branches: task/AG-011-01 2411d3c, 011-01b d96e7f5, 011-02 bf04291. Reviews: IR-W2-02, 13, 32, SEC-W2-delta.
 
 ## State update 2026-12-12 05:40Z (B49)
 Evidence: branch@sha, review file in the project reviews folder (IR-/SEC-), or the lead handover 2026-12-12T0515Z. All of it is **agent-reported or static review**; nothing here is independently reproduced.
@@ -53,3 +53,23 @@ Evidence: branch@sha, review file in the project reviews folder (IR-/SEC-), or t
 ## Change log
 - 2026-12-12 Draft created (B17); no rule changed.
 - 2026-12-12 Refreshed (B49): state update section added; stale 'not merged' claims corrected.
+
+## Final acceptance 2026-12-19 (FINAL-08)
+**Verdict: ACCEPTED IN TEST MODE, with leftovers.** Rows: P011-07..P011-13. Main at the time of writing: bb96b34a. Test mode only; self-review against the repository evidence, not legal or financial advice.
+
+| Evidence | Result | Class |
+|---|---|---|
+| Row-by-row review against the original row text | IR-W2-255 (FINAL-01, opus): P011-07, 09 ACCEPT after fix; P011-10, 11 ACCEPT; P011-08, 12 CHANGES at review time (5 of 19 business-state areas); PR 198 bc4d1c1 | independently reviewed (opus) |
+| P011-08 / P011-12 gap closed | B185-06: business state now reads all 19 areas of section 40 (14 new read-only, store-scoped, count-only sources; campaigns reader added) and every report lists the 19 areas with status and label; product query pages through all rows. Branch task/B185-06-business-reports 8cad8765; unit commerce-ceo+governance+ops 287/287, HTTP commerce-ceo, store-monitoring, owner-overview green; delta review IR-W2-261 ACCEPT, its Medium fixed | agent-reported + sonnet diff review |
+| Constraint guard and agent contracts | objective constraint guard (property test), agent input/output/budget/audit contracts asserted at load, claim checks in EN/DE/NL (bc4d1c1) | agent-reported |
+| Governance and runtime CEO on main | PR 120 merged d302af52, IR-W2-103 and IR-W2-171 ACCEPT | agent-reported + opus diff review |
+
+Leftovers (not closed by this acceptance):
+- PR 198 and the B185-06 fix branch are not merged: a delta re-review of the final head is the merge gate.
+- P011-11: no manual cancel route for a running cycle (cycles are bounded to 300 s).
+- Business state shows counts and flags only: no revenue or cost amounts, no inventory quantity; the supplier registry is shared by every store.
+- The 14 new sources are not yet declared in any agent's `reads`, so no rule uses them until an owner decision enables that (catalogue is frozen code).
+- Governance migration seeds a simulation supplier_purchase budget of EUR 10,000: simulation only. AI is off: no model inference.
+
+Draft markers: removed from the title and status of this report. The older state-update sections above stay as history.
+- 2026-12-19 Accepted in test mode (FINAL-08): draft markers removed, acceptance section added.
