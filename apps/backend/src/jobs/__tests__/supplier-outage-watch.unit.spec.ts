@@ -95,9 +95,12 @@ describe("supplier outage watch job (B167-04)", () => {
     })
     expect(await ports.getSupplier("sup_1")).toBe("one")
     expect(ports.lock).toBe("lock")
-    await ports.degradeStock("sup_1", "p" as never)
-    await ports.degradeStock("sup_2", "p" as never)
+    const guard = { beforeWrite: async () => undefined }
+    await ports.degradeStock("sup_1", "p" as never, guard)
+    await ports.degradeStock("sup_2", "p" as never, guard)
     expect(degrade).toHaveBeenCalledTimes(2)
+    // the lease guard reaches the stock service (IR-W2-217 L1)
+    expect(degrade).toHaveBeenCalledWith("sup_1", "p", guard)
     expect(syncServices).toHaveBeenCalledTimes(1)
     const deps = syncServices.mock.calls[0][1] as {
       suppliers: { getSupplier(id: string): unknown }

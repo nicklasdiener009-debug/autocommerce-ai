@@ -100,6 +100,31 @@ describe("ProductGrid", () => {
     expect(html).toContain('width="600"')
     expect(html).toContain('alt=""')
   })
+
+  it("preloads only the first card image (LCP) and lazy-loads the rest", () => {
+    const html = renderToStaticMarkup(
+      createElement(ProductGrid, {
+        locale: "nl",
+        dict: nl,
+        products: [
+          remoteProduct(),
+          { ...remoteProduct(), handle: "second" },
+          { ...remoteProduct(), handle: "third" },
+        ],
+      })
+    )
+    const imgs = html.match(/<img[^>]*>/g) ?? []
+    expect(imgs).toHaveLength(3)
+    expect(imgs[0]).not.toContain('loading="lazy"')
+    for (const img of imgs.slice(1)) {
+      expect(img).toContain('loading="lazy"')
+    }
+    // size budget: every card image declares sizes and a bounded intrinsic size
+    for (const img of imgs) {
+      expect(img).toContain("sizes=")
+      expect(img).toMatch(/width="600"/)
+    }
+  })
 })
 
 describe("CartContents", () => {
