@@ -15,7 +15,12 @@ const order = (captures: unknown[], refunds: unknown[] = [], extra = {}) => ({
   ...extra,
 })
 
-function run(o: any, port = new RecordingExceptionPort()) {
+function run(
+  o: any,
+  port = new RecordingExceptionPort(),
+  own: () => Promise<number> = async () => 0
+) {
+  const postPurchase = { succeededRefundMinor: jest.fn(own) }
   const res: any = { statusCode: 0, body: null }
   res.status = (s: number) => ((res.statusCode = s), res)
   res.json = (b: unknown) => ((res.body = b), res)
@@ -26,13 +31,16 @@ function run(o: any, port = new RecordingExceptionPort()) {
       resolve: (k: string) =>
         k === "ops_exception"
           ? port
-          : { graph: async () => ({ data: o ? [o] : [] }) },
+          : k === "post_purchase"
+            ? postPurchase
+            : { graph: async () => ({ data: o ? [o] : [] }) },
     },
   }
   return refusePaidOrderCancel(req, res, next).then(() => ({
     port,
     res,
     next,
+    postPurchase,
   }))
 }
 
@@ -165,6 +173,50 @@ describe("paid-order cancel guard (AG-015-F01)", () => {
       expect(next).toHaveBeenCalled()
       expect(port.opened).toHaveLength(0)
     }
+  })
+
+  it("B185-03: counts our succeeded Stripe refunds, which Medusa never records", async () => {
+    // Our refunds run through post_purchase, not Medusa's refundPayment, so
+    // the order's Medusa refunds stay empty after a full refund succeeded.
+    const full = await run(
+      order([{ amount: 25.9 }]),
+      undefined,
+      async () => 2590
+    )
+    expect(full.next).toHaveBeenCalled()
+    expect(full.port.opened).toHaveLength(0)
+    expect(full.postPurchase.succeededRefundMinor).toHaveBeenCalledWith(
+      "order_1",
+      "eur"
+    )
+    // Partly refunded (ours) plus partly in Medusa: the rest is still outstanding.
+    const part = await run(
+      order([{ amount: 25.9 }], [{ amount: 5.9 }]),
+      undefined,
+      async () => 1000
+    )
+    expect([part.res.statusCode, part.res.body.code]).toEqual([
+      409,
+      "refund_required",
+    ])
+    expect(part.port.opened[0].evidence).toMatchObject({
+      captured_minor: 2590,
+      refunded_minor: 1590,
+      outstanding_minor: 1000,
+    })
+  })
+
+  it("B185-03: fails closed when our refunds cannot be read", async () => {
+    const { res, next, port } = await run(
+      order([{ amount: 25.9 }]),
+      undefined,
+      async () => {
+        throw new Error("db down")
+      }
+    )
+    expect(next).not.toHaveBeenCalled()
+    expect([res.statusCode, res.body.code]).toEqual([409, "payment_unreadable"])
+    expect(port.opened[0].reason_code).toBe("payment_unreadable")
   })
 
   it("uses a placeholder store scope when the order has no sales channel", () => {
