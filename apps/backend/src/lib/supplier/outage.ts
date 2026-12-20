@@ -137,10 +137,14 @@ export type OutageWatchPorts = {
   getSupplier(id: SupplierId): Promise<OutageView | null>
   /** The run lock every stock sync holds (orchestrator/lock.ts). */
   lock: LockPort
-  /** Lowers owned levels of the supplier's in-stock offers; returns offers lowered. */
+  /**
+   * Lowers owned levels of the supplier's in-stock offers; returns offers
+   * lowered. Calls `guard.beforeWrite` before each write batch.
+   */
   degradeStock(
     supplierId: SupplierId,
-    policy: Pick<OutagePolicy, "stock_mode" | "margin_pct">
+    policy: Pick<OutagePolicy, "stock_mode" | "margin_pct">,
+    guard: { beforeWrite(): Promise<void> }
   ): Promise<number>
 }
 
@@ -158,6 +162,8 @@ export type OutageWatchRun = {
  * The degrade writes absolute levels computed from the levels it reads, so it
  * runs under the supplier's stock run lock (IR-W2-207 M1): a stock run that
  * lowers a level can then never be overwritten by a level from before it.
+ * Levels are lowered through InventoryPort.lowerLevels under Medusa's item
+ * lock, so a fulfilment or reservation in between is respected (IR-W2-217 L2).
  * The outage is checked again inside the lock on a fresh read, because the
  * run that held the lock may have ended it. "busy" when a run holds the lock.
  */
@@ -177,7 +183,14 @@ async function degradeUnderStockLock(
   try {
     const fresh = await ports.getSupplier(id)
     if (!fresh || !outageSince(fresh)) return 0
-    return await ports.degradeStock(id, policy)
+    // The lease is not renewed on a timer: it is renewed (and must still be
+    // ours) right before each write batch, so a degrade of a large catalogue
+    // cannot write after its lease ran out and a stock run took the lock
+    // (IR-W2-217 L1). A lost lease throws: nothing more is written, the pass
+    // counts the supplier as failed and the next pass retries.
+    return await ports.degradeStock(id, policy, {
+      beforeWrite: () => ports.lock.acquire(key, owner, SYNC_LOCK_TTL_SECONDS),
+    })
   } finally {
     await ports.lock.release(key, owner).catch(() => undefined)
   }
