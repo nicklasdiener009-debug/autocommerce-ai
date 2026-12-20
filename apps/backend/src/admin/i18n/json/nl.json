@@ -22,6 +22,7 @@
       "commerceCeo": "Commerce-CEO",
       "chargebacks": "Terugboekingen en restituties",
       "audit": "Auditlogboek",
+      "finder": "Productvinder",
       "launch": "Productlancering"
     },
     "intro": {
@@ -42,6 +43,7 @@
       "chargebacks": "Terugboekingen per winkel, afstemmingsvlaggen, orders van niet-getelde betaalproviders en de btw-verdeling van restituties.",
       "audit": "Alleen-lezen logboek van pauzes, autorisatiebeslissingen en goedkeuringen voor de gekozen winkel. Bewijs blijft afgeschermd.",
       "selfService": "Retour- en annuleringsverzoeken van klanten die op een beslissing wachten. Hier wordt niets naar klanten verstuurd.",
+      "finder": "Producten die onderzoek voorstelt op basis van leveranciersdata: score, kosten, prijs en marge. Stuur er een naar validatie; goedkeuring en publicatie blijven op de pagina Productlancering.",
       "launch": "Kies een winkel, bekijk de lanceerstatus van elk product en ga verder: valideren, prijscontrole, goedkeuring, publiceren of depubliceren."
     },
     "store": {
@@ -535,6 +537,41 @@
       },
       "acknowledge": "Bevestigen",
       "acknowledgedBy": "Bevestigd door {{actor}} op {{at}}"
+    },
+    "finder": {
+      "store": "Winkel voor validatie",
+      "table": "Voorgestelde producten",
+      "note": "Scores zijn onderzoeksscores, geen vraagvoorspellingen. Kosten, prijs en marge zijn de waarden die bij elke score zijn opgeslagen. Naar validatie sturen start alleen de bestaande validatierun: margegrens, inhoudscontrole en goedkeuring door twee personen blijven gelden op de lanceerpagina.",
+      "product": "Artikel",
+      "supplier": "Leverancier",
+      "score": "Beoordeling",
+      "cost": "Inkoopprijs",
+      "price": "Prijs",
+      "margin": "Marge",
+      "state": "Fase",
+      "validation": "Validatie",
+      "action": "Actie",
+      "send": "Naar validatie sturen",
+      "noScore": "Nog niet gescoord",
+      "disqualified": "Afgewezen: {{codes}}",
+      "unknown": "onbekend",
+      "noRun": "Geen run",
+      "openLaunch": "Open lanceerpagina",
+      "needStore": "Kies een winkel om een product naar validatie te sturen.",
+      "empty": "Nog geen voorgestelde producten.",
+      "confidence": "{{level}} zekerheid",
+      "next": "Volgende",
+      "prev": "Vorige",
+      "refused": "Validatie is geweigerd ({{status}}).",
+      "stage": {
+        "2": "Genormaliseerd",
+        "3": "Kandidaat",
+        "4": "Beoordeeld",
+        "5": "Gevalideerd",
+        "6": "Goedgekeurd",
+        "7": "Gepubliceerd",
+        "8": "Gemeten"
+      }
     },
     "launch": {
       "store": "Winkel",

@@ -26,6 +26,7 @@ import {
   shippingOptionPrices,
 } from "../lib/markets/shipping"
 import { DEMO_PRODUCTS, type DemoProduct } from "./demo-catalogue"
+import { seedSyntheticResearchHistory } from "./seed-demo-research"
 import {
   seedSyntheticSupplier,
   syntheticSupplierEnabled,
@@ -488,6 +489,7 @@ export async function seedDemo(
   // 9b. Synthetic supplier offers (test-only flag, B185-11)
   if (options.syntheticSupplier) {
     await seedSyntheticSupplier(container, count)
+    await seedSyntheticResearchHistory(container, count)
   }
 
   // 9. Translations (Translation Module, exact locale codes nl-NL and de-DE)

@@ -138,6 +138,7 @@ routes:
   - {route: "/admin/ac/research/candidates/[id]/assumptions", auth: admin}
   - {route: "/admin/ac/research/candidates/generate", auth: admin}
   - {route: "/admin/ac/research/candidates/score", auth: admin}
+  - {route: "/admin/ac/research/finder", auth: admin}
   - {route: "/admin/ac/research/reports", auth: admin}
   - {route: "/admin/ac/research/reports/[id]", auth: admin}
   - {route: "/admin/ac/store-registry", auth: admin}
