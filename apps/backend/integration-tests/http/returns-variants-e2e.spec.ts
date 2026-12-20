@@ -391,6 +391,9 @@ medusaIntegrationTestRunner({
           listScoped: async () => ({
             supplier_orders: [{ id: "so_rrv_1", status: "cancelled" }],
           }),
+          listOrderLineStatuses: async () => [
+            { order_line_id: o.a, quantity: 2, status: "cancelled" },
+          ],
           getSupplierOrder: async () => ({
             status: "cancelled",
             items: [{ order_line_id: o.a, quantity: 2 }],
