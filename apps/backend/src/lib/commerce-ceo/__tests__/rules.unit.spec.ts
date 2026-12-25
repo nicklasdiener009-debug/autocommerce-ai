@@ -2,7 +2,7 @@ import fc from "fast-check"
 import { AGENTS, enabledAgents, lookupAgent } from "../../governance/agents"
 import { AGENT_METRICS, RULES_VERSION, runAgentRules } from "../rules"
 import { mergeTargets } from "../state"
-import type { MetricKey } from "../types"
+import { METRICS, type MetricKey } from "../types"
 import { OBSERVED, STORE, stateWith } from "./fixtures"
 
 const agent = (id: string) => lookupAgent(id)!
@@ -109,6 +109,144 @@ describe("deterministic agent rules (6.7)", () => {
     expect(agent("ceo_planner").allowed_actions).toContain("campaign.draft")
     expect(r.notes.find((n) => n.metric === "orders.count_7d")?.code).toBe(
       "no_target"
+    )
+  })
+
+  it("every enabled agent declares the sources its metrics come from (43 input contract)", () => {
+    for (const a of enabledAgents()) {
+      for (const m of AGENT_METRICS[a.id] ?? [])
+        expect(a.reads).toContain(METRICS[m].source)
+    }
+  })
+
+  it("skips a metric whose source the agent does not declare (input contract)", () => {
+    const narrowed = { ...agent("support_triage"), reads: ["orders"] as const }
+    const r = runAgentRules(
+      narrowed as never,
+      stateWith({
+        support: {
+          ok: true,
+          observed_at: OBSERVED,
+          metrics: { "support.open_cases": 99, "support.escalated_cases": 99 },
+        },
+      }),
+      mergeTargets([]).targets
+    )
+    expect(r.decisions).toEqual([])
+    expect(r.notes.map((n) => n.code)).toEqual([
+      "input_not_permitted",
+      "input_not_permitted",
+    ])
+  })
+
+  it("shows a missed constraint on an action: evidence, high risk, review alternative (41)", () => {
+    const s = stateWith({
+      orders: {
+        ok: true,
+        observed_at: OBSERVED,
+        metrics: { "orders.count_24h": 1, "orders.count_7d": 20 },
+      },
+      exceptions: {
+        ok: true,
+        observed_at: OBSERVED,
+        metrics: {
+          "exceptions.open_count": 30,
+          "exceptions.high_open_count": 0,
+        },
+      },
+    })
+    const r = runAgentRules(
+      agent("ceo_planner"),
+      s,
+      targets([
+        { metric: "orders.count_24h", op: "min", value: 4 },
+        { metric: "exceptions.open_count", op: "max", value: 10 },
+      ])
+    )
+    const d = r.decisions.find(
+      (x) => x.trigger === "objective_miss:orders.count_24h"
+    )!
+    expect(d.recommendation.kind).toBe("action")
+    expect(d.risk).toBe("high")
+    expect(d.evidence.map((e) => e.metric)).toEqual([
+      "orders.count_24h",
+      "exceptions.open_count",
+    ])
+    expect(d.evidence[1]).toMatchObject({ value: 30, target: { value: 10 } })
+    expect(d.alternatives).toContainEqual({
+      option: "review",
+      summary_code: "constraint_conflict",
+    })
+    expect(r.notes).toContainEqual({
+      agent_id: "ceo_planner",
+      metric: "orders.count_24h",
+      code: "constraint_guard",
+      reason: "exceptions.open_count:missed",
+    })
+  })
+
+  it("fails closed: an unreadable constraint also makes the action high risk", () => {
+    const s = stateWith({
+      orders: {
+        ok: true,
+        observed_at: OBSERVED,
+        metrics: { "orders.count_24h": 1, "orders.count_7d": 20 },
+      },
+      support: { ok: false, reason: "source_not_installed" },
+    })
+    const r = runAgentRules(
+      agent("ceo_planner"),
+      s,
+      targets([
+        { metric: "orders.count_24h", op: "min", value: 4 },
+        { metric: "support.open_cases", op: "max", value: 10 },
+      ])
+    )
+    expect(r.decisions[0].risk).toBe("high")
+    expect(r.notes.find((n) => n.code === "constraint_guard")?.reason).toBe(
+      "support.open_cases:unknown"
+    )
+  })
+
+  it("property: an action never hides a missed constraint", () => {
+    fc.assert(
+      fc.property(
+        fc.nat({ max: 10 }),
+        fc.nat({ max: 40 }),
+        fc.nat({ max: 20 }),
+        (orders, open, limit) => {
+          const r = runAgentRules(
+            agent("ceo_planner"),
+            stateWith({
+              orders: {
+                ok: true,
+                observed_at: OBSERVED,
+                metrics: { "orders.count_24h": orders, "orders.count_7d": 50 },
+              },
+              exceptions: {
+                ok: true,
+                observed_at: OBSERVED,
+                metrics: {
+                  "exceptions.open_count": open,
+                  "exceptions.high_open_count": 0,
+                },
+              },
+            }),
+            targets([
+              { metric: "orders.count_24h", op: "min", value: 5 },
+              { metric: "exceptions.open_count", op: "max", value: limit },
+            ])
+          )
+          for (const d of r.decisions) {
+            if (d.recommendation.kind !== "action") continue
+            const shown = d.evidence.some(
+              (e) => e.metric === "exceptions.open_count"
+            )
+            expect(shown).toBe(open > limit)
+            if (open > limit) expect(d.risk).toBe("high")
+          }
+        }
+      )
     )
   })
 

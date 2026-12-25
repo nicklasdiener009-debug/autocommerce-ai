@@ -327,6 +327,29 @@ describe("marketing-ops sources: default order facts", () => {
     })
   })
 
+  it("flags any refund, even a partial one, so attribution never credits the order (70)", async () => {
+    const partRefund = paid({
+      id: "o2",
+      payment_collections: [
+        {
+          payments: [
+            {
+              provider_id: STRIPE_CHECKOUT_PROVIDER_ID,
+              captured_at: "x",
+              captures: [{ amount: 200 }],
+              refunds: [{ amount: 10 }],
+            },
+          ],
+        },
+      ],
+    })
+    const { src } = source([[paid(), partRefund]])
+    const out = await src.read(["o1", "o2"])
+    expect(out.get("o1")?.refunded).toBeUndefined()
+    // Paid-verified (captured covers the total) but refunded: still not credited.
+    expect(out.get("o2")).toMatchObject({ paid_verified: true, refunded: true })
+  })
+
   it("is not paid-verified when capture is partial, refunded, cancelled or by another provider", async () => {
     const mk = (over: Record<string, unknown>) =>
       paid({ id: `o${Math.random()}`, ...over })

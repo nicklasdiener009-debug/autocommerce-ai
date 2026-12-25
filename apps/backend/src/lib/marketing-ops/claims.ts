@@ -36,6 +36,9 @@ export type ClaimFindingCode =
   | "guarantee_claim"
   | "health_claim"
   | "scarcity_claim"
+  | "certification_claim"
+  | "safety_claim"
+  | "performance_claim"
   | "price_claim_unverified"
   | "discount_claim_unverified"
 
@@ -75,6 +78,22 @@ const PATTERNS: { code: ClaimFindingCode; re: RegExp }[] = [
   {
     code: "scarcity_claim",
     re: /\b(only today|last chance|limited stock|almost sold out|selling fast|nur heute|letzte chance|fast ausverkauft|alleen vandaag|laatste kans|bijna uitverkocht)\b/i,
+  },
+  {
+    // 66: no fabricated certifications. A certificate needs a document a
+    // human checks, so the free text never states one by itself.
+    code: "certification_claim",
+    re: /\b(certified|certification|certificate|approved by|accredited|ce[- ]?mark(ed)?|t[üu]v|iso \d{3,5}|dermatologically tested|organic|zertifiziert|zertifikat|gepr[üu]ft|bio-?zertifiziert|gecertificeerd|certificaat|goedgekeurd|biologisch)\b/i,
+  },
+  {
+    // 66: no unsupported safety claims.
+    code: "safety_claim",
+    re: /\b(non[- ]?toxic|toxin[- ]free|bpa[- ]free|hypoallergenic|child[- ]safe|100\s?% safe|completely safe|ungiftig|schadstofffrei|kindersicher|hypoallergen|giftvrij|niet[- ]giftig|kindveilig|volkomen veilig)\b/i,
+  },
+  {
+    // 66: no product performance the facts do not state.
+    code: "performance_claim",
+    re: /\b(proven|scientifically|clinically proven|lasts? (for )?(years|forever)|never breaks|unbreakable|100\s?% effective|bewiesen|wissenschaftlich|unzerbrechlich|bewezen|wetenschappelijk|onbreekbaar)\b/i,
   },
 ]
 

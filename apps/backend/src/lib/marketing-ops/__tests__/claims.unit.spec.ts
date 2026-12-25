@@ -100,4 +100,27 @@ describe("creative claim checks", () => {
     expect(factsHash({ a: 1, b: "x" })).toBe(factsHash({ b: "x", a: 1 }))
     expect(factsHash({ a: 1 })).not.toBe(factsHash({ a: 2 }))
   })
+  it.each([
+    ["CE certified tote", "certification_claim"],
+    ["TÜV geprüft und zertifiziert", "certification_claim"],
+    ["Gecertificeerd biologisch katoen", "certification_claim"],
+    ["Non-toxic and BPA-free", "safety_claim"],
+    ["Ungiftig und kindersicher", "safety_claim"],
+    ["Proven to last for years", "performance_claim"],
+    ["Wissenschaftlich bewiesen", "performance_claim"],
+    ["Onbreekbaar en bewezen", "performance_claim"],
+  ])(
+    "blocks unsupported certification, safety and performance claims: %s",
+    (text, code) => {
+      const r = checkCreative(creative(text), facts)
+      expect(r.passed).toBe(false)
+      expect(r.findings.map((f) => f.code)).toContain(code)
+    }
+  )
+
+  it("does not flag plain factual copy (66)", () => {
+    expect(codes("Linen tote", "Made in Portugal. Machine washable.")).toEqual(
+      []
+    )
+  })
 })
