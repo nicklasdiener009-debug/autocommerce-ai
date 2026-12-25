@@ -43,6 +43,7 @@ import {
   settleMsFromEnv,
   type ProviderLookup,
   type ProviderOutcome,
+  type ProviderRefund,
   type RefundReasonCode,
 } from "../../lib/post-purchase/refunds"
 import {
@@ -52,7 +53,10 @@ import {
   supplierCancelledQuantities,
   type ReturnReasonCode,
 } from "../../lib/post-purchase/returns"
-import { supplierSubmissionBlockers } from "../../lib/post-purchase/supplier-gate"
+import {
+  refundCoverage,
+  supplierSubmissionBlockers,
+} from "../../lib/post-purchase/supplier-gate"
 import { FINANCE_LEDGER_MODULE } from "../../modules/finance-ledger"
 import { ORDER_OPS_MODULE } from "../../modules/order-ops"
 import { SUPPLIER_ORDER_MODULE } from "../../modules/supplier-order"
@@ -895,7 +899,11 @@ async function afterOutcome(
       subject_id: r.id,
       dedupe_key: `refund_failed:${r.id}:a${r.attempt}`,
       reason_code: rec.classified.code,
-      evidence: { attempt: r.attempt, outcome_code: rec.classified.code },
+      evidence: {
+        attempt: r.attempt,
+        outcome_code: rec.classified.code,
+        provider_refund_id: r.provider_refund_id ?? null,
+      },
       recommended_action: "retry_or_cancel_refund",
     })
     return r
@@ -1639,13 +1647,55 @@ async function orderOpsStatus(
  * The cancelled-order, pending-refund and risk-review check for supplier submission
  * (brief item 5). For the lead to call from the supplier order submission
  * step; refuses with 409 `supplier_submission_blocked` and the reasons.
+ *
+ * IR-263: a succeeded refund blocks only when it covers every line of the
+ * supplier order (or the whole payment): `refund_settled`. Partial, shipping
+ * and goodwill refunds that cannot cover its lines never block. A refund that
+ * covers some of its lines, or that the records cannot place on lines, holds
+ * the purchase (`refund_review`) and opens an ops exception, so a person
+ * sees it. Without `supplier_order` every order line counts as its line.
  */
 export async function assertSupplierSubmissionAllowed(
   container: Resolver,
-  input: { order_id: string; store_id: string }
+  input: {
+    order_id: string
+    store_id: string
+    supplier_order?: {
+      id: string
+      items: { order_line_id: string; quantity: number }[]
+    }
+  }
 ): Promise<void> {
   const facts = await orderFacts(container, input.order_id, input.store_id)
   const ops = await orderOpsStatus(container, input)
+  const service = postPurchase(container)
+  // B185-03: our succeeded Stripe refunds are not in Medusa's refunds, so
+  // the supplier flow's captured-minus-refunded check misses them.
+  const refunds = await service.succeededRefundsForGate(
+    input.order_id,
+    facts.currency
+  )
+  const cur = String(facts.currency ?? "").toLowerCase()
+  const captured = facts.payments
+    .filter((p) => String(p.currency ?? "").toLowerCase() === cur)
+    .reduce<number | null>(
+      (a, p) =>
+        a === null || !Number.isSafeInteger(p.captured_minor)
+          ? null
+          : a + p.captured_minor,
+      0
+    )
+  const coverage = refundCoverage({
+    captured_minor: captured,
+    refunds,
+    supplier_lines:
+      input.supplier_order?.items ??
+      facts.lines.map((l) => ({
+        order_line_id: l.order_line_id,
+        quantity: l.quantity,
+      })),
+    order_lines: facts.lines,
+  })
   const reasons = supplierSubmissionBlockers({
     risk_review_open: ops === "risk_review",
     // A customer cancel request parks supplier submission (B106-03): without
@@ -1654,15 +1704,41 @@ export async function assertSupplierSubmissionAllowed(
     cancellation_open: ops === "cancellation_requested" || ops === "cancelled",
     order_status: facts.status,
     order_canceled_at: facts.canceled_at,
-    has_pending_refund: await postPurchase(container).hasPendingRefund(
-      input.order_id
-    ),
+    has_pending_refund: await service.hasPendingRefund(input.order_id),
+    has_settled_refund: coverage.verdict === "settled",
+    refund_review_open: coverage.verdict === "review",
   })
+  if (coverage.verdict === "review") {
+    const subject = input.supplier_order
+      ? { type: "supplier_order", id: input.supplier_order.id }
+      : { type: "order", id: input.order_id }
+    await openException(container, {
+      kind: "reconciliation_discrepancy",
+      severity: "high",
+      store_id: input.store_id,
+      order_id: input.order_id,
+      subject_type: subject.type,
+      subject_id: subject.id,
+      dedupe_key: `supplier_refund_review:${subject.id}`,
+      reason_code:
+        coverage.unclear_lines.length > 0
+          ? "refund_coverage_unclear"
+          : "refund_covers_lines",
+      evidence: {
+        refunded_minor: coverage.refunded_minor,
+        captured_minor: captured,
+        currency: cur,
+        covered_lines: coverage.covered_lines.slice(0, 50),
+        unclear_lines: coverage.unclear_lines.slice(0, 50),
+      },
+      recommended_action: "remove_refunded_lines_or_release",
+    })
+  }
   if (reasons.length > 0)
     throw new PostPurchaseError(
       "supplier_submission_blocked",
       409,
-      "the order is cancelled, has a cancellation request, is held for risk review or has a refund in progress",
+      "the order is cancelled, has a cancellation request, is held for risk review, has a refund in progress, is already refunded or has a refund to review",
       { reasons }
     )
 }
@@ -1709,4 +1785,162 @@ export async function reconcileRefundsSweep(
       .catch(() => undefined)
   }
   return { ran: true as const, checked: rows.length, failed }
+}
+
+// ----- Stripe refund webhooks (B183-09) ---------------------------------------------
+
+export type RefundWebhookResult =
+  | "applied"
+  | "ignored"
+  | "unknown_refund"
+  | "binding_mismatch"
+  | "failed_after_succeeded"
+
+/**
+ * Applies a verified `refund.failed` or `charge.refund.updated` event to the
+ * refund request it is about. The event's refund object is treated exactly
+ * like a reconcile lookup that found it (same classifier and state guard), so:
+ * - only a `submitted` request on the same attempt changes; a replay or an
+ *   out-of-order event for a final request changes nothing (a refund object
+ *   for another attempt or refund id that may have moved money is escalated
+ *   by afterOutcome as late_provider_refund);
+ * - `succeeded` needs exactly the approved amount and currency, so an amount
+ *   above (or below) the approved refund is a mismatch with a critical
+ *   exception, never booked;
+ * - `failed` marks the request failed, confirms governance and opens a
+ *   refund_failed exception. Nothing is ever re-sent: a retry stays an admin
+ *   action (retryRefund).
+ * A refund recorded `succeeded` that Stripe later reports failed is not
+ * flipped (the ledger entry is booked): a critical exception asks a person.
+ * Read errors throw, so the webhook answers 500 and Stripe retries.
+ */
+export async function applyStripeRefundEvent(
+  container: Resolver,
+  ev: {
+    event_type: string
+    refund_id: string
+    refund_request_id: string | null
+    attempt: number | null
+    payment_intent_id: string | null
+    status: ProviderRefund["status"]
+    amount_minor: number
+    currency: string
+    /**
+     * The guard runs the B134-09 failure recorder next, which opens the
+     * exception for a refund that failed after it succeeded and reverses the
+     * booking: do not open a second one here.
+     */
+    recorder_follows?: boolean
+  }
+): Promise<{ result: RefundWebhookResult; refund_request_id?: string }> {
+  const service = postPurchase(container)
+  const r = await service.findRefundForProviderEvent({
+    refund_request_id: ev.refund_request_id,
+    provider_refund_id: ev.refund_id,
+  })
+  if (!r) return { result: "unknown_refund" }
+  const bindingOk =
+    !!r.provider_payment_ref &&
+    ev.payment_intent_id === r.provider_payment_ref &&
+    (r.provider_refund_id === null || r.provider_refund_id === ev.refund_id) &&
+    (ev.attempt === null || ev.attempt <= r.attempt)
+  // A late refund for an older attempt has its own provider_refund_id: let
+  // the outcome path escalate it instead of calling it a binding mismatch.
+  const olderAttempt =
+    ev.attempt !== null &&
+    ev.attempt < r.attempt &&
+    !!r.provider_payment_ref &&
+    ev.payment_intent_id === r.provider_payment_ref
+  if (!bindingOk && !olderAttempt) {
+    await openException(container, {
+      kind: "reconciliation_discrepancy",
+      severity: "critical",
+      store_id: r.store_id,
+      order_id: r.order_id,
+      subject_type: "refund_request",
+      subject_id: r.id,
+      dedupe_key: `refund_webhook_binding:${r.id}:${ev.refund_id}`,
+      reason_code: "refund_event_binding_mismatch",
+      evidence: {
+        provider_refund_id: ev.refund_id,
+        event_type: ev.event_type,
+        attempt: r.attempt,
+        event_attempt: ev.attempt,
+      },
+      recommended_action: "check_refund_in_stripe_dashboard",
+    })
+    return { result: "binding_mismatch", refund_request_id: r.id }
+  }
+  const attempt = ev.attempt ?? r.attempt
+  const refund: ProviderRefund = {
+    id: ev.refund_id,
+    status: ev.status,
+    amount_minor: ev.amount_minor,
+    currency: ev.currency,
+  }
+  if (
+    r.status === "succeeded" &&
+    attempt === r.attempt &&
+    r.provider_refund_id === ev.refund_id &&
+    (ev.status === "failed" || ev.status === "canceled")
+  ) {
+    if (ev.recorder_follows)
+      return { result: "failed_after_succeeded", refund_request_id: r.id }
+    await openException(container, {
+      kind: "refund_failed",
+      severity: "critical",
+      store_id: r.store_id,
+      order_id: r.order_id,
+      subject_type: "refund_request",
+      subject_id: r.id,
+      dedupe_key: `refund_failed_after_success:${r.id}:${ev.refund_id}`,
+      reason_code: "provider_failed_after_succeeded",
+      evidence: {
+        provider_refund_id: ev.refund_id,
+        attempt: r.attempt,
+        provider_status: ev.status,
+        ledger_entry_id: r.ledger_entry_id ?? null,
+      },
+      recommended_action: "check_refund_in_stripe_dashboard",
+    })
+    return { result: "failed_after_succeeded", refund_request_id: r.id }
+  }
+  if (!r.sent_at) {
+    // Never sent by us: a refund object that may have moved money anyway
+    // needs a person; a failed or canceled one changes nothing.
+    if (ev.status !== "failed" && ev.status !== "canceled")
+      await openException(container, {
+        kind: "reconciliation_discrepancy",
+        severity: "critical",
+        store_id: r.store_id,
+        order_id: r.order_id,
+        subject_type: "refund_request",
+        subject_id: r.id,
+        dedupe_key: `refund_webhook_unsent:${r.id}:${ev.refund_id}`,
+        reason_code: "refund_event_for_unsent_request",
+        evidence: { provider_refund_id: ev.refund_id, status: r.status },
+        recommended_action: "check_refund_in_stripe_dashboard",
+      })
+    return { result: "ignored", refund_request_id: r.id }
+  }
+  // From here the shared outcome path decides: only a submitted request on
+  // the same attempt changes; a replay or out-of-order event for a final
+  // request is not applied, and a refund object that may have moved money
+  // against it is escalated (late_provider_refund).
+  const rec = await service.recordRefundOutcome({
+    refund_request_id: r.id,
+    store_id: r.store_id,
+    attempt,
+    answer: {
+      source: "lookup",
+      lookup: { kind: "found", refund },
+      settle_ms: settleMsFromEnv(),
+    },
+    actor: { type: "system", id: "stripe_webhook" },
+  })
+  await afterOutcome(container, rec, attempt)
+  return {
+    result: rec.applied ? "applied" : "ignored",
+    refund_request_id: r.id,
+  }
 }
