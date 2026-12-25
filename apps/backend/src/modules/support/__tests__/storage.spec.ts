@@ -426,6 +426,86 @@ moduleIntegrationTestRunner<SupportModuleService>({
         })
       })
 
+      it("B183-08: author self-confirm resists replay, races, a rejected draft and a cooling-off switched off", async () => {
+        const saved = process.env.AC_SELF_CONFIRM_COOLING_MINUTES
+        try {
+          const c = await newCase()
+          // cooling-off cannot be turned off: "0" or junk still means >= 1 minute
+          const fresh = (await service.addDraft(A, c.id, draft(), [], admin))
+            .message
+          for (const v of ["0", "-1", "off"]) {
+            process.env.AC_SELF_CONFIRM_COOLING_MINUTES = v
+            await expect(
+              service.approveDraft(A, c.id, fresh.id, admin.id, {
+                self_confirmed: true,
+              })
+            ).rejects.toMatchObject({ code: "cooling_off_active", status: 409 })
+          }
+          delete process.env.AC_SELF_CONFIRM_COOLING_MINUTES
+          // concurrent self-confirms: exactly one wins, then replay is refused
+          const { message } = await service.addDraft(
+            A,
+            c.id,
+            draft(),
+            [],
+            admin
+          )
+          await sql(
+            `update "support_message" set "created_at" = now() - interval '11 minutes' where "id" = ?`,
+            [message.id]
+          )
+          const results = await Promise.allSettled(
+            Array.from({ length: 4 }, () =>
+              service.approveDraft(A, c.id, message.id, admin.id, {
+                self_confirmed: true,
+              })
+            )
+          )
+          expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(
+            1
+          )
+          await expect(
+            service.approveDraft(A, c.id, message.id, admin.id, {
+              self_confirmed: true,
+            })
+          ).rejects.toMatchObject({ status: 409 })
+          const approved = await sql(
+            `select count(*)::int as n from "support_case_event" where "case_id" = ? and "type" = 'draft_approved'`,
+            [c.id]
+          )
+          expect(approved[0].n).toBe(1)
+          // a rejected draft cannot be self-confirmed afterwards
+          const rejected = (await service.addDraft(A, c.id, draft(), [], admin))
+            .message
+          await service.rejectDraft(
+            A,
+            c.id,
+            rejected.id,
+            "inaccurate",
+            "user_2"
+          )
+          await sql(
+            `update "support_message" set "created_at" = now() - interval '11 minutes' where "id" = ?`,
+            [rejected.id]
+          )
+          await expect(
+            service.approveDraft(A, c.id, rejected.id, admin.id, {
+              self_confirmed: true,
+            })
+          ).rejects.toMatchObject({ status: 409 })
+          // a system draft is decided in one step; its "author" is not a user
+          const sys = (await service.addDraft(A, c.id, draft(), [], system))
+            .message
+          await expect(
+            service.approveDraft(A, c.id, sys.id, admin.id)
+          ).resolves.toMatchObject({ direction: "outbound_approved" })
+        } finally {
+          if (saved === undefined)
+            delete process.env.AC_SELF_CONFIRM_COOLING_MINUTES
+          else process.env.AC_SELF_CONFIRM_COOLING_MINUTES = saved
+        }
+      })
+
       it("refuses approving a note, an inbound message or an unknown id", async () => {
         const c = await newCase()
         const note = await service.addInternalNote(A, c.id, "n", admin)

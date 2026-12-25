@@ -26,6 +26,11 @@ import {
   shippingOptionPrices,
 } from "../lib/markets/shipping"
 import { DEMO_PRODUCTS, type DemoProduct } from "./demo-catalogue"
+import { seedSyntheticResearchHistory } from "./seed-demo-research"
+import {
+  seedSyntheticSupplier,
+  syntheticSupplierEnabled,
+} from "./seed-demo-supplier"
 
 /**
  * Idempotent demo seed (first-shopping-journey.md section 3, market-and-
@@ -38,6 +43,8 @@ import { DEMO_PRODUCTS, type DemoProduct } from "./demo-catalogue"
  * tax region `country_code`, translation `reference_id` + `locale_code`).
  *
  * Run: pnpm --filter @autocommerce/backend seed:demo
+ * Rehearsals: SEED_SYNTHETIC_SUPPLIER=1 adds a synthetic supplier with routable
+ * offers (seed-demo-supplier.ts, test only, ignored in production).
  */
 
 export const SALES_CHANNEL_NAME = "AutoCommerce Demo"
@@ -60,7 +67,12 @@ export const MARKETS = [
  * channel, publishable key, `store_profile` and override price list, made by
  * `StoreSetup` (the same code path as POST /admin/ac/stores). It sells only
  * `STORE2_HANDLES` (so its catalogue differs from the first store) at the
- * first store's price plus 10 % (`STORE2_MARKUP_PERCENT`), in whole cents.
+ * first store's price minus 10 % (`STORE2_DISCOUNT_PERCENT`), in whole cents.
+ * Never above it: the first store is the demo channel, not a store profile,
+ * and checkout start refuses a non-store channel that sells below any store
+ * (409 `below_store_price`, reason `undercuts_store`, owner rule P7). A
+ * higher store 2 price made every store 2 product unsellable in the first
+ * store (B185-10, G10).
  * Publication stays off and `restart_required` stays true: run the seed
  * before the API server and worker start, as the staging stack does.
  */
@@ -73,11 +85,14 @@ export const STORE2_HANDLES = [
   "demo-notebook",
   "demo-water-bottle",
 ] as const
-export const STORE2_MARKUP_PERCENT = 10
+export const STORE2_DISCOUNT_PERCENT = 10
 
-/** Store 2 price in cents for a store 1 price in EUR (exact integer maths). */
+/**
+ * Store 2 price in cents for a store 1 price in EUR (exact integer maths,
+ * rounded down so it never exceeds the store 1 price).
+ */
 export const store2PriceMinor = (eur: number) =>
-  Math.round((Math.round(eur * 100) * (100 + STORE2_MARKUP_PERCENT)) / 100)
+  Math.floor((Math.round(eur * 100) * (100 - STORE2_DISCOUNT_PERCENT)) / 100)
 
 type Logger = { info(m: string): void; warn(m: string): void }
 
@@ -99,7 +114,7 @@ export type SeedResult = {
 
 export async function seedDemo(
   container: MedusaContainer,
-  options: { secondStore?: boolean } = {}
+  options: { secondStore?: boolean; syntheticSupplier?: boolean } = {}
 ): Promise<SeedResult> {
   const logger = container.resolve(ContainerRegistrationKeys.LOGGER) as Logger
   const query = container.resolve(ContainerRegistrationKeys.QUERY)
@@ -471,6 +486,12 @@ export async function seedDemo(
     ? await seedSecondStore(container, location.id, count)
     : undefined
 
+  // 9b. Synthetic supplier offers (test-only flag, B185-11)
+  if (options.syntheticSupplier) {
+    await seedSyntheticSupplier(container, count)
+    await seedSyntheticResearchHistory(container, count)
+  }
+
   // 9. Translations (Translation Module, exact locale codes nl-NL and de-DE)
   await seedTranslations(container, translationModule, query, logger)
 
@@ -658,6 +679,7 @@ export default async function seedDemoScript({ container }: ExecArgs) {
   // The demo script seeds both stores; SEED_SECOND_STORE=0 seeds only one.
   const result = await seedDemo(container, {
     secondStore: process.env.SEED_SECOND_STORE !== "0",
+    syntheticSupplier: syntheticSupplierEnabled(),
   })
   logger.info(
     `[seed-demo] done: sales_channel=${result.sales_channel_id} regions=${Object.values(result.region_ids).join(",")} created=${JSON.stringify(result.created)}`

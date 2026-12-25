@@ -133,6 +133,10 @@ medusaIntegrationTestRunner({
         type: "secret",
         created_by: user.id,
       })
+      // B168-04: an unscoped secret key may not write products at all unless it
+      // is allow-listed. List it so this spec still proves the store-channel
+      // guard refuses even an allow-listed key.
+      process.env.ADMIN_MONEY_API_KEY_IDS = secret.id
       actors["secret key"] = {
         headers: {
           authorization: `Basic ${Buffer.from(`${secret.token}:`).toString("base64")}`,
@@ -150,6 +154,10 @@ medusaIntegrationTestRunner({
         .resolve(Modules.API_KEY)
         .listApiKeys({ id: store.publishable_key_id })
       storeKey = keys[0].token
+    })
+
+    afterAll(() => {
+      delete process.env.ADMIN_MONEY_API_KEY_IDS
     })
 
     describe.each(["secret key", "user"])("as a %s", (actor) => {

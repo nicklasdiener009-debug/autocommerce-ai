@@ -33,13 +33,15 @@ Generate each secret with `openssl rand -hex 32`, different per environment, sto
 | `STOREFRONT_URL` | links in mails | |
 | `MEDUSA_WORKER_MODE` | `shared`, `server` or `worker` | jobs run only in worker or shared |
 | `TRUSTED_PROXY_HOPS` | proxies in front of the backend | rate limits need the real client IP |
-| `STRIPE_TEST_SECRET_KEY` | Stripe secret key | TEST key only until D-020 is superseded (section E) |
+| `STRIPE_TEST_SECRET_KEY` | Stripe secret key | TEST key only, always; a live key here never boots (B132-08) |
+| `STRIPE_LIVE_SECRET_KEY`, `STRIPE_LIVE_WEBHOOK_SECRET` | Live key and its webhook secret | Leave unset until D-020 is superseded (section E); code-gated off |
 | `STRIPE_WEBHOOK_SECRET` | `whsec_...` | new one per environment; rotate for live |
 | `CHECKOUT_RETURN_SECRET` (branch) | signs checkout return links | `_PREVIOUS` only during rotation |
 | `LOG_HASH_SECRET` (branch) | hashes identifiers in logs | rotating breaks matching of old hashes |
 | `PII_HASH_SECRET` (branch) | keyed hash of sender e-mail | same warning |
 | `SUPPORT_EMAIL_HASH_KEY`, `MARKETING_CONSENT_HASH_KEY` | support and consent hashing | consent routes answer 503 without the key |
 | `ORDER_LINK_SECRET` (AG-016-05) | signs order-status links in mails | 32+ chars; also needed in `staging.env` |
+| `ORDER_LINK_SECRET_PREVIOUS` (B128-02, optional) | verify-only old secret during a rotation | unset at go-live; see [staging-runbook.md](staging-runbook.md) section 11 |
 | `MAIL_TRANSPORT`, `MAIL_FROM`, `MAIL_SUPPORT_CONTACT` | mail | `noop` sends nothing; real mail needs `smtp` plus `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, and TLS (`SMTP_SECURE` or `SMTP_REQUIRE_TLS`) |
 | `NOTIFY_OPERATOR_EMAIL` | operator alerts | |
 
@@ -67,6 +69,8 @@ Day-to-day routine after launch: [owner-guide.md](owner-guide.md).
 - [ ] **Backup runs nightly.** Timer and script: [staging runbook section 9](staging-runbook.md#9-backup-procedure-backblaze-b2-p3-04). Verify: `backup-status` is younger than 26 h and not `BACKUP_FAILED`.
 - [ ] **Restore drill passed on this environment.** Procedure and the drill script: [backup-restore.md section 6](backup-restore.md#6-controlled-restore-test-evidence). Verify: the drill log shows matching row counts and all protection triggers blocking edits. Repeat monthly.
 - [ ] **Alerts reach you.** Alerting module and the weekly digest: [observability.md section 4](observability.md#4-alerting-module-ag-015-21); outbound probe design: [section 3](observability.md#3-alert-proposal-free-tooling-only). Set `OWNER_ALERT_EMAIL`. Verify: activate and lift a test pause on staging; the banner shows and one mail arrives. Open: the external probe that catches a dead VM is not built yet (needs your channel decision, for example the free tier of Healthchecks.io; price and plan are unconfirmed).
+- [ ] **One go-live check.** `python3 -I scripts/ops/go_live_check.py` runs every gate below that a script can prove and prints one GO / NO-GO table; see [go-live.md](go-live.md) (B162-06).
+- [ ] **Stripe webhook endpoint set up by script.** `python3 scripts/ops/stripe_webhook_setup.py --backend-url https://<backend origin>` (dry run by default) prints the endpoint URL and the events it will subscribe, read from the backend's `*_EVENT_TYPES` lists so it never drifts. With `STRIPE_TEST_SECRET_KEY` set, add `--apply --secret-out <file>`: it creates the endpoint (or updates the existing one in place; rerunning changes nothing), writes the signing secret to that file (mode 0600) for `STRIPE_WEBHOOK_SECRET`, and never prints it. It refuses live keys without `--live`, and refuses `--apply` while `refund.failed` / `charge.refund.updated` have no handler (PR 131) unless `--allow-missing` (B162-01).
 - [ ] **Stripe webhook subscribes the dispute events.** In the Stripe dashboard, the endpoint `/hooks/payment/stripe-checkout_stripe-checkout` must also send `charge.dispute.created`, `charge.dispute.closed`, `charge.dispute.funds_withdrawn` and `charge.dispute.funds_reinstated` (B157-02; the two funds events catch an inquiry that turns into a chargeback). The backend books each dispute in the finance ledger (`chargeback` when Stripe takes the money, `chargeback_reversal` when Stripe gives it back, once per dispute id whichever events arrive) and opens a high `payment_uncertain` exception with reason `stripe_dispute_opened`; if Stripe reports a different amount later, the first row stands and a second exception `stripe_dispute_amount_conflict` asks you to check; it never refunds. You answer the dispute in the Stripe dashboard. Verify on staging: pay a test order through checkout with Stripe's dispute test card (`4000 0000 0000 0259`); one `chargeback` row and one exception appear for that order, and resending the event from the dashboard adds nothing. (`stripe trigger` creates a charge outside our checkout, which the backend logs as `dispute.orphaned` and ignores.)
 - [ ] **CI green on the exact commit being deployed.** Verify: run id and head SHA noted.
 
@@ -107,7 +111,7 @@ Stopping is always allowed, for anyone and any system. Only a signed-in admin us
 - **Stop the harm first:** pause (section G), then tell yourself what stopped. Severity levels and who may do what: [incident-response.md](incident-response.md).
 - **Code or release:** no migrations in the release, set the previous image tags and restart; with migrations, restore the pre-update backup then start the previous tags ([staging runbook section 7](staging-runbook.md#7-rollback)). Take a manual dump before every release ([backup-restore.md section 3](backup-restore.md#3-backup-procedure)).
 - **Data:** restore into an empty database only, keep the broken dump as evidence, then reconcile payments, supplier orders and pauses for the period after the snapshot ([backup-restore.md sections 4 and 5](backup-restore.md#4-restore-procedure)). Needs your go-ahead.
-- **Live switches:** `AC_ENVIRONMENT=staging` stops all live effects at once; `MAIL_TRANSPORT=noop` stops mail; schedule switches back to `off`; lower the autonomy level; Stripe back to the test key and refund any live order by hand. The ledger is append-only: correct with reversing entries, never edits.
+- **Live switches:** `AC_ENVIRONMENT=staging` stops all live effects at once (with a Stripe live key still set, the backend then refuses to boot: swap in the test key in the same restart); `MAIL_TRANSPORT=noop` stops mail; schedule switches back to `off`; lower the autonomy level; Stripe back to the test key and refund any live order by hand. The ledger is append-only: correct with reversing entries, never edits.
 - **Store:** pause it (a registry fact, nothing is deleted), handle open orders by hand and refund through the governed path.
 
 ## Sign-off

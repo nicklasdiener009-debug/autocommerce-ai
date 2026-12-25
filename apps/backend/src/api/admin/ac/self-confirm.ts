@@ -41,6 +41,9 @@ export type SelfConfirmKind =
   | "support_draft"
   | "marketing_plan"
   | "marketing_creative"
+  | "lifecycle_approval"
+  | "api_key_create"
+  | "invite_create"
 
 export type StepUpSubject = {
   user_id: string
@@ -89,7 +92,10 @@ async function passwordMatches(
   }
 }
 
-async function userEmail(scope: Scope, user_id: string): Promise<string | null> {
+async function userEmail(
+  scope: Scope,
+  user_id: string
+): Promise<string | null> {
   try {
     const [user] = await scope
       .resolve(Modules.USER)
@@ -122,7 +128,11 @@ export async function checkStepUp(
   const ip = clientIpKey(req)
   const ipHit = await checkLimit(authIpLimiter, ip, logger)
   if (!ipHit.allowed)
-    return { ok: false, status: 429, retryAfterSeconds: ipHit.retryAfterSeconds }
+    return {
+      ok: false,
+      status: 429,
+      retryAfterSeconds: ipHit.retryAfterSeconds,
+    }
   const email = await userEmail(req.scope, s.user_id)
   const id = email ? loginIdentifier("user", email) : `user_id:${s.user_id}`
   const pairs = [

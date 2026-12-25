@@ -7,6 +7,10 @@ import {
   generateEntityId,
 } from "@medusajs/framework/utils"
 import { LifecycleError } from "./errors"
+import {
+  CRITICAL_DELAY_MS,
+  ownApprovalPhrase,
+} from "../../lib/governance/self-confirm"
 import Approval from "./models/approval"
 import LifecycleEvent from "./models/lifecycle-event"
 import {
@@ -18,6 +22,7 @@ import {
   isLifecycleState,
   approvalExpiryAllowed,
   isApprovalNoteCode,
+  OWNER_CONFIRMED_NOTE,
   type Actor,
   type ApprovalBinding,
   type ApprovalDecision,
@@ -99,7 +104,9 @@ export type AdminUserResolver = {
 
 /** The parts of Medusa's `auth_context` a decision needs. */
 export type AuthContextLike =
-  { actor_type?: string; actor_id?: string } | null | undefined
+  | { actor_type?: string; actor_id?: string }
+  | null
+  | undefined
 
 const ID = /^[A-Za-z0-9_-]{1,128}$/
 const TEXT_MAX = 256
@@ -108,6 +115,25 @@ const ONE_SHOT_SUBJECTS = new Set<ApprovalSubject>(["price", "publication"])
 
 const bad = (message: string) =>
   new LifecycleError("invalid_request", 400, message)
+
+/** The stored requester ({actor_type, actor_id}), or null when unreadable. */
+function requesterOf(
+  raw: unknown
+): { actor_type: string; actor_id: string } | null {
+  try {
+    const v = (typeof raw === "string" ? JSON.parse(raw) : raw) as {
+      actor_type?: unknown
+      actor_id?: unknown
+    } | null
+    return v &&
+      typeof v.actor_type === "string" &&
+      typeof v.actor_id === "string"
+      ? { actor_type: v.actor_type, actor_id: v.actor_id }
+      : null
+  } catch {
+    return null
+  }
+}
 const forbiddenWrite = () =>
   new LifecycleError(
     "write_forbidden",
@@ -415,8 +441,39 @@ class LifecycleModuleService extends MedusaService({
     const note = input.note ?? null
     if (note !== null && (!isApprovalNoteCode(note) || note.length > NOTE_MAX))
       throw bad("note must be a non-personal approval note code")
+    if (note === OWNER_CONFIRMED_NOTE)
+      throw bad("owner_confirmed is set only by the confirm route")
     const sql = sharedContext.manager as unknown as Sql
     const now = new Date()
+    // B183-08 (lead DEC): the owner approves an agent's request in one step;
+    // the owner's own request is a governance change (typed phrase after the
+    // delay, confirmOwnApproval); a requester never approves its own request.
+    const found = await sql.execute(
+      `select "requested_by" from "approval" where "id" = ? and "deleted_at" is null`,
+      [id]
+    )
+    if (found[0] && input.decision === "approved") {
+      const by = requesterOf(found[0].requested_by)
+      if (!by)
+        throw new LifecycleError(
+          "approval_unverifiable",
+          409,
+          "the approval's requester cannot be read"
+        )
+      if (by.actor_id === auth_context.actor_id) {
+        if (by.actor_type === "admin")
+          throw new LifecycleError(
+            "owner_request_needs_confirm",
+            409,
+            "your own request is confirmed with its phrase on the confirm route after 15 minutes"
+          )
+        throw new LifecycleError(
+          "self_approval_forbidden",
+          403,
+          "a requester never approves its own request"
+        )
+      }
+    }
     // One conditional update: a concurrent second decision matches no row.
     const rows = await sql.execute(
       `update "approval" set "decision" = ?, "decided_by" = ?, "decided_at" = ?, "note" = ?, "updated_at" = now()
@@ -434,6 +491,104 @@ class LifecycleModuleService extends MedusaService({
       409,
       "approval is already decided"
     )
+  }
+
+  /**
+   * B183-08 (lead DEC): the admin who requested a lifecycle approval
+   * confirms it themselves only here: requester only, pending and unexpired,
+   * no earlier than CRITICAL_DELAY_MS after the request, with the exact
+   * phrase `APPROVE <SUBJECT>`. The route has checked the password again
+   * (step-up). Stored with note `owner_confirmed`; one conditional update,
+   * so a replay or a race is refused.
+   */
+  @InjectManager()
+  async confirmOwnApproval(
+    id: string,
+    input: { phrase: string },
+    auth_context: AuthContextLike,
+    users: AdminUserResolver,
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<ApprovalRow> {
+    if (
+      auth_context?.actor_type !== "user" ||
+      typeof auth_context.actor_id !== "string" ||
+      !ID.test(auth_context.actor_id)
+    )
+      throw new LifecycleError(
+        "approval_forbidden",
+        403,
+        "only a signed-in admin user can confirm an approval"
+      )
+    const user_id = auth_context.actor_id
+    let user: Awaited<ReturnType<AdminUserResolver["retrieveUser"]>> | null =
+      null
+    try {
+      user = await users?.retrieveUser(user_id)
+    } catch {
+      // Missing and deleted users are not allowed to confirm.
+    }
+    if (!user || user.id !== user_id || user.deleted_at)
+      throw new LifecycleError(
+        "approval_forbidden",
+        403,
+        "only an existing admin user can confirm an approval"
+      )
+    requireId(id, "id")
+    const sql = sharedContext.manager as unknown as Sql
+    const now = new Date()
+    const rows = await sql.execute(
+      `select * from "approval" where "id" = ? and "deleted_at" is null`,
+      [id]
+    )
+    if (!rows[0])
+      throw new LifecycleError("not_found", 404, "approval not found")
+    const row = toApproval(rows[0])
+    const by = requesterOf(rows[0].requested_by)
+    if (!(by?.actor_type === "admin" && by.actor_id === user_id))
+      throw new LifecycleError(
+        "not_own_request",
+        403,
+        "only the admin who asked for this approval confirms it here"
+      )
+    const current = effectiveDecision(row, now)
+    if (current === "expired")
+      throw new LifecycleError("approval_expired", 409, "approval has expired")
+    if (current !== "pending")
+      throw new LifecycleError(
+        "approval_already_decided",
+        409,
+        "approval is already decided"
+      )
+    if (
+      typeof input?.phrase !== "string" ||
+      input.phrase !== ownApprovalPhrase(row.subject_type)
+    )
+      throw new LifecycleError(
+        "confirmation_phrase_mismatch",
+        400,
+        "type the confirmation phrase exactly"
+      )
+    const after = new Date(
+      new Date(rows[0].requested_at).getTime() + CRITICAL_DELAY_MS
+    )
+    if (now < after)
+      throw new LifecycleError(
+        "cooling_off_active",
+        409,
+        `this approval can be confirmed from ${after.toISOString()}`
+      )
+    const updated = await sql.execute(
+      `update "approval" set "decision" = 'approved', "decided_by" = ?, "decided_at" = ?, "note" = ?, "updated_at" = now()
+       where "id" = ? and "deleted_at" is null and "decision" = 'pending' and "expires_at" > ? returning *`,
+      [user_id, now, OWNER_CONFIRMED_NOTE, id, now]
+    )
+    if (!updated[0])
+      throw new LifecycleError(
+        "approval_already_decided",
+        409,
+        "approval is already decided"
+      )
+    return toApproval(updated[0])
   }
 
   @InjectManager()

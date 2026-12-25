@@ -119,7 +119,12 @@ export const APPROVAL_NOTE_CODES = [
   "evidence_reviewed",
   "requires_follow_up",
   "insufficient_evidence",
+  // B183-08: set only by confirmOwnApproval; the decision route refuses it.
+  "owner_confirmed",
 ] as const
+
+/** Note stored on an owner's own approval confirmed with phrase + delay. */
+export const OWNER_CONFIRMED_NOTE = "owner_confirmed"
 
 export type ApprovalNoteCode = (typeof APPROVAL_NOTE_CODES)[number]
 

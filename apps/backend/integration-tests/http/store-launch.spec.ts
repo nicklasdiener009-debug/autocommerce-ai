@@ -200,11 +200,17 @@ medusaIntegrationTestRunner({
       subject_type: "launch" | "publication",
       extra: Record<string, unknown> = {}
     ): Promise<string> {
-      const r = await post(`/admin/ac/launch/packages/${pkg.id}/approvals`, {
-        subject_type,
-        store_id: pkg.store_id,
-        ...extra,
-      })
+      // B183-08 (lead DEC): an agent (API key) requests, the owner approves
+      // in one step; the owner's own request needs the confirm route.
+      const r = await post(
+        `/admin/ac/launch/packages/${pkg.id}/approvals`,
+        {
+          subject_type,
+          store_id: pkg.store_id,
+          ...extra,
+        },
+        apiKey
+      )
       expect(r.status).toBe(201)
       const d = await post(
         `/admin/ac/approvals/${r.data.approval.id}/decision`,
@@ -865,6 +871,27 @@ medusaIntegrationTestRunner({
         { subject_type: "publication", store_id: a.pkg.store_id }
       )
       await refuse(a.pkg.id, pending.data.approval.id, "approval_not_decided")
+      // B183-08: the owner's own request is not approved in one click, and
+      // the confirm route wants the password again first.
+      const own = await post(
+        `/admin/ac/approvals/${pending.data.approval.id}/decision`,
+        { decision: "approved" }
+      )
+      expect([own.status, own.data.code]).toEqual([
+        409,
+        "owner_request_needs_confirm",
+      ])
+      const noPw = await post(
+        `/admin/ac/approvals/${pending.data.approval.id}/confirm`,
+        { phrase: "APPROVE PUBLICATION" }
+      )
+      expect([noPw.status, noPw.data.code]).toEqual([401, "step_up_required"])
+      const viaKey = await post(
+        `/admin/ac/approvals/${pending.data.approval.id}/confirm`,
+        { phrase: "APPROVE PUBLICATION", password: "x" },
+        apiKey
+      )
+      expect(viaKey.status).toBe(403)
       // Expired.
       const short = await approve(a.pkg, "publication", {
         expires_at: new Date(Date.now() + 3000).toISOString(),

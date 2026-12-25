@@ -12,7 +12,7 @@ Last verified: 33cb9017 (PR 120 head, branch claude/prompt-009-015-wave-2c). Pat
 - src/workflows/commerce-ceo/schedule.ts
 
 ## Invariants
-- Cadences: order-ops-sweep and notification-retries every minute; ac-alerts, detect-unreconciled, publication-recovery, refund-reconcile, supplier-sync-scheduler every 5 min; hourly: finance-backfill, marketing-ops, pricing-alerts, stock-alerts; daily: data-retention 02:50, measurement-stripe-sync 03:30, ceo-reports 00:15; weekly owner-digest Mon 06:00.
+- Cadences: order-ops-sweep and notification-retries every minute; ac-alerts, detect-unreconciled, publication-recovery, refund-reconcile, supplier-sync-scheduler, supplier-outage-watch (B167-04) every 5 min; hourly: finance-backfill, marketing-ops, pricing-alerts, stock-alerts; daily: data-retention 02:50, measurement-stripe-sync 03:30, ceo-reports 00:15; weekly owner-digest Mon 06:00.
 - Every job must be idempotent and safe to overlap; use leases or per-row claims.
 - Clock comes from an injected now, not Date.now in logic (B120-03).
 - Feature flags gate: DATA_RETENTION, order-ops schedule, ceo schedule.
