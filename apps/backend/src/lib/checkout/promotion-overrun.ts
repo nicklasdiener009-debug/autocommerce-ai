@@ -54,11 +54,16 @@ export type OverrunReporter = (needs: UsageNeed[]) => Promise<void>
 type Knex = { raw(sql: string, bindings?: unknown[]): Promise<unknown> }
 type Logger = { warn(m: string): void; error(m: string): void }
 
-/** Reads the counters fresh and returns the needs that have no room left. */
+/**
+ * Reads the counters fresh and returns the needs that have no room left.
+ * `heldByCode` (checkout start, B158-05) adds the uses other live checkouts
+ * hold per code to each promotion's own `used` (promotion-hold.ts).
+ */
 export async function overrunNeeds(
   svc: PromotionModuleLike,
   actions: UsageAction[],
-  context: Record<string, string | null | undefined>
+  context: Record<string, string | null | undefined>,
+  heldByCode?: Map<string, number>
 ): Promise<UsageNeed[]> {
   const codes = [...new Set(actions.map((a) => a?.code).filter(Boolean))]
   if (!codes.length) return []
@@ -80,12 +85,22 @@ export async function overrunNeeds(
     })
     usage.set(`${b.id}\u0000${value}`, Number(rows[0]?.used ?? 0))
   }
+  const codeOf = new Map(promotions.map((p) => [p.id, String(p.code ?? "")]))
   return usageNeeds(
     promotions,
     actions,
     context,
     (id, value) => usage.get(`${id}\u0000${value}`) ?? 0
-  ).filter(overruns)
+  )
+    .map((n) =>
+      n.scope === "promotion" && heldByCode
+        ? {
+            ...n,
+            used: n.used + (heldByCode.get(codeOf.get(n.promotion_id)!) ?? 0),
+          }
+        : n
+    )
+    .filter(overruns)
 }
 
 /** Makes exactly the missing room for each need. */

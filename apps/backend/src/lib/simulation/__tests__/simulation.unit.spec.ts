@@ -43,7 +43,7 @@ describe("simulation labels", () => {
     ).toThrow("duplicate step")
   })
 
-  it("phase A covers owner prompt 26 steps 1-13 in order and only the refund steps are todo", () => {
+  it("phase A covers owner prompt 26 steps 1-13 in order and no step is todo", () => {
     expect(PHASE_A_STEPS.map((s) => s.ref)).toEqual(
       Array.from({ length: 13 }, (_, i) => `26.${i + 1}`)
     )
@@ -51,7 +51,7 @@ describe("simulation labels", () => {
       [...PHASE_A_STEPS, ...PHASE_A_ADVERSARIAL]
         .filter((s) => s.label === "todo")
         .map((s) => s.id)
-    ).toEqual(["A-12", "X-05"])
+    ).toEqual([])
     // Every step that touches the supplier is labelled simulated.
     for (const s of [...PHASE_A_STEPS, ...PHASE_A_ADVERSARIAL])
       if (s.stand_ins.includes("simulation-supplier") && !s.blocked_by)

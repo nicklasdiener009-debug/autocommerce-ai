@@ -163,11 +163,16 @@ medusaIntegrationTestRunner({
             "customer_id",
             "email",
             "items.id",
+            "payment_collections.status",
             "payment_collections.payments.captured_at",
           ],
           filters: { id: order_id },
         })
-        return o[0]?.payment_collections?.[0]?.payments?.[0]?.captured_at
+        // The report counts only a completed collection with a captured
+        // payment; the collection status settles just after the capture, so
+        // wait for both here and the report poll below cannot race it.
+        const pc = o[0]?.payment_collections?.[0]
+        return pc?.status === "completed" && pc?.payments?.[0]?.captured_at
           ? o[0]
           : null
       })

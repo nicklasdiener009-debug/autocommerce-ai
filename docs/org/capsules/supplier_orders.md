@@ -3,7 +3,7 @@ name: supplier_orders
 description: Supplier order creation, trace, connector calls, manual intervention.
 ---
 # Capsule: supplier_orders
-Last verified: 8c5e3557 (PR 132 branch task/B157-03-supplier-reservation-release, after main 6f00fe95). Paths are under apps/backend/ unless they start with apps/.
+Last verified: b6416150 + main 28ae887e merge (PR 132 branch task/B157-03-supplier-reservation-release). Paths are under apps/backend/ unless they start with apps/.
 
 ## Entry points and key files
 - src/modules/supplier-order/service.ts (createFromRouting, getSupplierOrder, listScoped, getTrace)
@@ -33,7 +33,8 @@ Last verified: 8c5e3557 (PR 132 branch task/B157-03-supplier-reservation-release
 ## Gotchas
 - Cancelled lines feed order_ops, finance (cost reversal) and inventory (reservation release); change them together.
 - Journey test: integration-tests/http/money-journey-e2e.spec.ts (B156-01).
-- Supplier outage (B167-04, src/lib/supplier/outage.ts): order-ops stepSubmission skips the connector while the supplier is in outage (uncounted wait `supplier_outage`); the outage watch job lowers stock and alerts. The watch degrades a supplier only under its stock run lock (syncLockKey(id,"stock"), skipped as `busy` when a run holds it) and re-reads the supplier inside the lock (IR-W2-207).
+- Supplier outage (B167-04, src/lib/supplier/outage.ts): order-ops stepSubmission skips the connector while the supplier is in outage (uncounted wait `supplier_outage`); the outage watch job lowers stock and alerts. The watch degrades a supplier only under its stock run lock (syncLockKey(id,"stock"), skipped as `busy` when a run holds it) and re-reads the supplier inside the lock (IR-W2-207). It writes through InventoryPort.lowerLevels, which re-reads level and reserved under Medusa's per inventory item lock and only lowers to max(target, reserved), and it renews the stock run lease before each batch of 200 offers; a lost lease stops it (IR-W2-217 L1/L2, B185-05).
+- Refund gate (IR-263, assertSupplierSubmissionAllowed gets the supplier order): a succeeded refund blocks (`refund_settled`) only when it covers every line of the supplier order or the whole payment; goodwill and refunds too small for a line never block; partial coverage or no line link that could reach a line -> 409 `refund_review` + ops exception `supplier_refund_review:<so id>`. Pure rule: lib/post-purchase/supplier-gate.ts refundCoverage.
 
 ## Update rule
 - Whoever changes this module updates this file and bumps Last verified to their head sha.

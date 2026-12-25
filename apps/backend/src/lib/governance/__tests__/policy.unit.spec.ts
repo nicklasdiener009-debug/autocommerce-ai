@@ -768,3 +768,107 @@ describe("evaluate: properties", () => {
     )
   })
 })
+
+describe("B185-03 effect_mode: refund simulation (Stripe TEST) vs live", () => {
+  // The refund flow labels refund.execute "simulation" because Stripe runs in
+  // TEST mode only (D-020); return.authorise is internal and always "live".
+  const refund = (effect_mode: "live" | "simulation", approval_id?: string) =>
+    req({
+      action: "refund.execute",
+      resource: { type: "refund_request", id: "rr_1" },
+      effect_mode,
+      amount_minor: 1_000,
+      currency: "eur",
+      approval_id,
+    })
+  const level3 = setting({
+    action: "refund.execute",
+    level: 3,
+    decision_ref: "D-051",
+  })
+  const approved = (effect_mode: "live" | "simulation") =>
+    approval({
+      id: "gapr_r",
+      action: "refund.execute",
+      effect_mode,
+    })
+
+  it("staging simulation and production live take the same approval chain; only the budget mode differs", () => {
+    const sim = { mode: "simulation" as const, env: "staging" as const }
+    const live = { mode: "live" as const, env: "production" as const }
+    const out = [sim, live].map(({ mode, env }) => {
+      const ask = evaluate(
+        input({ request: refund(mode), environment: env, settings: [level3] })
+      )
+      const ok = evaluate(
+        input({
+          request: refund(mode, "gapr_r"),
+          environment: env,
+          settings: [level3],
+          approval: approved(mode),
+        })
+      )
+      return { ask, ok }
+    })
+    for (const { ask, ok } of out) {
+      expect(ask).toMatchObject({
+        decision: "require_approval",
+        reasons: ["approval_required"],
+        level: 3,
+      })
+      expect(ok).toMatchObject({
+        decision: "allow",
+        reasons: ["approved"],
+        level: 3,
+        budget: { category: "refund", amount_minor: 1_000, currency: "eur" },
+      })
+    }
+    expect(out[0].ok).toMatchObject({ budget: { mode: "simulation" } })
+    expect(out[1].ok).toMatchObject({ budget: { mode: "real" } })
+  })
+
+  it("an approval never crosses modes, live is refused outside production, simulation inside it", () => {
+    expect(
+      evaluate(
+        input({
+          request: refund("live", "gapr_r"),
+          environment: "production",
+          settings: [level3],
+          approval: approved("simulation"),
+        })
+      )
+    ).toMatchObject({ decision: "deny", reasons: ["approval_params_mismatch"] })
+    expect(
+      evaluate(
+        input({
+          request: refund("live"),
+          environment: "staging",
+          settings: [level3],
+        })
+      )
+    ).toMatchObject({ decision: "deny", reasons: ["live_not_enabled"] })
+    expect(
+      evaluate(
+        input({
+          request: refund("simulation"),
+          environment: "production",
+          settings: [level3],
+        })
+      )
+    ).toMatchObject({ decision: "deny", reasons: ["simulation_in_production"] })
+  })
+
+  it("return.authorise is internal: live in staging needs no decision_ref", () => {
+    expect(
+      evaluate(
+        input({
+          request: req({
+            action: "return.authorise",
+            resource: { type: "return_request", id: "ret_1" },
+          }),
+          environment: "staging",
+        })
+      )
+    ).toMatchObject({ decision: "require_approval", level: 3 })
+  })
+})

@@ -183,6 +183,12 @@ const page = (limit = 50, offset = 0) => ({ limit, offset })
 export const reads = {
   /** Store profiles (launch routes use these ids, not sales channel ids). */
   stores: (): AcRequest => ({ method: "GET", path: "/admin/ac/stores" }),
+  /** Product finder rows: candidates with score, cost, price and margin. */
+  finder: (offset = 0): AcRequest => ({
+    method: "GET",
+    path: "/admin/ac/research/finder",
+    query: { limit: 50, offset },
+  }),
   launchRuns: (store_id: string): AcRequest => ({
     method: "GET",
     path: "/admin/ac/validation/runs",

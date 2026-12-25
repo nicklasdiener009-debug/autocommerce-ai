@@ -3,6 +3,16 @@ loadEnv("test", process.cwd())
 
 module.exports = {
   transform: {
+    // Admin pages (SSR render tests, B182-07): TSX with the automatic runtime.
+    "^.+\\.tsx$": [
+      "@swc/jest",
+      {
+        jsc: {
+          parser: { syntax: "typescript", tsx: true },
+          transform: { react: { runtime: "automatic" } },
+        },
+      },
+    ],
     "^.+\\.[jt]s$": [
       "@swc/jest",
       {
@@ -13,7 +23,7 @@ module.exports = {
     ],
   },
   testEnvironment: "node",
-  moduleFileExtensions: ["js", "ts", "json"],
+  moduleFileExtensions: ["js", "ts", "tsx", "json"],
   modulePathIgnorePatterns: ["dist/", "<rootDir>/.medusa/"],
   setupFiles: ["./integration-tests/setup.js"],
   // Coverage is measured (Jest's built-in istanbul, no extra dependency) when

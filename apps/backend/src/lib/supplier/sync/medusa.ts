@@ -399,6 +399,19 @@ export function medusaInventory(
         )
       }
     },
+    async lowerLevels(lowers) {
+      // Medusa's per inventory item lock, current level and reserved re-read
+      // inside it, max(target, reserved), never raised (IR-W2-217 L2).
+      await writeLevelsUnderLock(
+        container,
+        locationId,
+        lowers.map((l) => ({
+          inventory_item_id: l.inventory_item_id,
+          quantity: l.target,
+        })),
+        { mode: "lower" }
+      )
+    },
   }
 }
 

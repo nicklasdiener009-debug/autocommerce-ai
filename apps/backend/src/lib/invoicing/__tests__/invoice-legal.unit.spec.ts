@@ -126,7 +126,11 @@ describe("invoice legal fields and PDF text layer (B140-01)", () => {
       ).join("\n")
       expect(text).toContain("CN-000001")
       expect(text).toContain("INV-000001 (2026-12-11)")
-      expect(text).toContain(locale === "nl-NL" ? "Creditnota" : "Gutschrift")
+      expect(text).toContain(
+        locale === "nl-NL" ? "Creditnota" : "Rechnungskorrektur"
+      )
+      // B162-05: "Gutschrift" is the German VAT term for self-billing.
+      expect(text).not.toContain("Gutschrift")
       expect(text).toContain("NL000000000B01")
       expect(
         pdfText(

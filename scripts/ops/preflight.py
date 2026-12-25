@@ -97,14 +97,22 @@ SPECS = [
     ("COMMERCE_CEO_SCHEDULE", "enum", False, ("off", "on"), "gates the two commerce-ceo jobs"),
     ("AUTH_JWT_TTL_HOURS", "number", False, None, "optional: admin bearer token lifetime, 1-24 h (default 8; B119-03)"),
     ("ADMIN_SESSION_TTL_HOURS", "number", False, None, "optional: admin session cookie lifetime, 1-24 h (default 8; B119-03)"),
+    # B178-02 (IR-204 L3): invoices and the OSS threshold job need the seller's EU country.
+    ("LEGAL_SELLER_COUNTRY", "enum", True, ("AT", "BE", "BG", "CY", "CZ", "DE", "DK", "EE", "ES", "FI",
+     "FR", "GR", "HR", "HU", "IE", "IT", "LT", "LU", "LV", "MT", "NL", "PL", "PT", "RO", "SE", "SI", "SK"),
+     "seller's EU member state (ISO alpha-2; GR for Greece)"),
+    ("DROPSHIP_TRANSPORT_BY", "enum", False, ("seller", "supplier"),
+     "who carries dropship transport; unset = OSS column 'review' (docs/operations/vat-oss.md)"),
     ("BIGBUY_ENABLED", "enum", False, ("0", "1"), "optional: BigBuy order adapter, off unless 1 (B174-08)"),
+    ("CUSTOMER_ACCOUNTS_ENABLED", "enum", False, ("true",), "optional: customer accounts open only when exactly true; anything else (e.g. 1) keeps them closed (D-016)"),
     ("BIGBUY_API_BASE_URL", "text", False, None, "optional: BigBuy API base URL, host also in SUPPLIER_API_HOSTS"),
     ("BIGBUY_API_TOKEN", "secret", False, None, "optional: BigBuy API token (name only, never commit)"),
 ]
 
 # Names read on main that need no go-live check (tuning, fixtures, tests, import helpers).
 IGNORED = {
-    "AC_EVENTS_QUEUE", "AI_BUDGET_EUR", "AI_PROVIDER", "CATALOGUE_IMAGE_HOSTS", "CATALOGUE_IMPORT_SALES_CHANNEL",
+    "AC_EVENTS_QUEUE", "OSS_YEAR_TIMEZONE", "SUPPLIER_DISPATCH_COUNTRIES",
+    "AI_BUDGET_EUR", "AI_PROVIDER", "CATALOGUE_IMAGE_HOSTS", "CATALOGUE_IMPORT_SALES_CHANNEL",
     "CATALOGUE_IMPORT_SHIPPING_PROFILE", "CATALOGUE_IMPORT_STOCK_LOCATION", "DISABLE_MEDUSA_ADMIN",
     "FC_RUNS", "IMAGE_MIRROR_BACKFILL_APPLY", "IMAGE_MIRROR_BACKFILL_LIMIT", "IMAGE_MIRROR_BASE_URL", "MAIL_ENV_LABEL", "PAYMENT_UNRECONCILED_MINUTES", "PAYMENT_WEBHOOK_DELAY_MS",
     "POST_PURCHASE_RETURN_POLICIES", "READY_QUEUE_MAX_WAITING", "READY_RATE_LIMIT", "EMAIL_EVENTS_RATE_LIMIT", "POST_PURCHASE_RISK_RULES", "REFUND_RECONCILE_SETTLE_MS",
@@ -174,6 +182,27 @@ def is_weak(val: str, min_len: int) -> str | None:
         return "looks like a placeholder"
     if len(set(val)) < 8:
         return "low variety of characters"
+    return None
+
+
+SENDER_VARS = ("MAIL_FROM", "MAIL_SUPPORT_CONTACT", "NOTIFY_OPERATOR_EMAIL")
+SENDER_ADDR_RE = re.compile(r"(?:^|<)\s*[^\s@<>]+@([A-Za-z0-9.-]+\.[A-Za-z]{2,})\s*>?\s*$")
+PLACEHOLDER_TLDS = (".invalid", ".test", ".example", ".localhost", ".local", ".internal")
+PLACEHOLDER_DOMAINS = ("example.com", "example.net", "example.org", "localhost")
+PLACEHOLDER_WORDS = ("changeme", "change-me", "placeholder", "your-", "your_", "todo", "xxx", "no-reply@example")
+
+
+def sender_problem(val: str) -> str | None:
+    """Why a sender/contact value cannot go to production (no value is echoed)."""
+    low = val.lower()
+    if any(w in low for w in PLACEHOLDER_WORDS):
+        return "looks like a placeholder"
+    m = SENDER_ADDR_RE.search(val.strip())
+    if not m:
+        return "not an e-mail address (name <user@domain> or user@domain)"
+    dom = m.group(1).lower()
+    if dom in PLACEHOLDER_DOMAINS or dom.endswith(PLACEHOLDER_TLDS) or any(dom.endswith("." + d) for d in PLACEHOLDER_DOMAINS):
+        return "placeholder or reserved domain"
     return None
 
 
@@ -251,6 +280,14 @@ def check_all(env: dict[str, str], owner_live: bool = False) -> list[tuple[str, 
         else:
             add("OK", name, "set")
 
+    # one seller and one mail sender serve all stores: production needs real ones
+    if env.get("NODE_ENV") == "production":
+        for n in SENDER_VARS:
+            if env.get(n):
+                why = sender_problem(env[n])
+                if why:
+                    add("BLOCK", n, f"{why} (docs/operations/mail-sender-setup.md)")
+
     # secrets must differ from each other
     by_val: dict[str, list[str]] = {}
     for n, v in seen_secrets.items():
@@ -275,6 +312,9 @@ def check_all(env: dict[str, str], owner_live: bool = False) -> list[tuple[str, 
         add("BLOCK", "STRIPE_TEST_SECRET_KEY+STRIPE_WEBHOOK_SECRET", "same value reused")
     if env.get("STRIPE_WEBHOOK_SECRET_PREVIOUS") and env["STRIPE_WEBHOOK_SECRET_PREVIOUS"] == env.get("STRIPE_WEBHOOK_SECRET"):
         add("WARN", "STRIPE_WEBHOOK_SECRET_PREVIOUS", "same value as STRIPE_WEBHOOK_SECRET: no rotation in progress, unset it")
+    if env.get("SUPPLIER_DISPATCH_COUNTRIES", "").strip() and not env.get("DROPSHIP_TRANSPORT_BY"):
+        add("WARN", "DROPSHIP_TRANSPORT_BY",
+            "suppliers have dispatch countries but transport is undecided: OSS column stays 'review'")
     for n in ("DATA_RETENTION",):
         if env.get(n) == "on":
             add("WARN", n, "on: retention deletes data for real; confirm a dry run first")

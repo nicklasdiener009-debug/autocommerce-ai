@@ -9,14 +9,18 @@ import type OrderAccessModuleService from "../../modules/order-access/service"
 import { formatLog } from "../../lib/log"
 import { toCents } from "../../modules/stripe-checkout/money"
 import { verifyStripeEventAny } from "../../modules/stripe-checkout/signature"
+import { refundFailureFromEvent } from "../../modules/stripe-checkout/refund-events"
+import { handleProviderRefundFailure } from "../../workflows/post-purchase/flows"
 import {
   isDisputeEventType,
+  isRefundEventType,
   mapDisputeEvent,
+  mapRefundEvent,
   mapStripeEvent,
 } from "../../modules/stripe-checkout/webhook"
-import { refundFailureFromEvent } from "../../modules/stripe-checkout/refund-events"
 import { recordStripeDispute } from "../../workflows/finance/disputes"
-import { handleProviderRefundFailure } from "../../workflows/post-purchase/flows"
+import { applyStripeRefundEvent } from "../../workflows/post-purchase/flows"
+import { PostPurchaseError } from "../../lib/post-purchase/errors"
 import { STRIPE_CHECKOUT_PROVIDER_ID } from "../../lib/checkout/constants"
 import { flagAttention, verifyBinding } from "../../lib/checkout/cart-binding"
 import {
@@ -164,9 +168,9 @@ const EVENT_ID = /^evt_[A-Za-z0-9_]{1,200}$/
  *    finance ledger (idempotent per dispute id) and, when new, opens an ops
  *    exception; 200, never reaches Medusa's payment workflow, never refunds.
  *    A ledger failure answers 500 so Stripe retries;
- * 5. refund events (B134-09): a failed refund is recorded here
+ * 4d. refund events (B134-09): a failed refund is recorded here
  *    (`handleProviderRefundFailure`), 200; other refund events: 200;
- * 6. otherwise Medusa's route emits the event for processPaymentWorkflow.
+ * 5. otherwise Medusa's route emits the event for processPaymentWorkflow.
  * If anything downstream answers non-2xx, the claim is released so Stripe's
  * retry is processed.
  */
@@ -230,32 +234,79 @@ export async function stripeWebhookGuard(
     }
   })
 
-  if (isDisputeEventType(event.type)) {
-    const dispute = mapDisputeEvent(event)
+  // Order matters (merge of B183-09 into B134-09): refund.failed and
+  // charge.refund.updated go to the B183-09 handler (binding checks, settle and
+  // fail paths, failed-after-succeeded escalation); only the remaining refund
+  // event types (refund.updated) reach the B134-09 failure recorder below.
+  // B183-09: refund.failed and charge.refund.updated update the refund
+  // request now instead of waiting for the reconcile sweep. Never re-sends.
+  let refundAlsoRecordFailure = false
+  if (isRefundEventType(event.type)) {
+    const refund = mapRefundEvent(event)
     log("info", "webhook.accepted", {
       event_id: event.id,
       event_type: event.type,
-      dispute_id: dispute.dispute_id,
-      action: dispute.action,
-      reason: dispute.action === "not_supported" ? dispute.reason : undefined,
+      refund_id: refund.refund_id,
+      action: refund.action,
+      reason: refund.action === "not_supported" ? refund.reason : undefined,
     })
-    if (dispute.action !== "dispute") {
+    // DEC PR197-livemode: B183-09 applies test-mode refunds only. Anything it
+    // does not map (live mode, odd shapes) that reports a failed refund goes
+    // to the B134-09 recorder below, exactly as before; it is never dropped.
+    if (refund.action !== "refund") {
+      if (refundFailureFromEvent(event as never) != null) {
+        refundAlsoRecordFailure = true
+      } else {
+        res.status(200).json({ received: true })
+        return
+      }
+    }
+    if (refund.action === "refund") {
+      try {
+        const out = await applyStripeRefundEvent(req.scope as any, {
+          ...refund,
+          recorder_follows: refundFailureFromEvent(event as never) != null,
+        })
+        log(out.result === "applied" ? "info" : "warn", "refund.webhook", {
+          event_id: event.id,
+          refund_id: refund.refund_id,
+          refund_request_id: out.refund_request_id,
+          result: out.result,
+        })
+        // A refund booked succeeded that Stripe now reports failed, or a
+        // redelivery after a half-finished reversal (state already failed, so
+        // B183-09 changes nothing): the B134-09 recorder below reverses the
+        // booked refund and finishes the ledger (idempotent, retry-safe).
+        refundAlsoRecordFailure =
+          refundFailureFromEvent(event as never) != null &&
+          (out.result === "failed_after_succeeded" || out.result === "ignored")
+      } catch (err) {
+        if (err instanceof PostPurchaseError) {
+          // A definite refusal (bad id, state): a retry gives the same answer.
+          log("warn", "refund.webhook_refused", {
+            event_id: event.id,
+            refund_id: refund.refund_id,
+            code: err.code,
+          })
+          res.status(200).json({ received: true })
+          return
+        }
+        // Fail closed: nothing is assumed; Stripe retries the delivery.
+        log("error", "refund.webhook_failed", {
+          event_id: event.id,
+          refund_id: refund.refund_id,
+          code: String((err as { code?: unknown })?.code ?? "unknown"),
+        })
+        res
+          .status(500)
+          .json({ code: "unavailable", message: "Try again later" })
+        return
+      }
+    }
+    if (!refundAlsoRecordFailure) {
       res.status(200).json({ received: true })
       return
     }
-    try {
-      await recordStripeDispute(req.scope as any, dispute)
-    } catch (err) {
-      log("error", "dispute.record_failed", {
-        event_id: event.id,
-        dispute_id: dispute.dispute_id,
-        code: String((err as { code?: unknown })?.code ?? "unknown"),
-      })
-      res.status(500).json({ code: "unavailable", message: "Try again later" })
-      return
-    }
-    res.status(200).json({ received: true })
-    return
   }
 
   // B134-09: refund events are ours alone (Medusa's route does not handle
@@ -288,6 +339,34 @@ export async function stripeWebhookGuard(
       })
       res.status(500).json({ code: "unavailable", message: "Try again later" })
     }
+    return
+  }
+
+  if (isDisputeEventType(event.type)) {
+    const dispute = mapDisputeEvent(event)
+    log("info", "webhook.accepted", {
+      event_id: event.id,
+      event_type: event.type,
+      dispute_id: dispute.dispute_id,
+      action: dispute.action,
+      reason: dispute.action === "not_supported" ? dispute.reason : undefined,
+    })
+    if (dispute.action !== "dispute") {
+      res.status(200).json({ received: true })
+      return
+    }
+    try {
+      await recordStripeDispute(req.scope as any, dispute)
+    } catch (err) {
+      log("error", "dispute.record_failed", {
+        event_id: event.id,
+        dispute_id: dispute.dispute_id,
+        code: String((err as { code?: unknown })?.code ?? "unknown"),
+      })
+      res.status(500).json({ code: "unavailable", message: "Try again later" })
+      return
+    }
+    res.status(200).json({ received: true })
     return
   }
 

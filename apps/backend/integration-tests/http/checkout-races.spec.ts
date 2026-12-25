@@ -536,7 +536,7 @@ medusaIntegrationTestRunner({
       expect([other.status, other.data?.code]).toEqual([200, undefined])
     })
 
-    it("promotion usage limit: parallel paid carts never use a promotion beyond its limit", async () => {
+    it("promotion usage limit: parallel checkouts never pay a promotion beyond its limit (B158-05)", async () => {
       const { createPromotionsWorkflow } =
         await import("@medusajs/medusa/core-flows")
       const code = `RACE${Date.now()}`
@@ -576,9 +576,19 @@ medusaIntegrationTestRunner({
         expect(applied[0].data.code).toBe("below_store_price")
         return
       }
+      // All starts race. Start counts the carts already holding the code in a
+      // live checkout under a lock per code (B158-05): exactly `limit` start,
+      // the rest are refused before payment.
+      const started = await Promise.all(withPromo.map((c) => start(c)))
+      const refusedAtStart = started.filter((r) => r.status !== 200)
+      for (const r of refusedAtStart)
+        expect([r.status, r.data?.code]).toEqual([
+          409,
+          "promotion_limit_reached",
+        ])
       const sessions = []
-      for (const c of withPromo) {
-        const res = await start(c)
+      for (const [i, c] of withPromo.entries()) {
+        const res = started[i]
         if (res.status !== 200) continue
         const cart = await sessionOf(c)
         sessions.push({
@@ -601,29 +611,31 @@ medusaIntegrationTestRunner({
       for (const r of res) expect(r.status).toBe(200)
       await settledOrderCount(sessions.map((s) => s.cartId))
 
-      // Decision F1 (B126-02): a paid order is honoured at the price paid;
-      // the limit is raised by exactly the overrun and the overrun recorded
-      // for the promotion_overrun alert. Never a silent loss or a refund.
+      // The limit holds: no paid overrun, so decision F1's honour path (limit
+      // raised, ops alert; promotion-overrun.unit.spec.ts and
+      // promotion-usage-limit.spec.ts) is not needed here.
       const [promotion] = await container
         .resolve(Modules.PROMOTION)
         .listPromotions({ code })
+      const used = Number(promotion.used ?? 0)
+      expect(used).toBeLessThanOrEqual(2)
+      expect(Number(promotion.limit)).toBe(2)
+
       let discounted = 0
       for (const s of sessions) {
+        // Every paid checkout has its order at the price paid (F1): never a
+        // silent loss, a hold for a human or a refund.
         const order = await orderFor(s.cartId)
         expect(order).toBeTruthy()
         expect(cents(order.total)).toBe(stripe.mustGet(s.csId).amount_total)
         if (Number(order.discount_total) > 0) discounted++
       }
+      expect(discounted).toBe(used)
       expect(discounted).toBe(sessions.length)
-      expect(Number(promotion.used ?? 0)).toBe(discounted)
-      // Usage never exceeds the (raised) limit, and the limit was raised by
-      // no more than the overrun.
-      expect(Number(promotion.used)).toBeLessThanOrEqual(
-        Number(promotion.limit)
-      )
-      expect(Number(promotion.limit)).toBe(Math.max(2, sessions.length))
-      // The race is real: more carts paid than the limit allowed.
-      expect(sessions.length).toBeGreaterThan(2)
+      expect(sessions.length).toBe(2)
+      // The race is real: more carts tried to start than the limit allowed.
+      expect(withPromo.length).toBeGreaterThan(2)
+      expect(refusedAtStart.length).toBe(withPromo.length - 2)
     })
 
     it("last units across carts of different sizes: reserved never exceeds stocked", async () => {

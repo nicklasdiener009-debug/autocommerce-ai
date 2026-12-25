@@ -136,8 +136,8 @@ const CHECKS: Check[] = [
   },
   {
     field: "unit price (gross, incl. VAT)",
-    source: "Art. 226(8) asks net unit price (UNVERIFIED); see GAP test",
-    ok: (d) => lay(d).lines[0][2].length > 0,
+    source: "Art. 226(8) net and gross unit price (UNVERIFIED)",
+    ok: (d) => lay(d).lines[0][3].length > 0 && lay(d).lines[0][2].length > 0,
   },
   {
     field: "VAT rate and amount per rate",
@@ -205,7 +205,7 @@ describe("credit note mandatory content", () => {
         issued_at: "2026-12-20T09:00:00.000Z",
       })
       const meta = text(l.meta)
-      expect(l.title).toMatch(/Creditnota|Gutschrift/)
+      expect(l.title).toMatch(/Creditnota|Rechnungskorrektur/)
       expect(meta).toContain("AC-CN-2026-000007")
       expect(meta).toContain("AC-2026-000042 (2026-12-14)")
       expect(meta).toContain("2026-12-20")
@@ -217,16 +217,35 @@ describe("credit note mandatory content", () => {
   }
 })
 
-describe("known gaps (documented, not fixed: would add derived money values)", () => {
-  // Art. 226(8) (UNVERIFIED): unit price exclusive of VAT. The template prints
-  // gross unit price only; a per-line net would need per-line rounding that can
-  // differ from the per-rate group net. Left to B175-04 / accountant decision.
-  it("net unit price is not printed", () => {
-    expect(lay(SCENARIOS[0].doc).head.join(" ")).not.toMatch(/netto|net(?!to)/i)
+describe("net unit price (B176-08, display only)", () => {
+  // Art. 226 unit price exclusive of VAT (UNVERIFIED, not fetched).
+  it("prints gross / (1 + rate) to 4 decimals, per line", () => {
+    const nl = lay(SCENARIOS[0].doc)
+    expect(nl.head).toContain("Prijs excl. btw")
+    expect(nl.lines[0][2]).toMatch(/10,00/)
+    const de = lay(SCENARIOS[1].doc)
+    expect(de.head).toContain("Preis exkl. MwSt.")
+    expect(de.lines[0][2]).toMatch(/10,1681/)
+    expect(de.lines[1][2]).toMatch(/4,1597/)
+    expect(de.notes.join(" ")).toMatch(/informativ/)
   })
-  // Payment method is not on the invoice (not mandatory under Art. 226 as far
-  // as known, UNVERIFIED).
-  it("payment method is not printed", () => {
+
+  it("leaves per-rate net, VAT and totals unchanged", () => {
+    // Expected values computed independently (exact fractions, half up).
+    const nl = SCENARIOS[0].doc
+    expect([nl.net_minor, nl.vat_minor, nl.gross_minor]).toEqual([
+      2409, 506, 2915,
+    ])
+    const de = SCENARIOS[1].doc
+    expect([de.net_minor, de.vat_minor, de.gross_minor]).toEqual([
+      2450, 465, 2915,
+    ])
+  })
+})
+
+describe("payment method", () => {
+  // DEC: no payment method line on the invoice.
+  it("is not printed", () => {
     expect(text(lay(SCENARIOS[0].doc).meta)).not.toMatch(/stripe|ideal|card/i)
   })
 })

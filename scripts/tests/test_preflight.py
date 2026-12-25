@@ -36,6 +36,8 @@ def good_env() -> dict[str, str]:
     env["SMTP_HOST"] = "smtp.mail.example.net"
     env["SMTP_PORT"] = "587"
     env["DATA_RETENTION"] = "dry"
+    for n in pf.SENDER_VARS:
+        env[n] = "Shop <hello@mail.realshop.nl>"
     return env
 
 
@@ -44,6 +46,22 @@ def statuses(rows):
 
 
 class PreflightTest(unittest.TestCase):
+    def test_seller_country_and_dropship_transport(self):
+        # B178-02: seller country is required and must be an EU member state.
+        env = good_env()
+        del env["LEGAL_SELLER_COUNTRY"]
+        self.assertEqual(statuses(pf.check_all(env))["LEGAL_SELLER_COUNTRY"], "BLOCK")
+        env["LEGAL_SELLER_COUNTRY"] = "GB"
+        self.assertEqual(statuses(pf.check_all(env))["LEGAL_SELLER_COUNTRY"], "BLOCK")
+        env = good_env()
+        env.pop("DROPSHIP_TRANSPORT_BY", None)
+        env["SUPPLIER_DISPATCH_COUNTRIES"] = "sup_a=DE"
+        self.assertEqual(statuses(pf.check_all(env))["DROPSHIP_TRANSPORT_BY"], "WARN")
+        env["DROPSHIP_TRANSPORT_BY"] = "supplier"
+        self.assertEqual(statuses(pf.check_all(env))["DROPSHIP_TRANSPORT_BY"], "OK")
+        env["DROPSHIP_TRANSPORT_BY"] = "both"
+        self.assertEqual(statuses(pf.check_all(env))["DROPSHIP_TRANSPORT_BY"], "BLOCK")
+
     def test_parse_env(self):
         env = pf.parse_env("# c\nexport A=1\nB='x y'\nC=\"z\"\nD=v # note\nbad line\n")
         self.assertEqual(env, {"A": "1", "B": "x y", "C": "z", "D": "v"})
@@ -62,6 +80,23 @@ class PreflightTest(unittest.TestCase):
             env = good_env()
             env["MAIL_TRANSPORT"] = bad
             self.assertEqual(statuses(pf.check_all(env))["MAIL_TRANSPORT"], "BLOCK")
+
+    def test_production_blocks_placeholder_mail_sender(self):
+        for bad in ("TEST <no-reply@example.invalid>", "ops@shop.example.net", "a@localhost",
+                    "hello@x.test", "CHANGEME", "not-an-address", "your-address@realshop.nl"):
+            for var in pf.SENDER_VARS:
+                env = good_env()
+                env[var] = bad
+                rows = pf.check_all(env)
+                self.assertIn(("BLOCK", var), [(s, n) for s, n, _m in rows], (var, bad))
+                self.assertFalse(any(bad in m for _s, _n, m in rows))  # value never echoed
+        self.assertNotIn("BLOCK", statuses(pf.check_all(good_env())).values())
+
+    def test_mail_sender_placeholder_ignored_outside_production(self):
+        env = good_env()
+        env["NODE_ENV"] = "development"
+        env["MAIL_FROM"] = "TEST <no-reply@example.invalid>"
+        self.assertNotIn("MAIL_FROM", [n for s, n, _m in pf.check_all(env) if s == "BLOCK"])
 
     def test_missing_secret_blocks(self):
         env = good_env()

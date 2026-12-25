@@ -17,6 +17,9 @@ jest.mock("../../../modules/stripe-checkout/webhook", () => ({
   // Dispute events are routed before mapStripeEvent (B157-02); none in this spec.
   isDisputeEventType: () => false,
   mapDisputeEvent: jest.fn(),
+  // Refund events are routed before mapStripeEvent too (B183-09); none here.
+  isRefundEventType: () => false,
+  mapRefundEvent: jest.fn(),
 }))
 
 import { stripeWebhookGuard } from "../../../api/guards/stripe-webhook"

@@ -22,6 +22,7 @@
       "commerceCeo": "Commerce CEO",
       "chargebacks": "Chargebacks and refunds",
       "audit": "Audit log",
+      "finder": "Product finder",
       "launch": "Product launch"
     },
     "intro": {
@@ -42,6 +43,7 @@
       "chargebacks": "Chargebacks per store, reconciliation flags, orders of uncounted payment providers and the refund VAT split.",
       "audit": "Read-only trail of pauses, authorisation decisions and approvals for the chosen store. Evidence stays redacted.",
       "selfService": "Customer return and cancel requests waiting for an admin decision. Nothing is sent to the customer from here.",
+      "finder": "Products research proposes from supplier data: score, cost, price and margin. Send one to validation; approval and publishing stay on the Product launch page.",
       "launch": "Pick a store, see every product's launch state and move it forward: validate, price check, approval, publish or unpublish."
     },
     "store": {
@@ -535,6 +537,41 @@
       },
       "acknowledge": "Acknowledge",
       "acknowledgedBy": "Acknowledged by {{actor}} on {{at}}"
+    },
+    "finder": {
+      "store": "Store for validation",
+      "table": "Proposed products",
+      "note": "Scores are research scores, not demand forecasts. Cost, price and margin are the values stored with each score. Sending to validation only starts the existing validation run: the margin floor, content gate and four-eyes approvals still apply on the launch page.",
+      "product": "Product",
+      "supplier": "Supplier",
+      "score": "Score",
+      "cost": "Supplier cost",
+      "price": "Price",
+      "margin": "Margin",
+      "state": "Stage",
+      "validation": "Validation",
+      "action": "Action",
+      "send": "Send to validation",
+      "noScore": "Not scored yet",
+      "disqualified": "Disqualified: {{codes}}",
+      "unknown": "unknown",
+      "noRun": "No run",
+      "openLaunch": "Open launch page",
+      "needStore": "Choose a store to send a product to validation.",
+      "empty": "No proposed products yet.",
+      "confidence": "{{level}} confidence",
+      "next": "Next",
+      "prev": "Previous",
+      "refused": "Validation was refused ({{status}}).",
+      "stage": {
+        "2": "Normalised",
+        "3": "Candidate",
+        "4": "Evaluated",
+        "5": "Validated",
+        "6": "Approved",
+        "7": "Published",
+        "8": "Measured"
+      }
     },
     "launch": {
       "store": "Store",

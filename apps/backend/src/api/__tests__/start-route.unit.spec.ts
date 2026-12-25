@@ -6,9 +6,11 @@ import {
 } from "@medusajs/framework/utils"
 import { POST } from "../store/ac/checkout/[cart_id]/start/route"
 import { bindingHash } from "../../lib/checkout/cart-binding"
+import { CheckoutError } from "../store/ac/validation"
 import { ORDER_ACCESS_MODULE } from "../../modules/order-access"
 import { PAYMENT_PENDING_MESSAGE } from "../../modules/stripe-checkout/errors"
 import { closeRateLimitRedis } from "../../lib/rate-limit/redis"
+import { assertCartInStoreMarket } from "../../lib/checkout/store-active"
 import { evaluatePriceFloor } from "../../lib/store-pricing/price-floor"
 
 /**
@@ -165,7 +167,7 @@ type World = {
   record: any
   logger: Record<string, jest.Mock>
   orderAccess: Record<string, jest.Mock>
-  promotion?: unknown
+  promotion: { listPromotions: jest.Mock; listCampaignBudgetUsages: jest.Mock }
 }
 
 let world: World
@@ -186,6 +188,10 @@ function setup(carts: any[] = [validCart()], variants = [variant()]) {
       findByCart: jest.fn(async () => world.record),
       setBinding: jest.fn(async () => undefined),
       rotateToken: jest.fn(async () => "token_1"),
+    },
+    promotion: {
+      listPromotions: jest.fn(async () => []),
+      listCampaignBudgetUsages: jest.fn(async () => []),
     },
   }
 }
@@ -208,12 +214,20 @@ const query = {
   }),
 }
 
+// B158-05: other live checkouts holding a promotion code (none by default).
+const pg = { raw: jest.fn(async (..._a: unknown[]) => ({ rows: [] as any[] })) }
+const lockKeys: unknown[] = []
+
 function req(cartId = CART, ip = "203.0.113.9") {
   const registry: Record<string, unknown> = {
     [ContainerRegistrationKeys.LOGGER]: world.logger,
     [ContainerRegistrationKeys.QUERY]: query,
+    [ContainerRegistrationKeys.PG_CONNECTION]: pg,
     [Modules.LOCKING]: {
-      execute: async (_k: string, fn: () => Promise<unknown>) => fn(),
+      execute: async (k: unknown, fn: () => Promise<unknown>) => {
+        lockKeys.push(k)
+        return fn()
+      },
     },
     [ORDER_ACCESS_MODULE]: world.orderAccess,
     [Modules.PROMOTION]: world.promotion,
@@ -662,6 +676,84 @@ describe("start: validation codes", () => {
     )
     expect(mockFlows.createSessions).not.toHaveBeenCalled()
     expect(world.orderAccess.rotateToken).not.toHaveBeenCalled()
+  })
+
+  describe("promotion usage limit (B126-02, decision F1)", () => {
+    const promoCart = () =>
+      validCart({
+        items: [
+          {
+            id: "item_1",
+            quantity: 1,
+            variant_id: "variant_1",
+            unit_price: 12.95,
+            adjustments: [{ code: "TENOFF", amount: 1 }],
+          },
+        ],
+      })
+
+    it("a promotion with no use left is refused before payment", async () => {
+      setup([promoCart()])
+      world.promotion.listPromotions.mockResolvedValue([
+        { id: "promo_1", code: "TENOFF", limit: 5, used: 5 },
+      ])
+      const r = await start()
+      expect(r.code).toBe(409)
+      expect(r.body.code).toBe("promotion_limit_reached")
+      expect(r.body.message).toMatch(/usage limit/)
+      expect(world.promotion.listPromotions).toHaveBeenCalledWith(
+        { code: ["TENOFF"] },
+        expect.anything()
+      )
+      const line = JSON.stringify(world.logger.info.mock.calls)
+      expect(line).toContain("start.promotion_limit_reached")
+      expect(line).toContain("promo_1")
+      expect(mockFlows.createSessions).not.toHaveBeenCalled()
+      expect(world.orderAccess.rotateToken).not.toHaveBeenCalled()
+    })
+
+    it("the last use left still starts checkout", async () => {
+      setup([promoCart()])
+      world.promotion.listPromotions.mockResolvedValue([
+        { id: "promo_1", code: "TENOFF", limit: 5, used: 4 },
+      ])
+      const r = await start()
+      expect(r.body.code).not.toBe("promotion_limit_reached")
+      expect(world.promotion.listPromotions).toHaveBeenCalled()
+    })
+
+    it("uses held by other live checkouts count against the limit (B158-05)", async () => {
+      setup([promoCart()])
+      lockKeys.length = 0
+      pg.raw.mockClear()
+      pg.raw.mockResolvedValueOnce({ rows: [{ code: "TENOFF", n: "2" }] })
+      world.promotion.listPromotions.mockResolvedValue([
+        { id: "promo_1", code: "TENOFF", limit: 5, used: 3 },
+      ])
+      const r = await start()
+      expect([r.code, r.body.code]).toEqual([409, "promotion_limit_reached"])
+      expect(mockFlows.createSessions).not.toHaveBeenCalled()
+      // The count excludes this cart and runs under the code's lock.
+      const bindings = pg.raw.mock.calls[0][1] as unknown[]
+      expect(bindings.slice(0, 3)).toEqual(["TENOFF", "TENOFF", CART])
+      expect(lockKeys).toContainEqual(["ac-promo-hold:TENOFF"])
+    })
+
+    it("one use left after held checkouts still starts (B158-05)", async () => {
+      setup([promoCart()])
+      pg.raw.mockResolvedValueOnce({ rows: [{ code: "TENOFF", n: 1 }] })
+      world.promotion.listPromotions.mockResolvedValue([
+        { id: "promo_1", code: "TENOFF", limit: 5, used: 3 },
+      ])
+      const r = await start()
+      expect(r.body.code).not.toBe("promotion_limit_reached")
+    })
+
+    it("a cart without promotion codes reads no counters", async () => {
+      setup([validCart()])
+      await start()
+      expect(world.promotion.listPromotions).not.toHaveBeenCalled()
+    })
   })
 
   it("a malformed cart id is refused before any read", async () => {
@@ -1288,6 +1380,71 @@ describe("start: rate limits", () => {
       const warned = world.logger.warn.mock.calls.flat().join("\n")
       expect(warned).toContain("start.buyer_velocity")
       expect(warned).not.toContain("example.com")
+    } finally {
+      process.env.START_EMAIL_RATE_LIMIT = "100000"
+    }
+  })
+
+  it("market check, then e-mail velocity, then the promotion hold, all under the code's lock (B135-03 x B158-05)", async () => {
+    process.env.START_EMAIL_RATE_LIMIT = "1"
+    try {
+      const email = "merge-order-buyer@example.com"
+      const promoCart = (id: string) =>
+        validCart({
+          id,
+          email,
+          items: [
+            {
+              id: "item_1",
+              quantity: 1,
+              variant_id: "variant_1",
+              unit_price: 12.95,
+              adjustments: [{ code: "TENOFF", amount: 1 }],
+            },
+          ],
+        })
+      const fresh = (id: string) => {
+        setup([promoCart(id)])
+        cartReads = 0
+        lockKeys.length = 0
+        pg.raw.mockClear()
+        world.promotion.listPromotions.mockResolvedValue([
+          { id: "promo_1", code: "TENOFF", limit: 5, used: 0 },
+        ])
+      }
+      const [a, b, c] = ["C1", "C2", "C3"].map(
+        (x) => `cart_01ARZ3NDEKTSV4RRFFQ69G5F${x}`
+      )
+
+      // Off-market: refused, and it uses none of the buyer's e-mail quota.
+      fresh(a)
+      jest
+        .mocked(assertCartInStoreMarket)
+        .mockRejectedValueOnce(
+          new CheckoutError("unsupported_country", "Market not supported", 400)
+        )
+      const off = await start(a)
+      expect([off.code, off.body.code]).toEqual([400, "unsupported_country"])
+      expect(assertCartInStoreMarket).toHaveBeenLastCalledWith(
+        expect.anything(),
+        "sc_1",
+        "nl"
+      )
+      expect(pg.raw).not.toHaveBeenCalled()
+
+      // First start of this buyer: counted against live holds under the lock.
+      fresh(b)
+      expect((await start(b)).code).toBe(200)
+      expect(lockKeys).toContainEqual(["ac-promo-hold:TENOFF"])
+      expect(pg.raw).toHaveBeenCalledTimes(1)
+
+      // Second start: over the e-mail limit, no hold count, no session.
+      fresh(c)
+      mockFlows.createSessions.mockClear()
+      expect((await start(c)).code).toBe(429)
+      expect(lockKeys).toContainEqual(["ac-promo-hold:TENOFF"])
+      expect(pg.raw).not.toHaveBeenCalled()
+      expect(mockFlows.createSessions).not.toHaveBeenCalled()
     } finally {
       process.env.START_EMAIL_RATE_LIMIT = "100000"
     }

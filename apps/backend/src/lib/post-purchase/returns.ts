@@ -116,17 +116,81 @@ export type ReturnEvaluation = {
   supplier_return_required: boolean
 }
 
-const DAY_MS = 86_400_000
+/** Buyer-market calendar (contract 8.1 uses the same zone for analytics days). */
+export const RETURN_WINDOW_TZ = "Europe/Amsterdam"
+
+/** Local calendar date parts of an instant in a zone. */
+function localParts(at: Date, tz: string) {
+  const f = new Intl.DateTimeFormat("en-CA", {
+    timeZone: tz,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hourCycle: "h23",
+  })
+  const o: Record<string, number> = {}
+  for (const p of f.formatToParts(at)) o[p.type] = Number(p.value)
+  return o as Record<
+    "year" | "month" | "day" | "hour" | "minute" | "second",
+    number
+  >
+}
+
+/**
+ * Last instant (exclusive end) of the window: the window runs through the
+ * end of the local calendar day `days` after the delivery day, so a day with
+ * 23 or 25 hours (DST) or a late-evening delivery never shortens it. Returns
+ * the first instant of the next local day, found without a date library.
+ */
+export function returnWindowEnd(
+  delivered_at: Date,
+  days: number,
+  tz: string = RETURN_WINDOW_TZ
+): Date {
+  const d = localParts(delivered_at, tz)
+  // Target local midnight (day d + days + 1) as a UTC wall-clock guess, then
+  // correct by the zone offset at that instant (two passes cover DST edges).
+  const wall = Date.UTC(d.year, d.month - 1, d.day + days + 1, 0, 0, 0)
+  let guess = wall
+  for (let i = 0; i < 3; i++) {
+    const l = localParts(new Date(guess), tz)
+    const shown = Date.UTC(
+      l.year,
+      l.month - 1,
+      l.day,
+      l.hour,
+      l.minute,
+      l.second
+    )
+    guess += wall - shown
+  }
+  // Never shorter than days x 24 h: a spring-forward day inside the window must not
+  // take an hour away from the buyer (IR-254 M1).
+  return new Date(Math.max(guess, delivered_at.getTime() + days * 86_400_000))
+}
 
 export function evaluateReturn(
   policy: ReturnPolicy,
-  facts: { delivered_at: Date | null; now: Date; reason_code: ReturnReasonCode }
+  facts: {
+    delivered_at: Date | null
+    now: Date
+    reason_code: ReturnReasonCode
+    /** IANA zone of the buyer market; default Europe/Amsterdam. */
+    timezone?: string
+  }
 ): ReturnEvaluation {
   const reasons: ReturnEvaluation["reasons"] = []
   if (!facts.delivered_at) reasons.push("delivery_unknown")
   else if (
-    facts.now.getTime() - facts.delivered_at.getTime() >
-    policy.window_days * DAY_MS
+    facts.now.getTime() >=
+    returnWindowEnd(
+      facts.delivered_at,
+      policy.window_days,
+      facts.timezone
+    ).getTime()
   )
     reasons.push("outside_window")
   if (!policy.accepted_reasons.includes(facts.reason_code))
