@@ -201,7 +201,7 @@ export const nl: Dictionary = {
     safetyManufacturer: "Fabrikant",
     safetyResponsible: "Verantwoordelijke persoon in de EU",
     safetyWarnings: "Waarschuwingen en veiligheidsinformatie",
-    safetyIdentifiers: "Artikelnummer",
+    safetyIdentifiers: "Productcodes",
     addError: "Het product kon niet worden toegevoegd. Probeer het opnieuw.",
     addUnavailable: "Dit product is niet beschikbaar in deze winkel.",
     addPaymentPending:
