@@ -26,6 +26,7 @@ Last verified: B159-02 branch head (classify.ts topic cues).
 - Support-send c95f1e7 (IR-91); B114-05 support hardening; B106-06 send security.
 
 ## Gotchas
+- Classifier gate (FINAL-02): category is advisory; escalation recall is the gate. Any classify/escalate change must keep src/lib/support/__tests__/category-advisory.unit.spec.ts green (pinned lists may only shrink). Decision: docs/decisions/2026-12-19-FINAL-02-support-category-advisory.md
 - Intake parsing fix B119-09 was reviewed separately; check before touching parsers.
 
 ## Update rule
