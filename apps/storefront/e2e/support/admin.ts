@@ -24,7 +24,7 @@ export async function adminLogin(
   return { token }
 }
 
-async function adminFetch<T>(
+export async function adminFetch<T>(
   session: AdminSession,
   method: string,
   path: string,
@@ -271,4 +271,108 @@ export function addProductToChannel(channelId: string, productId: string) {
       timeout: 120_000,
     }
   )
+}
+
+type VariantAdmin = {
+  id: string
+  prices: { id: string; currency_code: string; amount: number }[]
+  inventory_items?: { inventory_item_id: string }[]
+}
+
+async function variantAdmin(session: AdminSession, variantId: string) {
+  const r = await adminFetch<{
+    products: { id: string; variants: VariantAdmin[] }[]
+  }>(
+    session,
+    "GET",
+    "/admin/products?limit=100&fields=id,variants.id,variants.prices.id,variants.prices.currency_code,variants.prices.amount,variants.inventory_items.inventory_item_id"
+  )
+  expect(r.status, "GET products for variant admin").toBe(200)
+  for (const p of r.body.products) {
+    const v = p.variants.find((x) => x.id === variantId)
+    if (v) return { productId: p.id, variant: v }
+  }
+  throw new Error(`variant ${variantId} not found in admin`)
+}
+
+/** Sets every price of a variant (major units, as Medusa stores them); returns the old prices to restore. */
+export async function setVariantPrices(
+  session: AdminSession,
+  variantId: string,
+  amount: (old: number) => number
+) {
+  const { productId, variant } = await variantAdmin(session, variantId)
+  const old = variant.prices.map((p) => ({ ...p }))
+  const put = async (list: typeof old, f: (n: number) => number) => {
+    const r = await adminFetch<{ code?: string }>(
+      session,
+      "POST",
+      `/admin/products/${productId}/variants/${variantId}`,
+      {
+        prices: list.map((p) => ({
+          id: p.id,
+          currency_code: p.currency_code,
+          amount: f(p.amount),
+        })),
+      }
+    )
+    expect(r.status, `set variant price (${r.body.code ?? "ok"})`).toBe(200)
+  }
+  await put(old, amount)
+  return () => put(old, (n) => n)
+}
+
+/** Sets the stocked quantity at the first location; returns a restore function. */
+export async function setVariantStock(
+  session: AdminSession,
+  variantId: string,
+  stocked: number
+) {
+  const { variant } = await variantAdmin(session, variantId)
+  const itemId = variant.inventory_items?.[0]?.inventory_item_id
+  expect(itemId, "variant has an inventory item").toBeTruthy()
+  const lv = await adminFetch<{
+    inventory_levels: { location_id: string; stocked_quantity: number }[]
+  }>(session, "GET", `/admin/inventory-items/${itemId}/location-levels`)
+  expect(lv.status, "GET location levels").toBe(200)
+  const level = lv.body.inventory_levels[0]
+  const put = async (n: number) => {
+    const r = await adminFetch(
+      session,
+      "POST",
+      `/admin/inventory-items/${itemId}/location-levels/${level.location_id}`,
+      { stocked_quantity: n }
+    )
+    expect(r.status, "set stocked quantity").toBe(200)
+  }
+  await put(stocked)
+  return () => put(level.stocked_quantity)
+}
+
+/** Creates a percentage promotion on items; returns its id for adminDelete. */
+export async function createPercentPromotion(
+  session: AdminSession,
+  code: string,
+  percent: number
+) {
+  const r = await adminFetch<{ promotion?: { id: string }; message?: string }>(
+    session,
+    "POST",
+    "/admin/promotions",
+    {
+      code,
+      type: "standard",
+      status: "active",
+      is_automatic: false,
+      application_method: {
+        type: "percentage",
+        target_type: "items",
+        allocation: "across",
+        value: percent,
+        currency_code: "eur",
+      },
+    }
+  )
+  expect(r.status, `create promotion (${r.body.message ?? "ok"})`).toBe(200)
+  return r.body.promotion!.id
 }

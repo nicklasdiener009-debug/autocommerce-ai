@@ -1018,6 +1018,45 @@ medusaIntegrationTestRunner({
         })
         expect(unknown.status).toBe(404)
       })
+
+      it("scopes the report to the requested stores and reports an empty store as zero", async () => {
+        const full = await provision("Report Full")
+        const empty = await provision("Report Empty")
+        await order(full.profile.sales_channel_id, 9)
+
+        const only = await post(`${P}/report`, {
+          store_ids: [empty.store.store_id],
+        })
+        expect(only.status).toBe(200)
+        expect(only.data.rows).toHaveLength(1)
+        expect(only.data.rows[0]).toMatchObject({
+          store_id: empty.store.store_id,
+          order_count: 0,
+          revenue_minor: 0,
+        })
+        expect(only.data.total).toMatchObject({
+          amount_minor: 0,
+          order_count: 0,
+          stores: 1,
+        })
+        // the other store's order never leaks into the scoped report
+        expect(JSON.stringify(only.data)).not.toContain(full.store.store_id)
+
+        const both = await post(`${P}/report`, {
+          store_ids: [full.store.store_id, empty.store.store_id],
+        })
+        expect(
+          both.data.rows.map((r: any) => [r.store_id, r.order_count])
+        ).toEqual([
+          [full.store.store_id, 1],
+          [empty.store.store_id, 0],
+        ])
+        expect(both.data.total).toMatchObject({
+          amount_minor: 900,
+          order_count: 1,
+          stores: 2,
+        })
+      })
     })
   },
 })

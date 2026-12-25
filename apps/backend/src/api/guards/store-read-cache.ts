@@ -1,3 +1,4 @@
+import { stripInternalStoreFields } from "./store-response-filter"
 import type {
   MedusaNextFunction,
   MedusaRequest,
@@ -150,7 +151,11 @@ export function makeStoreReadCacheMiddleware(get: () => StoreReadCache) {
     const settle = cache.startFill(key)
     res.on("close", () => settle(null))
     const json = res.json.bind(res)
-    res.json = ((body: unknown) => {
+    res.json = ((raw: unknown) => {
+      // IR-W2-211 High: filter BEFORE anything is stored, so a replay can
+      // never carry supplier ids (the response filter only sees what passes
+      // through res.json, not what the cache replays with res.send).
+      const body = res.statusCode === 200 ? stripInternalStoreFields(raw) : raw
       if (res.statusCode !== 200) {
         res.setHeader("Cache-Control", NO_STORE)
         settle(null)

@@ -643,7 +643,7 @@ medusaIntegrationTestRunner({
         ).toBe("pending")
       })
 
-      it("expires the old Checkout Session when the cart changes; a late paid webhook is orphaned", async () => {
+      it("expires the old Checkout Session when the cart changes; a late paid webhook opens an exception, no order", async () => {
         const cartId = await readyCart()
         const first = await start(cartId)
         const oldPs = await currentSession(cartId)
@@ -661,7 +661,8 @@ medusaIntegrationTestRunner({
         const st = await status(first.data.order_ref, first.data.access_token)
         expect(st.data.state).toBe("canceled")
 
-        // A paid event for the deleted session (e.g. a race): logged, no order.
+        // A paid event for the deleted session (e.g. a race): no order, and
+        // never silence (B171-01): one payment_uncertain exception for it.
         const paid = {
           ...stripe.mustGet(oldCs),
           status: "complete" as const,
@@ -673,9 +674,27 @@ medusaIntegrationTestRunner({
         )
         const res = await deliver(payload, header)
         expect(res.status).toBe(200)
-        expect(logs.some((l) => l.includes("payment.orphaned"))).toBe(true)
+        expect(
+          logs.some(
+            (l) => l.includes("payment.session_gone") && l.includes(oldPs.id)
+          )
+        ).toBe(true)
         await new Promise((r) => setTimeout(r, 1000))
         expect(await ordersForCart(container, cartId)).toHaveLength(0)
+        const knex = container.resolve(
+          ContainerRegistrationKeys.PG_CONNECTION
+        ) as any
+        expect(
+          await knex("ops_exception").where({
+            subject_id: oldPs.id,
+            kind: "payment_uncertain",
+            status: "open",
+          })
+        ).toHaveLength(1)
+        expect(
+          (await status(first.data.order_ref, first.data.access_token)).data
+            .state
+        ).toBe("needs_attention")
 
         const second = await start(cartId)
         expect(second.status).toBe(200)
@@ -1273,8 +1292,8 @@ medusaIntegrationTestRunner({
     }
 
     /** Pays the current session at the fixture and delivers the webhook. */
-    async function payAndDeliver(csId: string) {
-      const session = stripe.markPaid(csId)
+    async function payAndDeliver(csId: string, slipThroughExpired = false) {
+      const session = stripe.markPaid(csId, { slipThroughExpired })
       const ev = signedEvent("checkout.session.completed", session)
       const res = await deliver(ev.payload, ev.header)
       return { res, ev }
@@ -1303,7 +1322,7 @@ medusaIntegrationTestRunner({
         expect((await currentSession(s.cartId)).id).toBe(s.ps.id)
         expect(stripe.mustGet(s.csId).status).toBe("expired")
 
-        const { res } = await payAndDeliver(s.csId)
+        const { res } = await payAndDeliver(s.csId, true)
         expect(res.status).toBe(200)
         await new Promise((r) => setTimeout(r, 1500))
         expect(await ordersForCart(container, s.cartId)).toHaveLength(0)

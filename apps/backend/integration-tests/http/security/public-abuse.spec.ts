@@ -16,6 +16,7 @@ process.env.TRUSTED_PROXY_HOPS = "1"
 jest.setTimeout(240 * 1000)
 
 const LIMIT_ENV = [
+  "CUSTOMER_ACCOUNTS_ENABLED",
   "STORE_CART_CREATE_RATE_LIMIT",
   "STORE_CART_WRITE_RATE_LIMIT",
   "STORE_PROMOTION_RATE_LIMIT",
@@ -184,7 +185,31 @@ medusaIntegrationTestRunner({
       expect((await login(`c-${Date.now()}@example.test`, ip)).status).toBe(429)
     })
 
+    it("refuses customer accounts by default: no register oracle, no address squatting (B182-01, D-016)", async () => {
+      const email = `squat-${Date.now()}@example.test`
+      const calls = [
+        ["/auth/customer/emailpass/register", { email, password: "pw-x" }],
+        ["/auth/customer/emailpass", { email, password: "pw-x" }],
+        ["/auth/customer/emailpass/reset-password", { identifier: email }],
+        ["/store/customers", { email }],
+      ] as const
+      for (const [path, body] of calls) {
+        const r = await post(path, body)
+        expect([path, r.status]).toEqual([path, 404])
+      }
+      // A second register of the same address answers the same: nothing was
+      // created, and a taken address cannot be told apart from a free one.
+      const again = await post("/auth/customer/emailpass/register", {
+        email,
+        password: "pw-x",
+      })
+      expect(again.status).toBe(404)
+    })
+
     it("limits password reset requests per IP and failed registrations per account", async () => {
+      // Customer accounts are off by default (B182-01); these limits must
+      // still hold the day they are switched on.
+      process.env.CUSTOMER_ACCOUNTS_ENABLED = "true"
       process.env.AUTH_IP_RATE_LIMIT = "1"
       const ip = nextIp()
       const email = `guest-${Date.now()}@example.test`
@@ -210,6 +235,7 @@ medusaIntegrationTestRunner({
       expect((await register()).status).toBe(200)
       expect((await register()).status).toBe(401)
       expect((await register()).status).toBe(429)
+      delete process.env.CUSTOMER_ACCOUNTS_ENABLED
     })
 
     it("contact form: refuses zero-width and look-alike address twins (SEC-0915-65)", async () => {

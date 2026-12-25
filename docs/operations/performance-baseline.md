@@ -44,6 +44,24 @@ Reading the numbers:
 - Checkout submit to Stripe page is a browser measurement. It includes the backend start call (about 315 ms), the redirect and loading Stripe's hosted page from the internet, so most of it is Stripe's page weight, not ours.
 - `/` (2.7 ms TTFB, 36 ms load) is the market chooser, not a shop page.
 
+## Local re-measure, 2026-12-19 (FINAL-05, B185-07)
+Local cloud container (4 vCPU shared), production backend build, `seed:demo`, Postgres 16 and Redis on the same machine, one store key. Not CI numbers; use for relative regression only.
+
+API samples (`e2e/perf.spec.ts` catalogue, product, cart test, n=10, plain fetch): catalogue list p50 10.4 ms / p95 101.7; product by handle 8.9 / 57.9; cart create 87.6 / 186.3; cart add line 187.8 / 246.8. Page TTFB and load tests were NOT run (no storefront build or Playwright browser in this container).
+
+Read load, autocannon@8, 15 s per level, errors 0, non-2xx 0, timeouts 0 at every level:
+
+| Target | c | req/s | p50 ms | p97.5 ms | p99 ms |
+|---|---|---|---|---|---|
+| GET /store/products?limit=50 | 10 | 298 | 32 | 49 | 57 |
+| | 50 | 311 | 155 | 204 | 227 |
+| | 100 | 319 | 306 | 397 | 418 |
+| GET /store/regions | 10 | 261 | 35 | 56 | 60 |
+| | 50 | 265 | 183 | 239 | 247 |
+| | 100 | 242 | 403 | 494 | 498 |
+
+Throughput is flat from c=10 to c=100 and latency grows with connections: one saturated process, no errors. Compare [load-test-reads.md](load-test-reads.md) (products 20 req/s at c=100 before the store read cache). The load tool shares CPU with the server.
+
 ## Actions minutes
 The private repo on GitHub Free has about 2,000 Linux minutes a month ([ci-cd](../engineering/ci-cd.md)). Measured from the job timestamps of run [45880990616](https://github.com/nicklasdiener009-debug/autocommerce-ai/actions/runs/45880990616). GitHub bills each job rounded up to the whole minute.
 

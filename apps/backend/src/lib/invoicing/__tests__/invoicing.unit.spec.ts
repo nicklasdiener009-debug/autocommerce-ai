@@ -15,7 +15,7 @@ import {
   returnedByRate,
   type OrderFacts,
 } from "../document"
-import { COPY, layoutOf, renderPdf } from "../pdf"
+import { COPY, layoutOf, money, netUnitText, renderPdf } from "../pdf"
 import { sellerFromEnv } from "../seller"
 import { renderOrderConfirmation } from "../../../modules/notifications/templates"
 
@@ -291,6 +291,25 @@ describe("pdf", () => {
     expect(de.vatRows[0][0]).toBe("21 %")
   })
 
+  it("shows the unit price exclusive of VAT (VAT Directive art. 226(8))", () => {
+    const nl = layoutOf(buildInvoiceDocument(facts(), SELLER), head)
+    expect(nl.head).toEqual([
+      "Omschrijving",
+      "Aantal",
+      "Prijs excl. btw",
+      "Prijs incl. btw",
+      "btw %",
+      "Bedrag incl. btw",
+    ])
+    // Net unit price is display-only and printed to 4 decimals (B176-08): 60,50 incl. 21 % = 50,00; 9,95 incl. 21 % = 8,2231.
+    expect(nl.lines[0][2]).toBe(netUnitText(6_050, 2100, "EUR", "nl-NL"))
+    expect(nl.lines[0][3]).toBe(money(6_050, "EUR", "nl-NL"))
+    expect(nl.lines[nl.lines.length - 1][2]).toBe(
+      netUnitText(995, 2100, "EUR", "nl-NL")
+    )
+    for (const r of nl.lines) expect(r).toHaveLength(nl.head.length)
+  })
+
   it("words a credit note and its reference", () => {
     const inv = buildInvoiceDocument(facts({ locale: "de-DE" }), SELLER)
     const cn = buildCreditNoteDocument(
@@ -302,7 +321,9 @@ describe("pdf", () => {
       number_text: "CN-000001",
       issued_at: head.issued_at,
     })
-    expect(l.title).toBe("Gutschrift")
+    // B162-05: "Gutschrift" is the German VAT term for self-billing.
+    expect(l.title).toBe("Rechnungskorrektur")
+    expect(l.head[2]).toBe("Preis exkl. MwSt.")
     expect(
       l.meta.some(
         ([k, v]) => k === "Zur Rechnung" && v.startsWith("INV-000001")

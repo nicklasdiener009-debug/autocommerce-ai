@@ -1,7 +1,9 @@
+import { randomBytes } from "node:crypto"
 import type { ParsedFeed } from "./parse"
 import { gpsrRequired } from "../../../lib/product-safety"
 import {
   AMOUNT,
+  BASE_LOCALE,
   feedEnvelopeSchema,
   LIMITS,
   LOCAL_IMAGE,
@@ -30,7 +32,7 @@ export { SUPPLIER_SOURCE_PREFIX }
 export type ValidProduct = {
   index: number
   product: FeedProduct
-  /** Feed handle or the default `imp-<source>-<external id slug>`. */
+  /** Feed handle or the default `<title slug>-<random suffix>` (B127-07). */
   handle: string
 }
 
@@ -60,12 +62,52 @@ export function parseImageHosts(value: string | undefined): string[] {
     .filter((h) => /^[a-z0-9.-]+$/.test(h))
 }
 
-export function defaultHandle(sourceId: string, externalId: string): string {
+/**
+ * The handle an import used to give a product without a feed handle:
+ * `imp-<source>-<supplier id slug>`. It put the supplier id in the public
+ * URL (IR-W2-118 M1). Kept only so the handle migration can recognise it.
+ */
+export function legacyDefaultHandle(
+  sourceId: string,
+  externalId: string
+): string {
   const slug = externalId
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "")
   return `imp-${sourceId}-${slug}`.slice(0, 100).replace(/-+$/, "")
+}
+
+const TITLE_SLUG_MAX = 60
+
+/** A URL slug of a product title (German umlauts transliterated). */
+export function titleSlug(title: string): string {
+  const slug = title
+    .replace(/ß/g, "ss")
+    .replace(/[äÄ]/g, "ae")
+    .replace(/[öÖ]/g, "oe")
+    .replace(/[üÜ]/g, "ue")
+    .normalize("NFKD")
+    .replace(/\p{M}+/gu, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, TITLE_SLUG_MAX)
+    .replace(/-+$/, "")
+  return slug || "product"
+}
+
+/**
+ * Default handle of a new product without a feed handle (B127-07): the title
+ * slug and a random 8-hex suffix. Nothing in it is derived from the source
+ * or the supplier id, so it cannot be mapped back to the supplier. The
+ * handle is set on create only, so the suffix stays stable afterwards.
+ */
+export function defaultHandle(
+  title: string,
+  suffix: string = randomBytes(4).toString("hex")
+): string {
+  return `${titleSlug(title)}-${suffix}`
 }
 
 export function imageError(url: string, hosts: string[]): string | null {
@@ -273,7 +315,7 @@ export function validateFeed(
     valid.push({
       index: item.index,
       product: p,
-      handle: p.handle ?? defaultHandle(source.id, p.external_id),
+      handle: p.handle ?? defaultHandle(p.content[BASE_LOCALE].title),
     })
   }
 
