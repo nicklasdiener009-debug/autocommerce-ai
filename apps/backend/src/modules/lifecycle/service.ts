@@ -104,7 +104,9 @@ export type AdminUserResolver = {
 
 /** The parts of Medusa's `auth_context` a decision needs. */
 export type AuthContextLike =
-  { actor_type?: string; actor_id?: string } | null | undefined
+  | { actor_type?: string; actor_id?: string }
+  | null
+  | undefined
 
 const ID = /^[A-Za-z0-9_-]{1,128}$/
 const TEXT_MAX = 256
@@ -538,7 +540,8 @@ class LifecycleModuleService extends MedusaService({
       `select * from "approval" where "id" = ? and "deleted_at" is null`,
       [id]
     )
-    if (!rows[0]) throw new LifecycleError("not_found", 404, "approval not found")
+    if (!rows[0])
+      throw new LifecycleError("not_found", 404, "approval not found")
     const row = toApproval(rows[0])
     const by = requesterOf(rows[0].requested_by)
     if (!(by?.actor_type === "admin" && by.actor_id === user_id))

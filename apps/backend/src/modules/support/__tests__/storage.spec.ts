@@ -443,7 +443,13 @@ moduleIntegrationTestRunner<SupportModuleService>({
           }
           delete process.env.AC_SELF_CONFIRM_COOLING_MINUTES
           // concurrent self-confirms: exactly one wins, then replay is refused
-          const { message } = await service.addDraft(A, c.id, draft(), [], admin)
+          const { message } = await service.addDraft(
+            A,
+            c.id,
+            draft(),
+            [],
+            admin
+          )
           await sql(
             `update "support_message" set "created_at" = now() - interval '11 minutes' where "id" = ?`,
             [message.id]
@@ -455,7 +461,9 @@ moduleIntegrationTestRunner<SupportModuleService>({
               })
             )
           )
-          expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1)
+          expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(
+            1
+          )
           await expect(
             service.approveDraft(A, c.id, message.id, admin.id, {
               self_confirmed: true,
@@ -469,7 +477,13 @@ moduleIntegrationTestRunner<SupportModuleService>({
           // a rejected draft cannot be self-confirmed afterwards
           const rejected = (await service.addDraft(A, c.id, draft(), [], admin))
             .message
-          await service.rejectDraft(A, c.id, rejected.id, "inaccurate", "user_2")
+          await service.rejectDraft(
+            A,
+            c.id,
+            rejected.id,
+            "inaccurate",
+            "user_2"
+          )
           await sql(
             `update "support_message" set "created_at" = now() - interval '11 minutes' where "id" = ?`,
             [rejected.id]

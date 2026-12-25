@@ -62,9 +62,17 @@ moduleIntegrationTestRunner<LifecycleModuleService>({
 
     describe("own lifecycle approvals (B183-08)", () => {
       it("the owner approves an agent's request in one step", async () => {
-        const a = await request({ actor_type: "agent", actor_id: "apk_research" })
+        const a = await request({
+          actor_type: "agent",
+          actor_id: "apk_research",
+        })
         await expect(
-          service.decideApproval(a.id, { decision: "approved" }, as(OWNER), users)
+          service.decideApproval(
+            a.id,
+            { decision: "approved" },
+            as(OWNER),
+            users
+          )
         ).resolves.toMatchObject({ decision: "approved", decided_by: OWNER })
       })
 
@@ -73,7 +81,12 @@ moduleIntegrationTestRunner<LifecycleModuleService>({
         await backdate(a.id, 60)
         expect(
           await failure(
-            service.decideApproval(a.id, { decision: "approved" }, as(OWNER), users)
+            service.decideApproval(
+              a.id,
+              { decision: "approved" },
+              as(OWNER),
+              users
+            )
           )
         ).toMatchObject({ code: "owner_request_needs_confirm", status: 409 })
         expect(await decision(a.id)).toBe("pending")
@@ -91,7 +104,12 @@ moduleIntegrationTestRunner<LifecycleModuleService>({
         // rejecting one's own request stays possible (a safe step)
         const b = await request({ actor_type: "admin", actor_id: OWNER })
         await expect(
-          service.decideApproval(b.id, { decision: "rejected" }, as(OWNER), users)
+          service.decideApproval(
+            b.id,
+            { decision: "rejected" },
+            as(OWNER),
+            users
+          )
         ).resolves.toMatchObject({ decision: "rejected" })
       })
 
@@ -99,7 +117,12 @@ moduleIntegrationTestRunner<LifecycleModuleService>({
         const a = await request({ actor_type: "agent", actor_id: OWNER })
         expect(
           await failure(
-            service.decideApproval(a.id, { decision: "approved" }, as(OWNER), users)
+            service.decideApproval(
+              a.id,
+              { decision: "approved" },
+              as(OWNER),
+              users
+            )
           )
         ).toMatchObject({ code: "self_approval_forbidden", status: 403 })
         // and the confirm path is only for an admin's own request
@@ -121,7 +144,12 @@ moduleIntegrationTestRunner<LifecycleModuleService>({
         ]) {
           expect(
             await failure(
-              service.decideApproval(a.id, { decision: "approved" }, auth, users)
+              service.decideApproval(
+                a.id,
+                { decision: "approved" },
+                auth,
+                users
+              )
             )
           ).toMatchObject({ status: 403 })
           expect(
@@ -139,7 +167,10 @@ moduleIntegrationTestRunner<LifecycleModuleService>({
       })
 
       it("own request: phrase, 15 minute delay and requester only", async () => {
-        const a = await request({ actor_type: "admin", actor_id: OWNER }, "publication")
+        const a = await request(
+          { actor_type: "admin", actor_id: OWNER },
+          "publication"
+        )
         const confirm = (phrase: string, who = OWNER) =>
           service.confirmOwnApproval(a.id, { phrase }, as(who), users)
         expect(await failure(confirm("APPROVE PUBLICATION"))).toMatchObject({
@@ -151,14 +182,18 @@ moduleIntegrationTestRunner<LifecycleModuleService>({
           code: "cooling_off_active",
         })
         await backdate(a.id, 16)
-        for (const wrong of ["APPROVE LAUNCH", "approve publication", "APPROVE PUBLICATION "])
+        for (const wrong of [
+          "APPROVE LAUNCH",
+          "approve publication",
+          "APPROVE PUBLICATION ",
+        ])
           expect(await failure(confirm(wrong))).toMatchObject({
             code: "confirmation_phrase_mismatch",
             status: 400,
           })
-        expect(await failure(confirm("APPROVE PUBLICATION", OTHER))).toMatchObject(
-          { code: "not_own_request", status: 403 }
-        )
+        expect(
+          await failure(confirm("APPROVE PUBLICATION", OTHER))
+        ).toMatchObject({ code: "not_own_request", status: 403 })
         expect(await decision(a.id)).toBe("pending")
         await expect(confirm("APPROVE PUBLICATION")).resolves.toMatchObject({
           decision: "approved",

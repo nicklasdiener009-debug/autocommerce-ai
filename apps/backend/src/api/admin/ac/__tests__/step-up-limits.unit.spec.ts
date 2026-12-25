@@ -26,7 +26,8 @@ function harness(email: string, ip: string) {
       if (k === Modules.AUTH) return { authenticate }
       if (k === "admin_audit")
         return { createAdminAudits: async (r: any) => audits.push(r) }
-      if (k === ContainerRegistrationKeys.LOGGER) return { warn: () => undefined }
+      if (k === ContainerRegistrationKeys.LOGGER)
+        return { warn: () => undefined }
       throw new Error(`unexpected ${k}`)
     },
   }
@@ -142,9 +143,15 @@ describe("step-up behind the login brute-force protection (IR-W2-221)", () => {
   it("counts every attempt against the per-IP auth limit", async () => {
     process.env.AUTH_IP_RATE_LIMIT = "2"
     const ip = "192.0.2.50"
-    expect((await checkStepUp(harness(fresh(), ip).req, subject, PASSWORD)).ok).toBe(true)
-    expect((await checkStepUp(harness(fresh(), ip).req, subject, PASSWORD)).ok).toBe(true)
-    expect(await checkStepUp(harness(fresh(), ip).req, subject, PASSWORD)).toMatchObject({
+    expect(
+      (await checkStepUp(harness(fresh(), ip).req, subject, PASSWORD)).ok
+    ).toBe(true)
+    expect(
+      (await checkStepUp(harness(fresh(), ip).req, subject, PASSWORD)).ok
+    ).toBe(true)
+    expect(
+      await checkStepUp(harness(fresh(), ip).req, subject, PASSWORD)
+    ).toMatchObject({
       status: 429,
     })
   })

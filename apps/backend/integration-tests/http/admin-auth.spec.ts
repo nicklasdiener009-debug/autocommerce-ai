@@ -289,12 +289,17 @@ medusaIntegrationTestRunner({
         },
         { secret: TEST_ENV.JWT_SECRET, expiresIn: "1d" }
       )
-      const s = await api.post("/auth/session", {}, { headers: bearer(jwt), ...ok })
+      const s = await api.post(
+        "/auth/session",
+        {},
+        { headers: bearer(jwt), ...ok }
+      )
       expect(s.status).toBe(200)
       const cookie = String(s.headers["set-cookie"] ?? "").split(";")[0]
       const keys = container.resolve(Modules.API_KEY)
       const secretCount = async () =>
-        (await keys.listApiKeys({ type: "secret", title: "laundering key" })).length
+        (await keys.listApiKeys({ type: "secret", title: "laundering key" }))
+          .length
 
       for (const headers of [{ cookie }, bearer(jwt)]) {
         // Medusa's own create route no longer mints secret keys at all.
@@ -312,13 +317,19 @@ medusaIntegrationTestRunner({
           { title: "laundering key" },
           { headers, ...ok }
         )
-        expect([none.status, none.data?.code]).toEqual([401, "step_up_required"])
+        expect([none.status, none.data?.code]).toEqual([
+          401,
+          "step_up_required",
+        ])
         const wrong = await api.post(
           "/admin/ac/api-keys",
           { title: "laundering key", password: "not-the-password" },
           { headers, ...ok }
         )
-        expect([wrong.status, wrong.data?.code]).toEqual([401, "step_up_failed"])
+        expect([wrong.status, wrong.data?.code]).toEqual([
+          401,
+          "step_up_failed",
+        ])
       }
       expect(await secretCount()).toBe(0)
 
@@ -391,7 +402,11 @@ medusaIntegrationTestRunner({
         },
         { secret: TEST_ENV.JWT_SECRET, expiresIn: "1d" }
       )
-      const s = await api.post("/auth/session", {}, { headers: bearer(jwt), ...ok })
+      const s = await api.post(
+        "/auth/session",
+        {},
+        { headers: bearer(jwt), ...ok }
+      )
       expect(s.status).toBe(200)
       const cookie = String(s.headers["set-cookie"] ?? "").split(";")[0]
       const users = container.resolve(Modules.USER)
@@ -415,13 +430,19 @@ medusaIntegrationTestRunner({
           { email: invited },
           { headers, ...ok }
         )
-        expect([none.status, none.data?.code]).toEqual([401, "step_up_required"])
+        expect([none.status, none.data?.code]).toEqual([
+          401,
+          "step_up_required",
+        ])
         const wrong = await api.post(
           "/admin/ac/invites",
           { email: invited, password: "not-the-password" },
           { headers, ...ok }
         )
-        expect([wrong.status, wrong.data?.code]).toEqual([401, "step_up_failed"])
+        expect([wrong.status, wrong.data?.code]).toEqual([
+          401,
+          "step_up_failed",
+        ])
       }
       expect(await inviteCount()).toBe(0)
 
@@ -480,7 +501,10 @@ medusaIntegrationTestRunner({
       const basic = {
         authorization: `Basic ${Buffer.from(`${key.token}:`).toString("base64")}`,
       }
-      for (const path of ["/admin/ac/invites", `/admin/ac/invites/${id}/resend`])
+      for (const path of [
+        "/admin/ac/invites",
+        `/admin/ac/invites/${id}/resend`,
+      ])
         expect([
           path,
           (
@@ -510,13 +534,23 @@ medusaIntegrationTestRunner({
         ).toBe(200)
       const users = container.resolve(Modules.USER)
       const me = await users.createUsers({ email: "reset-me@example.test" })
-      const other = await users.createUsers({ email: "reset-other@example.test" })
+      const other = await users.createUsers({
+        email: "reset-other@example.test",
+      })
       const t = token(me.id)
-      const s = await api.post("/auth/session", {}, { headers: bearer(t), ...ok })
+      const s = await api.post(
+        "/auth/session",
+        {},
+        { headers: bearer(t), ...ok }
+      )
       expect(s.status).toBe(200)
       const cookie = String(s.headers["set-cookie"] ?? "").split(";")[0]
       for (const headers of [{ cookie }, bearer(t)])
-        for (const id of [me.id, other.id, "user_01MISSING000000000000000000"]) {
+        for (const id of [
+          me.id,
+          other.id,
+          "user_01MISSING000000000000000000",
+        ]) {
           const r = await api.post(
             `/admin/users/${id}/reset-password`,
             {},

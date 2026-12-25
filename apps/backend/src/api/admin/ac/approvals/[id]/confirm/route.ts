@@ -8,7 +8,11 @@ import {
   parse,
   sendError,
 } from "../../../lifecycle/shared"
-import { recordSelfConfirm, stepUp, stepUpPassword } from "../../../self-confirm"
+import {
+  recordSelfConfirm,
+  stepUp,
+  stepUpPassword,
+} from "../../../self-confirm"
 
 type AuthedRequest = MedusaRequest & {
   auth_context?: { actor_id?: string; actor_type?: string }
@@ -66,7 +70,11 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
       auth,
       req.scope.resolve(Modules.USER)
     )
-    await recordSelfConfirm(req, { ...subject, actor_id: auth.actor_id, status: 200 })
+    await recordSelfConfirm(req, {
+      ...subject,
+      actor_id: auth.actor_id,
+      status: 200,
+    })
     res.json({ approval })
   } catch (e) {
     sendError(res, e)

@@ -17,7 +17,11 @@ describe("IR-W2-268 M1 secret API key creation needs step-up", () => {
     for (const type of ["secret", undefined, "other"]) {
       const res = resMock()
       const next = jest.fn()
-      refuseCoreSecretApiKeyCreate({ body: { title: "k", type } } as never, res, next)
+      refuseCoreSecretApiKeyCreate(
+        { body: { title: "k", type } } as never,
+        res,
+        next
+      )
       expect(next).not.toHaveBeenCalled()
       expect(res.status).toHaveBeenCalledWith(403)
       expect(res.json).toHaveBeenCalledWith(
@@ -67,7 +71,11 @@ describe("IR-W2-268 M1 secret API key creation needs step-up", () => {
   it("refuses core admin password resets (IR-W2-271 H1), wired on that route only", () => {
     const res = resMock()
     const next = jest.fn()
-    refuseCoreAdminPasswordReset({ params: { id: "user_1" } } as never, res, next)
+    refuseCoreAdminPasswordReset(
+      { params: { id: "user_1" } } as never,
+      res,
+      next
+    )
     expect(next).not.toHaveBeenCalled()
     expect(res.status).toHaveBeenCalledWith(403)
     expect(res.json).toHaveBeenCalledWith(

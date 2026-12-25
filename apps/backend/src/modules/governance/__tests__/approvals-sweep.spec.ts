@@ -87,7 +87,10 @@ moduleIntegrationTestRunner<GovernanceModuleService>({
         [minutes, id]
       )
 
-    const ownRequest = (rid: string, actor: typeof ADMIN | typeof AGENT = ADMIN) =>
+    const ownRequest = (
+      rid: string,
+      actor: typeof ADMIN | typeof AGENT = ADMIN
+    ) =>
       service.requestApproval(
         {
           action: "return.authorise",
