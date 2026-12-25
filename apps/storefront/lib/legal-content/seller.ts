@@ -61,7 +61,10 @@ export function readSeller(
   // the pages and the invoices showing different or missing seller data.
   if (out.address === PLACEHOLDER) {
     const street = clean(env.LEGAL_SELLER_STREET)
-    const city = [clean(env.LEGAL_SELLER_POSTAL_CODE), clean(env.LEGAL_SELLER_CITY)]
+    const city = [
+      clean(env.LEGAL_SELLER_POSTAL_CODE),
+      clean(env.LEGAL_SELLER_CITY),
+    ]
       .filter(Boolean)
       .join(" ")
     const composed = [street, city, clean(env.LEGAL_SELLER_COUNTRY)]

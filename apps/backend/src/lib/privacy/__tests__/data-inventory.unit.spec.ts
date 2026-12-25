@@ -104,7 +104,8 @@ describe("personal data inventory (GDPR Art. 30)", () => {
     const bad: string[] = []
     for (const e of entries) {
       const id = key(e.table, e.column)
-      if (!["migration", "medusa-core"].includes(e.source)) bad.push(`${id}: source`)
+      if (!["migration", "medusa-core"].includes(e.source))
+        bad.push(`${id}: source`)
       if (!e.data) bad.push(`${id}: data`)
       if (e.personal === "yes") {
         for (const f of ["purpose", "legal_basis", "retention", "recipients"]) {
@@ -122,10 +123,25 @@ describe("personal data inventory (GDPR Art. 30)", () => {
   })
 
   it("detects a new personal-looking column (self-test)", () => {
-    for (const c of ["email", "billing_email", "phone_number", "address_1", "name", "ip", "client_ip", "ip_hash"]) {
+    for (const c of [
+      "email",
+      "billing_email",
+      "phone_number",
+      "address_1",
+      "name",
+      "ip",
+      "client_ip",
+      "ip_hash",
+    ]) {
       expect(looksPersonal(c)).toBe(true)
     }
-    for (const c of ["id", "ship_date", "recipient_ref", "description", "tip"]) {
+    for (const c of [
+      "id",
+      "ship_date",
+      "recipient_ref",
+      "description",
+      "tip",
+    ]) {
       expect(looksPersonal(c)).toBe(false)
     }
   })

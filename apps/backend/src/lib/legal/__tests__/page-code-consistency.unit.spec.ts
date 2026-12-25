@@ -1,6 +1,9 @@
 import { join } from "node:path"
 import { SHIPPING_RATES } from "../../markets/shipping"
-import { DEFAULT_RETURN_POLICY, returnRefundCap } from "../../post-purchase/returns"
+import {
+  DEFAULT_RETURN_POLICY,
+  returnRefundCap,
+} from "../../post-purchase/returns"
 import { sellerFromEnv } from "../../invoicing/seller"
 
 /**
@@ -63,17 +66,17 @@ const WORDS: Record<Locale, { days: RegExp; shipTo: string }> = {
 
 describe.each(["nl", "de"] as const)("page vs code (%s)", (locale) => {
   it("withdrawal period on the withdrawal page is the statutory period", () => {
-    const days = [...page(locale, "withdrawal").matchAll(WORDS[locale].days)].map(
-      (m) => Number(m[1])
-    )
+    const days = [
+      ...page(locale, "withdrawal").matchAll(WORDS[locale].days),
+    ].map((m) => Number(m[1]))
     expect(days.length).toBeGreaterThan(0)
     expect(new Set(days)).toEqual(new Set([STATUTORY_WITHDRAWAL_DAYS]))
   })
 
   it("return window on terms and shipping pages equals the code's default window", () => {
     for (const slug of ["terms", "shipping"] as const) {
-      const days = [...page(locale, slug).matchAll(WORDS[locale].days)].map((m) =>
-        Number(m[1])
+      const days = [...page(locale, slug).matchAll(WORDS[locale].days)].map(
+        (m) => Number(m[1])
       )
       expect(days.length).toBeGreaterThan(0)
       for (const d of days) expect(d).toBe(DEFAULT_RETURN_POLICY.window_days)
@@ -108,11 +111,16 @@ describe.each(["nl", "de"] as const)("page vs code (%s)", (locale) => {
 
   it("says standard delivery is refunded on withdrawal, and the code refunds it on a full withdrawal", () => {
     const t = page(locale, "withdrawal")
-    expect(locale === "nl" ? /inclusief standaard leveringskosten/ : /Standardlieferkosten/).toEqual(
-      expect.any(RegExp)
-    )
     expect(
-      (locale === "nl" ? /inclusief standaard leveringskosten/ : /Standardlieferkosten/).test(t)
+      locale === "nl"
+        ? /inclusief standaard leveringskosten/
+        : /Standardlieferkosten/
+    ).toEqual(expect.any(RegExp))
+    expect(
+      (locale === "nl"
+        ? /inclusief standaard leveringskosten/
+        : /Standardlieferkosten/
+      ).test(t)
     ).toBe(true)
     const full = returnRefundCap({
       ordered: [{ order_line_id: "a", quantity: 1, total_minor: 2000 }],
@@ -125,7 +133,10 @@ describe.each(["nl", "de"] as const)("page vs code (%s)", (locale) => {
 
   it("refund deadline text is the statutory 14 days (no code constant exists)", () => {
     const t = page(locale, "withdrawal")
-    const re = locale === "nl" ? /uiterlijk 14 dagen na ontvangst van je herroeping/ : /binnen 14 Tagen ab Eingang deines Widerrufs/
+    const re =
+      locale === "nl"
+        ? /uiterlijk 14 dagen na ontvangst van je herroeping/
+        : /binnen 14 Tagen ab Eingang deines Widerrufs/
     expect(re.test(t)).toBe(true)
   })
 
@@ -155,9 +166,16 @@ describe.each(["nl", "de"] as const)("page vs code (%s)", (locale) => {
 
   it("states prices as VAT-inclusive", () => {
     const t = page(locale, "terms") + page(locale, "shipping")
-    expect(locale === "nl" ? /inclusief btw|incl\. btw/ : /einschließlich gesetzlicher Umsatzsteuer|inkl\. MwSt/).toBeInstanceOf(RegExp)
     expect(
-      (locale === "nl" ? /inclusief btw|incl\. btw/ : /einschließlich gesetzlicher Umsatzsteuer|inkl\. MwSt/).test(t)
+      locale === "nl"
+        ? /inclusief btw|incl\. btw/
+        : /einschließlich gesetzlicher Umsatzsteuer|inkl\. MwSt/
+    ).toBeInstanceOf(RegExp)
+    expect(
+      (locale === "nl"
+        ? /inclusief btw|incl\. btw/
+        : /einschließlich gesetzlicher Umsatzsteuer|inkl\. MwSt/
+      ).test(t)
     ).toBe(true)
   })
 })
@@ -180,7 +198,9 @@ describe("seller identity: one configuration feeds pages and invoices", () => {
     (locale) => {
       const inv = sellerFromEnv(INVOICE_ENV)
       expect(inv.complete).toBe(true)
-      const t = page(locale, "imprint", INVOICE_ENV) + page(locale, "terms", INVOICE_ENV)
+      const t =
+        page(locale, "imprint", INVOICE_ENV) +
+        page(locale, "terms", INVOICE_ENV)
       // Phone, KvK number and representative stay optional placeholders by design.
       expect(readSeller(INVOICE_ENV).incomplete).toBe(false)
       expect(t).toContain(INVOICE_ENV.LEGAL_SELLER_NAME)
@@ -195,7 +215,10 @@ describe("seller identity: one configuration feeds pages and invoices", () => {
   )
 
   it("page-specific variables still win over the invoice ones", () => {
-    const s = readSeller({ ...INVOICE_ENV, LEGAL_SELLER_ADDRESS: "Other 9, 9999 ZZ Elders" })
+    const s = readSeller({
+      ...INVOICE_ENV,
+      LEGAL_SELLER_ADDRESS: "Other 9, 9999 ZZ Elders",
+    })
     expect(s.address).toBe("Other 9, 9999 ZZ Elders")
   })
 })
