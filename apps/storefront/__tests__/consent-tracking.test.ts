@@ -43,7 +43,9 @@ describe("B184-04 no tracking before consent", () => {
 
   it("storefront code sets no cookie by hand beyond the server-side ones", () => {
     const hits = text
-      .filter(([f, t]) => !f.endsWith("cookies.ts") && /document\.cookie/.test(t))
+      .filter(
+        ([f, t]) => !f.endsWith("cookies.ts") && /document\.cookie/.test(t)
+      )
       .map(([f]) => f)
     expect(hits).toEqual([])
   })
