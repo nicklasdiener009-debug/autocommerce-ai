@@ -390,6 +390,91 @@ medusaIntegrationTestRunner({
       ).toEqual([])
     })
 
+    it("G2: erasure keeps the sent reply text but removes recipient name, e-mail, IBAN and phone", async () => {
+      const { email } = await seedCustomer("g2reply")
+      const support = container.resolve<SupportModuleService>(SUPPORT_MODULE)
+      const manual = await support.createCase(
+        store,
+        {
+          market: "nl",
+          language: "en",
+          channel: "email",
+          body: `Synthetic question from ${email}`,
+          sender_email: email,
+        },
+        { type: "admin", id: "user_e2e" }
+      )
+      const sentBody = `Dear Ada Synthetic,\nWe sent your parcel to ${email}. Refund goes to NL91ABNA0417164300, call +31 6 12345678 if needed.\nYour order is on its way.`
+      await pg().raw(
+        `insert into support_message (id, case_id, store_id, direction, body, language, created_by, approved_by, approved_at, created_at, updated_at)
+         values (?, ?, ?, 'outbound_approved', ?, 'en', 'user_e2e', 'user_e2e', now(), now(), now())`,
+        [`smsg_e2e_${Date.now()}`, manual.id, store, sentBody]
+      )
+      const created = await apost("", {
+        kind: "deletion",
+        email,
+        language: "en",
+        details: "Please erase (synthetic).",
+      })
+      const id = created.data.request.id
+      await apost(`/${id}/verify`, { order_ref: order.ref, token: order.token })
+      await apost(`/${id}/start`)
+      const done = await apost(`/${id}/complete`, {
+        resolution: "contact_data_erased",
+      })
+      expect(done.status).toBe(200)
+      const rows = (
+        await pg().raw(
+          `select "body", "direction" from support_message where case_id = ? and direction = 'outbound_approved'`,
+          [manual.id]
+        )
+      ).rows
+      expect(rows).toHaveLength(1)
+      const body: string = rows[0].body
+      // Text stays as the record of what was told to the customer.
+      expect(body).toContain("We sent your parcel to")
+      expect(body).toContain("Your order is on its way.")
+      for (const gone of [
+        "Ada Synthetic",
+        email,
+        "NL91ABNA0417164300",
+        "12345678",
+      ])
+        expect(body).not.toContain(gone)
+      expect(body).toContain("[name removed]")
+      // The whole database holds the address only in the legal order table.
+      expect(
+        (await tablesHolding(email)).filter((t) => !LEGAL_TABLES.has(t))
+      ).toEqual([])
+    })
+
+    it("G5: order e-mail is kept inside the 10-year fiscal period and anonymised after it; order and ledger stay", async () => {
+      const { email } = await seedCustomer("g5order")
+      const before = await ledgerRows()
+      const sweep = (now: Date) =>
+        runRetention(container, now, { DATA_RETENTION: "on" })
+      const emailNow = async () =>
+        (await container.resolve(Modules.ORDER).listOrders({ id: order.id }))[0]
+          .email
+      // Year 2036: cutoff is 1 Jan 2026, the order (Dec 2026) is still inside.
+      await sweep(new Date("2036-06-01T00:00:00Z"))
+      expect(await emailNow()).toBe(email)
+      // Year 2037: cutoff 1 Jan 2027, the order is past the 10-year period.
+      const res = await sweep(new Date("2037-01-02T00:00:00Z"))
+      expect(res!.order_emails_anonymised).toBeGreaterThan(0)
+      expect(await emailNow()).toBe("anonymised@anonymised.invalid")
+      const [kept] = await container
+        .resolve(Modules.ORDER)
+        .listOrders({ id: order.id }, { relations: ["items"] })
+      expect(kept.items).toHaveLength(1)
+      expect(await ledgerRows()).toEqual(before)
+      expect(await tablesHolding(email)).toEqual([])
+      // Idempotent: a second sweep anonymises nothing more.
+      expect(
+        (await sweep(new Date("2037-01-03T00:00:00Z")))!.order_emails_anonymised
+      ).toBe(0)
+    })
+
     it("retention job (DATA_RETENTION=on) erases old contacts and text; dry and off delete nothing; ledger and order untouched", async () => {
       const { email } = await seedCustomer("retain")
       const before = await ledgerRows()

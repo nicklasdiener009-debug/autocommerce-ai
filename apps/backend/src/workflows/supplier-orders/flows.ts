@@ -289,6 +289,7 @@ export async function submitSupplierOrder(
   await assertSupplierSubmissionAllowed(container, {
     order_id: order.order_id,
     store_id: input.store_id,
+    supplier_order: order,
   })
   const connector = resolveConnectors(container).byId(order.connector_id)
   if (!connector || connector.kind !== order.connector_kind) {
@@ -385,6 +386,7 @@ export async function submitSupplierOrder(
     await assertSupplierSubmissionAllowed(container, {
       order_id: order.order_id,
       store_id: input.store_id,
+      supplier_order: order,
     })
     const sent = await service.markSent({
       submission_id: submission.id,

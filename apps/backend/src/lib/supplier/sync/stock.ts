@@ -30,7 +30,9 @@ import {
   DEFAULT_STOCK_MAX_AGE_MINUTES,
   SyncError,
   type InventoryVariant,
+  type LevelLower,
   type LevelWrite,
+  loweredLevel,
   type OfferCommit,
   type OfferPatch,
   type OfferRow,
@@ -271,7 +273,8 @@ export function createStockSync(deps: StockSyncDeps): StockSync & {
   acknowledgeHold(id: string, actor: string): Promise<StockHoldRow>
   degradeForOutage(
     supplierId: SupplierId,
-    policy: Pick<OutagePolicy, "stock_mode" | "margin_pct">
+    policy: Pick<OutagePolicy, "stock_mode" | "margin_pct">,
+    guard?: DegradeGuard
   ): Promise<number>
 } {
   const now = deps.now ?? (() => new Date())
@@ -715,7 +718,8 @@ export function createStockSync(deps: StockSyncDeps): StockSync & {
    */
   async function degradeForOutage(
     supplierId: SupplierId,
-    policy: Pick<OutagePolicy, "stock_mode" | "margin_pct">
+    policy: Pick<OutagePolicy, "stock_mode" | "margin_pct">,
+    guard: DegradeGuard = {}
   ): Promise<number> {
     const supplier = await deps.suppliers.getSupplier(supplierId)
     if (!supplier)
@@ -723,34 +727,59 @@ export function createStockSync(deps: StockSyncDeps): StockSync & {
     const offers = (
       await deps.store.listObservedBefore(supplierId, "stock", END_OF_TIME)
     ).filter((o) => o.variant_id !== null && wasInStock(o))
-    if (!offers.length) return 0
+    let lowered = 0
+    // Batches bound the time between the caller's lease check and the writes
+    // of each batch (IR-W2-217 L1).
+    for (let i = 0; i < offers.length; i += DEGRADE_BATCH) {
+      lowered += await degradeBatch(
+        supplierId,
+        offers.slice(i, i + DEGRADE_BATCH),
+        policy,
+        guard
+      )
+    }
+    if (lowered)
+      deps.logger?.warn("supplier_stock_degraded", {
+        supplier: supplierId,
+        offers: lowered,
+        mode: policy.stock_mode,
+      })
+    return lowered
+  }
+
+  async function degradeBatch(
+    supplierId: SupplierId,
+    offers: OfferRow[],
+    policy: Pick<OutagePolicy, "stock_mode" | "margin_pct">,
+    guard: DegradeGuard
+  ): Promise<number> {
     const variants = await deps.inventory.loadVariants([
       ...new Set(offers.map((o) => o.variant_id!)),
     ])
-    const decisions: { writes: LevelWrite[]; patch: OfferPatch | null }[] = []
+    const decisions: { lowers: LevelLower[]; patch: OfferPatch | null }[] = []
     for (const o of offers) {
       const variant = variants.get(o.variant_id!)
       if (!variant || !ownedBySupplier(supplierId, variant.product_external_id))
         continue
       const target = degradedLevel(o.stock_quantity, policy)
-      const writes: LevelWrite[] = []
+      const lowers: LevelLower[] = []
       for (const item of variant.items) {
         if (item.level === null) continue
-        const floor = Math.max(target, item.reserved ?? 0)
-        if (item.level > floor)
-          writes.push({
-            inventory_item_id: item.inventory_item_id,
-            quantity: floor,
-            create: false,
-          })
+        // A hint only: lowerLevels decides again on the current level and
+        // reservation under Medusa's item lock (IR-W2-217 L2).
+        if (loweredLevel(item.level, item.reserved ?? 0, target) !== null)
+          lowers.push({ inventory_item_id: item.inventory_item_id, target })
       }
-      if (!writes.length && o.stock_stale) continue
+      if (!lowers.length && o.stock_stale) continue
       decisions.push({
-        writes,
+        lowers,
         patch: o.stock_stale ? null : { id: o.id, stock_stale: true },
       })
     }
-    const failed = await writeLevelsIsolated(deps, decisions)
+    if (!decisions.length) return 0
+    // Throws when the stock run lease is lost: nothing of this batch is written.
+    await guard.beforeWrite?.()
+    const failed = await lowerLevelsIsolated(deps, decisions)
     const ok = decisions.filter((_, i) => !failed.has(i))
     await commitIsolated(
       deps.store,
@@ -759,14 +788,7 @@ export function createStockSync(deps: StockSyncDeps): StockSync & {
         .map((d) => ({ ...EMPTY_COMMIT(), offers: [d.patch!] })),
       deps.logger
     )
-    const lowered = ok.filter((d) => d.writes.length).length
-    if (lowered)
-      deps.logger?.warn("supplier_stock_degraded", {
-        supplier: supplierId,
-        offers: lowered,
-        mode: policy.stock_mode,
-      })
-    return lowered
+    return ok.filter((d) => d.lowers.length).length
   }
 
   /** Admin acknowledgement of a held feed: the next identical feed applies. */
@@ -818,6 +840,39 @@ function restoreWrites(
       })
   }
   return writes
+}
+
+/** Offers per degrade batch: one lease check and one read/write each. */
+export const DEGRADE_BATCH = 200
+
+/** Called before each batch writes; throws to stop (lease lost). */
+export type DegradeGuard = { beforeWrite?: () => Promise<void> }
+
+/** Like writeLevelsIsolated, for the outage degrade's lowerLevels. */
+async function lowerLevelsIsolated(
+  deps: StockSyncDeps,
+  decisions: { lowers: LevelLower[] }[]
+): Promise<Set<number>> {
+  const failed = new Set<number>()
+  const all = decisions.flatMap((d) => d.lowers)
+  if (!all.length) return failed
+  try {
+    await deps.inventory.lowerLevels(all)
+    return failed
+  } catch {
+    deps.logger?.warn("supplier_stock_batch_write_failed", {
+      writes: all.length,
+    })
+  }
+  for (let i = 0; i < decisions.length; i++) {
+    if (!decisions[i].lowers.length) continue
+    try {
+      await deps.inventory.lowerLevels(decisions[i].lowers)
+    } catch {
+      failed.add(i)
+    }
+  }
+  return failed
 }
 
 async function writeLevelsIsolated(

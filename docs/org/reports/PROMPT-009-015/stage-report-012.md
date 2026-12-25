@@ -1,9 +1,9 @@
-# Completion report — Stage 012: Pricing and profitability (DRAFT)
+# Completion report — Stage 012: Pricing and profitability
 
-Status: draft, not accepted
+Status: accepted in test mode 2026-12-19 (FINAL-08, P012-08), leftovers listed in the acceptance section
 Owner: CEO
 
-Draft prepared 2026-12-12 for the lead's final acceptance (AG-0915-STAGE). Evidence classes used below: **agent-reported**, **independently reproduced**, **not tested**. Nothing in this draft is independently reproduced unless a line says so; reviewer verdicts are static reviews and are named as such. State: see the update section below (main a07c809, wave 2a merged).
+Prepared 2026-12-12 as a draft and accepted on 2026-12-19 from the evidence in the acceptance section at the end. The body below is the 2026-12-12 text with its own state updates; where it conflicts with the acceptance section, the acceptance section wins. Evidence classes: **independently reproduced**, **agent-reported** (worker gates, reviewed by an opus diff review), **not tested** (named). Everything runs in TEST MODE: nothing is live and no price was changed on a real store.
 
 1. **Assignment:** PROMPT-012: pure pricing and profitability formulas, currency and markets, price proposals, governed apply, rollback (AG-012-01, 02, 02d, 03).
 
@@ -37,7 +37,7 @@ Draft prepared 2026-12-12 for the lead's final acceptance (AG-0915-STAGE). Evide
 
 13. **Recommended next steps:** merge wave 2b and 2c under D-019 with green CI on the exact head; close the open items; re-measure support on blind set 8 after round 6; keep every live switch off until the owner approves.
 
-14. **Git branch and commit reference:** claude/prompt-009-015-stage-reports (draft). Branches: task/AG-012-01 d79fabd, 012-02 99684aa, 012-02d 3436a77. Reviews: IR-W2-03, 16, 26.
+14. **Git branch and commit reference:** claude/prompt-009-015-stage-reports. Branches: task/AG-012-01 d79fabd, 012-02 99684aa, 012-02d 3436a77. Reviews: IR-W2-03, 16, 26.
 
 ## State update 2026-12-12 05:40Z (B49)
 Evidence: branch@sha, review file in the project reviews folder (IR-/SEC-), or the lead handover 2026-12-12T0515Z. All of it is **agent-reported or static review**; nothing here is independently reproduced.
@@ -54,3 +54,26 @@ Evidence: branch@sha, review file in the project reviews folder (IR-/SEC-), or t
 ## Change log
 - 2026-12-12 Draft created (B17); no rule changed.
 - 2026-12-12 Refreshed (B49): state update section added; stale 'not merged' claims corrected.
+
+## Final acceptance 2026-12-19 (FINAL-08, P012-08)
+**Verdict: ACCEPTED IN TEST MODE, with leftovers.** Rows: P012-06, P012-07, P012-08 (this report). Main at the time of writing: bb96b34a; the FINAL-03 work is on PR 212 (task/FINAL-03-pricing-hold, head c471983a), not merged. Self-review against repository evidence, not financial advice.
+
+| Evidence | Result | Class |
+|---|---|---|
+| Formulas, proposals, governed apply, rollback on main | PR 98 and PR 120 (d302af52, IR-W2-103 and IR-W2-171 ACCEPT); IR-W2-03/16/26/77/86 | agent-reported + opus review |
+| P012-06 / P012-07 first review (before the fix) | CHANGES: experiment design held only name, metric, arms (7 of 8 required elements missing); no refund-rate or shipping-cost alerts; missing-cost alerts only for variants with a proposal (reports-0915/FINAL-03-review-P012-06-07.md, read-only code review, `alerts.unit.spec.ts` 7/7) | independently reproduced (code read) |
+| P012-06 gap closed | experiment design now requires hypothesis, fixed target population list, bounded period (max 90 days, covers min days), guardrails, minimum evidence, distinct stopping conditions, outcome analysis; start still answers 403 decision_required, no running state (c471983a; rules.unit.spec +14) | agent-reported |
+| P012-07 gaps closed | refund_rate_high (>= 15% of orders with >= 20 orders in 30 days, high at >= 30%), shipping_cost_changed (mean per line moves >= 15% between two 30-day windows, >= 5 lines each), missing-cost alerts also for priced variants without a proposal; recommend only, no automatic action | agent-reported + opus review |
+| Margin-floor hold (B182-04 gap) | a variant with an open margin_below_minimum or cost_data_missing alert is not purchasable: cart add and cart create 409 product_not_available, quantity raise 409, checkout start item_unavailable; fails closed; per store (two-store HTTP test); released when the alert run resolves the alert; ops exception stays open for a person | agent-reported + opus review |
+| Review of the final head | IR-W2-273 (opus, c471983a): ACCEPT, H0 M0 L5; thresholds 15%/15% confirmed. Worker gates: unit 5054 pass, HTTP two-store + checkout 55 pass, pricing/floor/authz HTTP and module tests ok, tsc and lint ok. Reviewer did not re-run tests | agent-reported + opus review |
+
+Leftovers (not closed by this acceptance):
+- IR-W2-273 names no hunks of the experiment design fields (the 2 commits were read as src hunks, tests skimmed); the P012-06 closure above rests on the worker's tests and the first review's list of missing fields. A short diff review of rules.ts experiment hunks is recommended before merge.
+- First run of the alert pass opens one high-severity ops exception per priced variant and region on a launched catalogue (IR-W2-273 L1): expect a burst after the first run.
+- A payment already in flight when a hold appears still completes through the webhook (accepted, in the capsule docs/org/capsules/pricing_floor.md).
+- Refund-rate alerts lag refunds (IR-W2-273 L3). Market-specific consumer pricing rule review and a deceptive-pricing check (first review M1, M2) are process items for the owner before any real experiment; experiments cannot start without an admin decision.
+- PR 212 is not merged: acceptance applies to head c471983a. Rollback exemption from stale-data checks (IR-W2-03 L5) remains a lead decision. Wave 2 items B14 (F4, F5, F9) are as listed in the older sections above.
+- No real price was changed; prices are test-mode only.
+
+Draft markers: removed from the title and status of this report. The older state-update sections above stay as history.
+- 2026-12-19 Accepted in test mode (FINAL-08, P012-08): draft markers removed, acceptance section added.

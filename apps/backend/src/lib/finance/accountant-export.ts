@@ -2,15 +2,20 @@ import { MedusaError } from "@medusajs/framework/utils"
 import { bigSum, toSafe } from "./bigsum"
 import { csvInteger, csvText, entriesCsv } from "./csv"
 import type { LedgerEntry } from "./types"
+import {
+  ossFlagForDispatch,
+  type DropshipTransport,
+  type VatScheme,
+} from "../invoicing/vat-scheme"
 
 /**
  * Monthly accountant export (B135-01). Pure: ledger entries in, a set of CSV
  * files out. Money stays integer minor units. Entries carry ids, codes and
  * amounts only, so no personal data is exported. Invoices, credit notes and
  * VAT by country are built from the issued invoicing documents (B157-07,
- * read-only); credit notes carry negative amounts. OSS is not modelled on the
- * documents (tax follows the destination region), so the oss columns are
- * "review" for a buyer country other than the seller's: an accountant decision.
+ * read-only); credit notes carry negative amounts. The oss columns follow
+ * LEGAL_SELLER_VAT_SCHEME (lib/invoicing/vat-scheme.ts, B162-05); while the
+ * owner has not decided, a cross-border row is "review", never assumed.
  */
 export const MONTH = /^(\d{4})-(0[1-9]|1[0-2])$/
 
@@ -40,6 +45,11 @@ export type ExportDocument = {
   issued_at: string | Date
   currency: string
   gross_minor: number
+  /**
+   * B178-02: dispatch country per item line (lib/invoicing/dispatch.ts);
+   * absent = own stock, dispatched from the seller's country.
+   */
+  dispatch_countries?: (string | null)[]
   document: {
     net_minor: number
     vat_minor: number
@@ -59,7 +69,13 @@ export type ExportDocument = {
 const iso = (d: string | Date) => new Date(d).toISOString()
 const row = (cells: string[]) => cells.join(",") + "\r\n"
 
-function documentFiles(docs: readonly ExportDocument[], from: Date, to: Date) {
+function documentFiles(
+  docs: readonly ExportDocument[],
+  from: Date,
+  to: Date,
+  scheme: VatScheme | null,
+  transport: DropshipTransport | null
+) {
   const inPeriod = docs
     .filter((d) => {
       const t = new Date(d.issued_at)
@@ -104,9 +120,17 @@ function documentFiles(docs: readonly ExportDocument[], from: Date, to: Date) {
         ...amounts,
       ])
     const country = doc.buyer.country_code.toUpperCase()
-    const oss = country === doc.seller.country.toUpperCase() ? "no" : "review"
+    const oss = ossFlagForDispatch(
+      country,
+      doc.seller.country ?? "",
+      scheme,
+      d.dispatch_countries,
+      transport
+    )
     for (const g of doc.vat) {
-      const k = `${country}\u0000${g.rate_bp}\u0000${d.currency}`
+      // B178-02: the OSS flag is part of the key, so rows with different
+      // declaration routes are never summed into one.
+      const k = `${country}\u0000${g.rate_bp}\u0000${d.currency}\u0000${oss}`
       const cur = groups.get(k) ?? {
         country,
         rate_bp: g.rate_bp,
@@ -124,8 +148,8 @@ function documentFiles(docs: readonly ExportDocument[], from: Date, to: Date) {
   }
   let vat = header(VAT_COLUMNS)
   for (const g of [...groups.values()].sort((a, b) =>
-    `${a.country}${a.currency}${String(a.rate_bp).padStart(6, "0")}`.localeCompare(
-      `${b.country}${b.currency}${String(b.rate_bp).padStart(6, "0")}`
+    `${a.country}${a.currency}${String(a.rate_bp).padStart(6, "0")}${a.oss}`.localeCompare(
+      `${b.country}${b.currency}${String(b.rate_bp).padStart(6, "0")}${b.oss}`
     )
   ))
     vat += row([
@@ -136,7 +160,7 @@ function documentFiles(docs: readonly ExportDocument[], from: Date, to: Date) {
       g.vat.toString(),
       g.gross.toString(),
       g.oss,
-      g.oss === "review" ? csvText(g.country) : "",
+      g.oss === "no" ? "" : csvText(g.country),
     ])
   return { invoices, credits, vat, count: inPeriod.length }
 }
@@ -298,6 +322,10 @@ export function buildAccountantExport(input: {
   entries: readonly LedgerEntry[]
   /** Issued invoices and credit notes of the store (filtered to the month here). */
   documents?: readonly ExportDocument[]
+  /** LEGAL_SELLER_VAT_SCHEME (vat-scheme.ts); null = undecided. */
+  vat_scheme?: VatScheme | null
+  /** DROPSHIP_TRANSPORT_BY (vat-scheme.ts); null = undecided. */
+  dropship_transport?: DropshipTransport | null
 }): { files: ExportFiles; totals: Totals } {
   const { from, to } = monthRange(input.month)
   const entries = input.entries.filter(
@@ -314,7 +342,13 @@ export function buildAccountantExport(input: {
   const refunds = entries.filter((e) =>
     (REFUND_KINDS as readonly string[]).includes(e.kind)
   )
-  const docs = documentFiles(input.documents ?? [], from, to)
+  const docs = documentFiles(
+    input.documents ?? [],
+    from,
+    to,
+    input.vat_scheme ?? null,
+    input.dropship_transport ?? null
+  )
   const files: ExportFiles = {
     "entries.csv": entriesCsv(entries),
     "refunds.csv": entriesCsv(refunds),
@@ -331,7 +365,9 @@ export function buildAccountantExport(input: {
       `entries=${entries.length}`,
       `reconciled=${totals.reconciled}`,
       `documents=${docs.count}`,
-      "vat-by-country.csv: oss=review marks a buyer country other than the seller's; OSS treatment is an accountant decision",
+      `vat_scheme=${input.vat_scheme ?? "undecided"}`,
+      `dropship_transport=${input.dropship_transport ?? "undecided"}`,
+      "vat-by-country.csv: oss=no domestic, yes OSS Union scheme (member state of consumption in oss_member_state), not_registered cross-border without OSS (VAT owed in that country), review scheme undecided, non-EU, unknown dispatch country or dropship transport undecided, local_registration domestic supply in that country (goods dispatched there or supplier-carried dropship: VAT registration there, not OSS), import_review goods dispatched from outside the EU (import VAT or IOSS)",
     ].join("\r\n") + "\r\n"
   return { files, totals }
 }
