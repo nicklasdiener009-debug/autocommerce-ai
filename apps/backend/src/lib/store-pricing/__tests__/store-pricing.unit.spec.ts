@@ -216,7 +216,6 @@ describe("cart pricing hook", () => {
   )
 })
 
-
 /** FINAL-03 hold fakes: the store behind a channel and its held variants. */
 type HoldOpts = { held?: string[]; storeError?: boolean; noStore?: boolean }
 const holdScope = (graph: unknown, o: HoldOpts = {}) => ({
@@ -238,13 +237,15 @@ const holdScope = (graph: unknown, o: HoldOpts = {}) => ({
 })
 
 describe("requireVariantInCartChannel", () => {
-  function run(opts: {
-    params?: Record<string, string>
-    body: unknown
-    cartChannel?: string | null
-    keyChannels?: string[]
-    variants: { id: string; status: string; channels: string[] }[]
-  } & HoldOpts) {
+  function run(
+    opts: {
+      params?: Record<string, string>
+      body: unknown
+      cartChannel?: string | null
+      keyChannels?: string[]
+      variants: { id: string; status: string; channels: string[] }[]
+    } & HoldOpts
+  ) {
     const json = jest.fn()
     const res = { status: jest.fn(() => ({ json })) }
     const next = jest.fn()
@@ -341,7 +342,9 @@ describe("requireVariantInCartChannel", () => {
         fc.subarray(ids),
         async (items, held) => {
           const r = await run({
-            body: { items: items.map((variant_id) => ({ variant_id, quantity: 1 })) },
+            body: {
+              items: items.map((variant_id) => ({ variant_id, quantity: 1 })),
+            },
             keyChannels: ["sc_a"],
             variants: ids.map((id) => ({
               id,
@@ -416,13 +419,15 @@ describe("requireVariantInCartChannel", () => {
 })
 
 describe("requireLineProductAvailableOnRaise", () => {
-  function run(opts: {
-    quantity: unknown
-    cartChannel?: string | null
-    status?: string
-    channels?: string[]
-    lineQty?: number
-  } & HoldOpts) {
+  function run(
+    opts: {
+      quantity: unknown
+      cartChannel?: string | null
+      status?: string
+      channels?: string[]
+      lineQty?: number
+    } & HoldOpts
+  ) {
     const json = jest.fn()
     const res = { status: jest.fn(() => ({ json })) }
     const next = jest.fn()
