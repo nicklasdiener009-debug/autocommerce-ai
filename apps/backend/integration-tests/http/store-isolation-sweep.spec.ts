@@ -146,6 +146,7 @@ const GLOBAL_READS = new Set([
   "/admin/ac/overview",
   "/admin/ac/research/candidates",
   "/admin/ac/research/candidates/[id]",
+  "/admin/ac/research/finder", // B186-01: candidates + catalogue titles, base prices only, no store data
   "/admin/ac/research/reports",
   "/admin/ac/research/reports/[id]",
   "/admin/ac/store-registry",
