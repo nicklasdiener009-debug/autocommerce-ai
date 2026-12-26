@@ -4,6 +4,7 @@ import { execFileSync } from "node:child_process"
 import { join } from "node:path"
 import { expect } from "@playwright/test"
 import { BACKEND_URL } from "./env"
+import { diagFetch } from "./fetch-diagnostics"
 
 /** apps/backend, for the in-process store-link fixture. */
 const BACKEND_DIR = join(__dirname, "..", "..", "..", "backend")
@@ -14,7 +15,7 @@ export async function adminLogin(
   email: string,
   password: string
 ): Promise<AdminSession> {
-  const res = await fetch(`${BACKEND_URL}/auth/user/emailpass`, {
+  const res = await diagFetch(`${BACKEND_URL}/auth/user/emailpass`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ email, password }),
@@ -30,7 +31,7 @@ export async function adminFetch<T>(
   path: string,
   body?: unknown
 ): Promise<{ status: number; body: T }> {
-  const res = await fetch(`${BACKEND_URL}${path}`, {
+  const res = await diagFetch(`${BACKEND_URL}${path}`, {
     method,
     headers: {
       authorization: `Bearer ${session.token}`,
