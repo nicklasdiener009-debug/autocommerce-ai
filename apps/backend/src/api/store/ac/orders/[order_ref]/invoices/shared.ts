@@ -1,7 +1,6 @@
 import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
 import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
-import { ORDER_ACCESS_MODULE } from "../../../../../../modules/order-access"
-import type OrderAccessModuleService from "../../../../../../modules/order-access/service"
+import { resolveStoreOrderAccess } from "../../../order-status"
 import { statusFailIpLimiter, statusFailRefLimiter } from "../../../rate-limits"
 import {
   checkLimit,
@@ -10,7 +9,8 @@ import {
 } from "../../../../../../lib/rate-limit"
 
 /**
- * Same access rule as the order status route: x-ac-order-token, and an
+ * Same access rule as the order status route: x-ac-order-token in the
+ * publishable key's store (B184-01), and an
  * unknown ref, missing token or wrong token all give the same 404, counted by
  * the same failure limiters. Returns the Medusa order id, or undefined after
  * answering.
@@ -20,12 +20,7 @@ export async function orderIdForRequest(
   res: MedusaResponse
 ): Promise<string | undefined> {
   const logger = req.scope.resolve(ContainerRegistrationKeys.LOGGER)
-  const orderAccess =
-    req.scope.resolve<OrderAccessModuleService>(ORDER_ACCESS_MODULE)
-  const cartId = await orderAccess.resolveAccess(
-    req.params.order_ref,
-    req.get("x-ac-order-token")
-  )
+  const cartId = await resolveStoreOrderAccess(req)
   if (!cartId) {
     const decisions = await Promise.all([
       checkLimit(statusFailIpLimiter, clientIpKey(req), logger),

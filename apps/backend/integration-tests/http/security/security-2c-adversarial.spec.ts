@@ -305,16 +305,12 @@ medusaIntegrationTestRunner({
         }
       })
 
-      // SEC-0915-72 (Low): the status route never compares the order's store
-      // with the publishable key's. Holding the token is still required, so
-      // this only lets one storefront show another store's order.
-      it.failing(
-        "SEC-0915-72 another store's key cannot read the order, even with a valid link",
-        async () => {
-          const r = await status(order.ref, link(order.ref), keyB)
-          expect(r.status).toBe(404)
-        }
-      )
+      // SEC-0915-72 (Low, fixed by B184-01 store isolation): the status route
+      // compares the order's store with the publishable key's.
+      it("SEC-0915-72 another store's key cannot read the order, even with a valid link", async () => {
+        const r = await status(order.ref, link(order.ref), keyB)
+        expect(r.status).toBe(404)
+      })
 
       it("a link proves the order for self-service, but only with the order's e-mail, display id and store", async () => {
         const other = await seedOrder(storeA)
@@ -752,22 +748,18 @@ medusaIntegrationTestRunner({
         expect(r.status).toBe(400)
       })
 
-      // SEC-0915-73 (Low): Medusa's own cart routes do not compare the
-      // cart's store with the publishable key's. The cart id is a secret,
-      // so another storefront needs it first; store isolation says no.
-      it.failing(
-        "SEC-0915-73 another store's key cannot read store A's cart",
-        async () => {
-          const cart = await container
-            .resolve(Modules.CART)
-            .createCarts({ currency_code: "eur", sales_channel_id: storeA })
-          const r = await api.get(`/store/carts/${cart.id}`, {
-            ...ok,
-            headers: storeHeaders(keyB),
-          })
-          expect(r.status).toBe(404)
-        }
-      )
+      // SEC-0915-73 (Low, fixed by B184-01 store isolation): Medusa's cart
+      // routes now compare the cart's store with the publishable key's.
+      it("SEC-0915-73 another store's key cannot read store A's cart", async () => {
+        const cart = await container
+          .resolve(Modules.CART)
+          .createCarts({ currency_code: "eur", sales_channel_id: storeA })
+        const r = await api.get(`/store/carts/${cart.id}`, {
+          ...ok,
+          headers: storeHeaders(keyB),
+        })
+        expect(r.status).toBe(404)
+      })
     })
 
     // ======================================== pricing and launch screens
