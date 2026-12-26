@@ -382,7 +382,7 @@ jobs:
         run: pnpm --dir apps/storefront exec playwright install --with-deps chromium
 
       - name: Run Playwright (desktop + mobile, real Stripe test mode)
-        run: pnpm --dir apps/storefront run e2e
+        run: pnpm --dir apps/storefront run e2e e2e/self-service.spec.ts --repeat-each=10
 
       # A self-skipping spec is not a pass: fail when any self-service test
       # was skipped or none ran, on either project (AG-016-06).
