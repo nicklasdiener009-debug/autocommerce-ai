@@ -4,6 +4,7 @@ import { resolveReturnBase, StoreReturnUrlError } from "../return-url"
 import { bindingHash } from "../../../../../lib/checkout/cart-binding"
 import { ORDER_ACCESS_MODULE } from "../../../../../modules/order-access"
 import { STORE_LAUNCH_MODULE } from "../../../../../modules/store-launch/setup"
+import { PRICING_MODULE } from "../../../../../modules/pricing"
 import { verifyReturnBase } from "../../../../../modules/stripe-checkout/return-url"
 import { closeRateLimitRedis } from "../../../../../lib/rate-limit/redis"
 
@@ -139,6 +140,8 @@ let theCart: any
 let record: any
 let profile: any
 
+let heldNow = false
+const heldCalls: string[] = []
 const stores = {
   findStoreByChannel: jest.fn(async () => profile),
 }
@@ -173,6 +176,13 @@ function scope(withStores = true) {
       rotateToken: async () => "token_1",
     },
     ...(withStores ? { [STORE_LAUNCH_MODULE]: stores } : {}),
+    // FINAL-03: no variant is held by a margin or cost alert here.
+    [PRICING_MODULE]: {
+      heldVariants: async (store_id: string, ids: string[]) => {
+        heldCalls.push(store_id)
+        return heldNow ? ids : []
+      },
+    },
   }
   return {
     resolve: (k: string, opts?: { allowUnregistered?: boolean }) => {
@@ -424,6 +434,20 @@ describe("start route", () => {
     expect(verifyReturnBase(KEY, CART, data.return_base, data.return_sig)).toBe(
       true
     )
+  })
+
+  it("FINAL-03: a held variant (open margin or cost alert) stops checkout start", async () => {
+    heldNow = true
+    try {
+      const r = await start()
+      // the same answer as any unavailable item (CheckoutError default 400)
+      expect(r.code).toBe(400)
+      expect(r.body.code).toBe("item_unavailable")
+      expect(mockFlows.createSessions).not.toHaveBeenCalled()
+      expect(heldCalls[heldCalls.length - 1]).toBe(profile.id)
+    } finally {
+      heldNow = false
+    }
   })
 
   it("an invalid store URL: 409 store_misconfigured, no session", async () => {

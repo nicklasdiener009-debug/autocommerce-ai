@@ -4626,7 +4626,7 @@
       "agent": "AG-0915-00",
       "status": "IMPLEMENTED",
       "evidence_class": "agent-reported",
-      "evidence": "watch armed by this lead 16:24 and 16:57 UTC; first owner press after handover went to the restoration session, handled here; restoration session unwatched at 16:55 UTC",
+      "evidence": "watch armed by this lead 16:24 and 16:57 UTC; first owner press after handover went to the restoration session, handled here; restoration session unwatched at 16:55 UTC; 2026-12-19 re-check: REC-0005 (trigger button, requested 16:54:04Z, started 16:57:00Z) shows an owner press handled after the handover. NOT VERIFIED: whether a watch is armed on the current page for the current lead is session state, not repo state; check with a test press.",
       "files": [],
       "commits": [],
       "prs": [],
@@ -5291,7 +5291,7 @@
       "agent": "CEO",
       "status": "IMPLEMENTED",
       "evidence_class": "agent-reported",
-      "evidence": "AG-RST-04 (haiku) wrote the verbatim copy, 1279 lines, sections 1-44 present; CEO spot-checked key lines; not byte-compared",
+      "evidence": "AG-RST-04 (haiku) wrote the verbatim copy, 1279 lines, sections 1-44 present; CEO spot-checked key lines; not byte-compared; 2026-12-19 re-check (FINAL-10-early): 1279 lines, top-level headings 1-44 present in order. NOT VERIFIED: no byte comparison, because the owner's original message is not in the repo. Needs the owner's original text pasted once, then a diff.",
       "files": [
         "docs/org/prompts/OPERATING-INSTRUCTION-2026-12-11.md"
       ],

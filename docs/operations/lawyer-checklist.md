@@ -21,7 +21,7 @@ Optional but needed for a complete imprint: `LEGAL_SELLER_PHONE`, `LEGAL_SELLER_
 
 ## Backend environment (invoices)
 
-`LEGAL_SELLER_NAME`, `LEGAL_SELLER_STREET`, `LEGAL_SELLER_POSTAL_CODE`, `LEGAL_SELLER_CITY`, `LEGAL_SELLER_COUNTRY`, `LEGAL_SELLER_VAT_ID`, `LEGAL_SELLER_REGISTRATION`, `LEGAL_SELLER_EMAIL`, `LEGAL_SELLER_KEY`. Set the same real values as in the storefront; the names differ (street, city and country are separate fields here).
+`LEGAL_SELLER_NAME`, `LEGAL_SELLER_STREET`, `LEGAL_SELLER_POSTAL_CODE`, `LEGAL_SELLER_CITY`, `LEGAL_SELLER_COUNTRY`, `LEGAL_SELLER_VAT_ID`, `LEGAL_SELLER_REGISTRATION`, `LEGAL_SELLER_EMAIL`, `LEGAL_SELLER_KEY`. Set the same real values as in the storefront; the names differ (street, city and country are separate fields here). Since B175-02 the storefront pages also read these backend names when `LEGAL_SELLER_ADDRESS` or `LEGAL_SELLER_REGISTER` is unset (address built from street, postal code, city, country; register from `LEGAL_SELLER_REGISTRATION`), so setting only this list completes both pages and invoices; a unit test checks it.
 
 ## Lawyer to check
 

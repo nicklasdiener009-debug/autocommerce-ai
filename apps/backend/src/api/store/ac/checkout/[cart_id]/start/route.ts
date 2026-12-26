@@ -84,6 +84,7 @@ import {
   startEmailLimiter,
   startIpLimiter,
 } from "../../../rate-limits"
+import { heldVariantIds } from "../../../../../../lib/store-pricing/margin-hold"
 import {
   assertCartInStoreMarket,
   assertStoreActive,
@@ -448,6 +449,24 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
           // start checkout (AG-014-02).
           if (cart && !cart.completed_at) {
             await assertStoreActive(req.scope, cart.sales_channel_id)
+            // FINAL-03: a held variant (open margin-floor or missing-cost
+            // alert) is not for sale; checkout does not start.
+            const held = await heldVariantIds(
+              req.scope,
+              cart.sales_channel_id,
+              (cart.items ?? [])
+                .map((i: any) => i.variant_id)
+                .filter((v: unknown): v is string => typeof v === "string")
+            )
+            if (held.size) {
+              logger.warn(
+                formatLog("checkout", "start.margin_hold", { cart_id: cartId })
+              )
+              throw new CheckoutError(
+                "item_unavailable",
+                "An item is no longer available"
+              )
+            }
           }
           const { regionCountry, priceChanged } = await validateCart(
             query,

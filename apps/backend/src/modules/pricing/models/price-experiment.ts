@@ -14,6 +14,7 @@ const PriceExperiment = model
     name: model.text(),
     metric: model.enum([...EXPERIMENT_METRICS]),
     arms: model.json(),
+    design: model.json().default({}),
     status: model.enum([...EXPERIMENT_STATUSES]).default("design"),
     created_by: model.text(),
     cancelled_by: model.text().nullable(),

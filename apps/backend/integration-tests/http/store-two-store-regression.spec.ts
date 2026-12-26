@@ -28,6 +28,7 @@ import {
 } from "../../src/lib/launch/publish/publish"
 import { medusaLock } from "../../src/lib/supplier/orchestrator/lock"
 import { recoverPublications } from "../../src/lib/launch/publish/recovery"
+import { PRICING_MODULE } from "../../src/modules/pricing"
 import { LIFECYCLE_MODULE } from "../../src/modules/lifecycle"
 import { SUPPLIER_CATALOGUE_MODULE } from "../../src/modules/supplier-catalogue"
 import { SUPPLIER_MODULE } from "../../src/modules/supplier"
@@ -639,6 +640,35 @@ medusaIntegrationTestRunner({
       expect((await orderRow(orderA)).status).toBe("canceled")
       expect((await orderRow(orderB)).status).not.toBe("canceled")
       expect(await shopperPrice(storeB, "de")).toBe(PRICE_B / 100)
+
+      // FINAL-03: an open margin-floor alert in A holds the variant there
+      // (not purchasable) until the alert resolves; B keeps selling it.
+      const acPricing = container.resolve(PRICING_MODULE) as any
+      const holdKey = {
+        store_id: storeA.id,
+        variant_id: good.variants[0],
+        region_id: null,
+      }
+      await acPricing.raiseAlert({
+        ...holdKey,
+        kind: "margin_below_minimum",
+        severity: "high",
+        dedupe_key: `pricing:margin_below_minimum:${storeA.id}|${good.variants[0]}|`,
+        details: {},
+        seen_at: new Date(),
+      })
+      const heldAdd = await addLine(storeA, await cartIn(storeA, "nl"))
+      expect([heldAdd.status, heldAdd.data.code]).toEqual([
+        409,
+        "product_not_available",
+      ])
+      expect((await addLine(storeB, await cartIn(storeB, "de"))).status).toBe(
+        200
+      )
+      await acPricing.resolveAlerts(holdKey, [], new Date())
+      expect((await addLine(storeA, await cartIn(storeA, "nl"))).status).toBe(
+        200
+      )
 
       // Unpublish A: its shoppers lose the product and cannot add it, the
       // placed orders stay, and B is untouched.

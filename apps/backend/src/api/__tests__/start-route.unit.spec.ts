@@ -12,6 +12,7 @@ import { PAYMENT_PENDING_MESSAGE } from "../../modules/stripe-checkout/errors"
 import { closeRateLimitRedis } from "../../lib/rate-limit/redis"
 import { assertCartInStoreMarket } from "../../lib/checkout/store-active"
 import { evaluatePriceFloor } from "../../lib/store-pricing/price-floor"
+import { heldVariantIds } from "../../lib/store-pricing/margin-hold"
 
 /**
  * R-032: the checkout start route's error and fallback branches, with Medusa's
@@ -38,6 +39,11 @@ jest.mock("../../lib/store-pricing/price-floor", () => ({
 jest.mock("../../lib/checkout/store-active", () => ({
   assertStoreActive: jest.fn(async () => undefined),
   assertCartInStoreMarket: jest.fn(async () => undefined),
+}))
+// The FINAL-03 margin hold has its own tests (store-pricing.unit.spec.ts and
+// the HTTP pricing spec); here nothing is held unless a test says so.
+jest.mock("../../lib/store-pricing/margin-hold", () => ({
+  heldVariantIds: jest.fn(async () => new Set<string>()),
 }))
 jest.mock("@medusajs/medusa/core-flows", () => ({
   createPaymentCollectionForCartWorkflow: () => ({
@@ -609,6 +615,14 @@ describe("start: validation codes", () => {
         [{ id: "so_1" }],
       ],
       [
+        "a geo zone without a country code",
+        validCart(),
+        undefined,
+        "no_shipping_method",
+        "The shipping method is not available for this country",
+        [{ id: "so_1", service_zone: { geo_zones: [{}] } }],
+      ],
+      [
         "a zone entry without a country",
         validCart(),
         undefined,
@@ -642,6 +656,29 @@ describe("start: validation codes", () => {
     if (message) {
       expect(r.body.message).toMatch(message)
     }
+    expect(mockFlows.createSessions).not.toHaveBeenCalled()
+    expect(world.orderAccess.rotateToken).not.toHaveBeenCalled()
+  })
+
+  it("a held variant (FINAL-03 margin hold) refuses start with item_unavailable; nothing is started", async () => {
+    setup([validCart()])
+    ;(heldVariantIds as jest.Mock).mockResolvedValueOnce(new Set(["variant_1"]))
+    const r = await start()
+    expect(r.code).toBe(400)
+    expect(r.body.code).toBe("item_unavailable")
+    expect((heldVariantIds as jest.Mock).mock.lastCall?.[2]).toEqual([
+      "variant_1",
+    ])
+    expect(mockFlows.createSessions).not.toHaveBeenCalled()
+    expect(world.orderAccess.rotateToken).not.toHaveBeenCalled()
+  })
+
+  it("a failed hold read refuses start (fail closed); nothing is started", async () => {
+    setup([validCart()])
+    ;(heldVariantIds as jest.Mock).mockRejectedValueOnce(new Error("db down"))
+    const r = await start()
+    expect(r.code).toBe(500)
+    expect(r.body.code).toBe("unexpected")
     expect(mockFlows.createSessions).not.toHaveBeenCalled()
     expect(world.orderAccess.rotateToken).not.toHaveBeenCalled()
   })
@@ -1444,6 +1481,41 @@ describe("start: rate limits", () => {
       expect((await start(c)).code).toBe(429)
       expect(lockKeys).toContainEqual(["ac-promo-hold:TENOFF"])
       expect(pg.raw).not.toHaveBeenCalled()
+      expect(mockFlows.createSessions).not.toHaveBeenCalled()
+    } finally {
+      process.env.START_EMAIL_RATE_LIMIT = "100000"
+    }
+  })
+
+  it("a margin-held cart is refused before the market check and uses no e-mail quota (FINAL-03 x B135-03)", async () => {
+    process.env.START_EMAIL_RATE_LIMIT = "1"
+    try {
+      const email = "margin-hold-buyer@example.com"
+      const [a, b, c] = ["D1", "D2", "D3"].map(
+        (x) => `cart_01ARZ3NDEKTSV4RRFFQ69G5F${x}`
+      )
+      const fresh = (id: string) => {
+        setup([validCart({ id, email })])
+        cartReads = 0
+        jest.mocked(assertCartInStoreMarket).mockClear()
+        mockFlows.createSessions.mockClear()
+      }
+
+      fresh(a)
+      jest.mocked(heldVariantIds).mockResolvedValueOnce(new Set(["variant_1"]))
+      const held = await start(a)
+      expect([held.code, held.body.code]).toEqual([400, "item_unavailable"])
+      expect(logs()).toContain("start.margin_hold")
+      expect(assertCartInStoreMarket).not.toHaveBeenCalled()
+      expect(mockFlows.createSessions).not.toHaveBeenCalled()
+
+      // The hold is gone: this is the buyer's first counted start.
+      fresh(b)
+      expect((await start(b)).code).toBe(200)
+      expect(assertCartInStoreMarket).toHaveBeenCalledTimes(1)
+
+      fresh(c)
+      expect((await start(c)).code).toBe(429)
       expect(mockFlows.createSessions).not.toHaveBeenCalled()
     } finally {
       process.env.START_EMAIL_RATE_LIMIT = "100000"
