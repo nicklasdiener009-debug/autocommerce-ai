@@ -7,11 +7,15 @@ import {
   rejectSalesChannelChange,
   requireKeyChannelOnCartCreate,
   PRODUCT_NOT_AVAILABLE,
+  PRODUCT_SAFETY_MISSING,
   requireLineProductAvailableOnRaise,
   requireVariantInCartChannel,
   SALES_CHANNEL_NOT_ALLOWED,
   storeChannel,
 } from ".."
+import fc from "fast-check"
+import { PRICING_MODULE } from "../../../modules/pricing"
+import { STORE_LAUNCH_MODULE } from "../../../modules/store-launch/setup"
 
 type Handler = (input: unknown) => { result: unknown }
 let pricingHook: Handler | undefined
@@ -213,6 +217,26 @@ describe("cart pricing hook", () => {
   )
 })
 
+/** FINAL-03 hold fakes: the store behind a channel and its held variants. */
+type HoldOpts = { held?: string[]; storeError?: boolean; noStore?: boolean }
+const holdScope = (graph: unknown, o: HoldOpts = {}) => ({
+  resolve: (k: string) => {
+    if (k === STORE_LAUNCH_MODULE)
+      return {
+        findStoreByChannel: async (sc: string) => {
+          if (o.storeError) throw new Error("db down")
+          return o.noStore ? null : { id: `store_of_${sc}` }
+        },
+      }
+    if (k === PRICING_MODULE)
+      return {
+        heldVariants: async (_store: string, ids: string[]) =>
+          ids.filter((id) => (o.held ?? []).includes(id)),
+      }
+    return { graph }
+  },
+})
+
 const SAFE = {
   manufacturer: {
     name: "Example Maker BV",
@@ -235,7 +259,10 @@ describe("requireVariantInCartChannel GPSR gate (B170-04)", () => {
   afterEach(() => {
     process.env = { ...saved }
   })
-  async function add(metadata: Record<string, unknown> | undefined) {
+  async function add(
+    metadata: Record<string, unknown> | undefined,
+    hold: HoldOpts = {}
+  ) {
     const json = jest.fn()
     const res = { status: jest.fn(() => ({ json })) }
     const next = jest.fn()
@@ -259,7 +286,7 @@ describe("requireVariantInCartChannel GPSR gate (B170-04)", () => {
       params: { id: "cart_1" },
       body: { variant_id: "v1", quantity: 1 },
       publishable_key_context: { sales_channel_ids: [] },
-      scope: { resolve: () => ({ graph }) },
+      scope: holdScope(graph, hold),
     }
     await requireVariantInCartChannel(req as any, res as any, next)
     return { res, json, next }
@@ -295,21 +322,43 @@ describe("requireVariantInCartChannel GPSR gate (B170-04)", () => {
     expect(next).not.toHaveBeenCalled()
     expect(res.status).toHaveBeenCalledWith(409)
   })
+
+  it("applies the GPSR gate and the FINAL-03 hold independently", async () => {
+    const held = await add({ ac_safety: SAFE }, { held: ["v1"] })
+    expect(held.next).not.toHaveBeenCalled()
+    expect(held.res.status).toHaveBeenCalledWith(409)
+    expect(held.json).toHaveBeenCalledWith(PRODUCT_NOT_AVAILABLE)
+    const unsafe = await add({}, { held: [] })
+    expect(unsafe.next).not.toHaveBeenCalled()
+    expect(unsafe.json).toHaveBeenCalledWith(PRODUCT_SAFETY_MISSING)
+    // both at once is refused, and once only
+    const both = await add({}, { held: ["v1"] })
+    expect(both.next).not.toHaveBeenCalled()
+    expect(both.res.status).toHaveBeenCalledTimes(1)
+    // the hold does not depend on the GPSR switch
+    process.env.CATALOGUE_GPSR_REQUIRED = "0"
+    const off = await add({}, { held: ["v1"] })
+    expect(off.next).not.toHaveBeenCalled()
+    expect(off.json).toHaveBeenCalledWith(PRODUCT_NOT_AVAILABLE)
+    expect((await add({ ac_safety: SAFE })).next).toHaveBeenCalledTimes(1)
+  })
 })
 
 describe("requireVariantInCartChannel", () => {
-  function run(opts: {
-    params?: Record<string, string>
-    body: unknown
-    cartChannel?: string | null
-    keyChannels?: string[]
-    variants: {
-      id: string
-      status: string
-      channels: string[]
-      metadata?: Record<string, unknown>
-    }[]
-  }) {
+  function run(
+    opts: {
+      params?: Record<string, string>
+      body: unknown
+      cartChannel?: string | null
+      keyChannels?: string[]
+      variants: {
+        id: string
+        status: string
+        channels: string[]
+        metadata?: Record<string, unknown>
+      }[]
+    } & HoldOpts
+  ) {
     const json = jest.fn()
     const res = { status: jest.fn(() => ({ json })) }
     const next = jest.fn()
@@ -331,7 +380,7 @@ describe("requireVariantInCartChannel", () => {
       params: opts.params ?? {},
       body: opts.body,
       publishable_key_context: { sales_channel_ids: opts.keyChannels ?? [] },
-      scope: { resolve: () => ({ graph }) },
+      scope: holdScope(graph, opts),
     }
     return requireVariantInCartChannel(req as any, res as any, next).then(
       () => ({ res, json, next, graph })
@@ -362,6 +411,69 @@ describe("requireVariantInCartChannel", () => {
     expect(next).not.toHaveBeenCalled()
     expect(res.status).toHaveBeenCalledWith(409)
     expect(json).toHaveBeenCalledWith(PRODUCT_NOT_AVAILABLE)
+  })
+
+  it("FINAL-03: refuses a variant held by an open margin or cost alert", async () => {
+    const held = await run({
+      params: { id: "cart_1" },
+      body: { variant_id: "v1", quantity: 1 },
+      cartChannel: "sc_a",
+      variants: [{ id: "v1", status: "published", channels: ["sc_a"] }],
+      held: ["v1"],
+    })
+    expect(held.next).not.toHaveBeenCalled()
+    expect(held.res.status).toHaveBeenCalledWith(409)
+    expect(held.json).toHaveBeenCalledWith(PRODUCT_NOT_AVAILABLE)
+    // a channel without a store profile has no alerts: nothing is held
+    const noStore = await run({
+      params: { id: "cart_1" },
+      body: { variant_id: "v1", quantity: 1 },
+      cartChannel: "sc_a",
+      variants: [{ id: "v1", status: "published", channels: ["sc_a"] }],
+      held: ["v1"],
+      noStore: true,
+    })
+    expect(noStore.next).toHaveBeenCalledTimes(1)
+  })
+
+  it("FINAL-03: a failing hold lookup adds nothing (fails closed)", async () => {
+    await expect(
+      run({
+        params: { id: "cart_1" },
+        body: { variant_id: "v1", quantity: 1 },
+        cartChannel: "sc_a",
+        variants: [{ id: "v1", status: "published", channels: ["sc_a"] }],
+        storeError: true,
+      })
+    ).rejects.toThrow("db down")
+  })
+
+  it("FINAL-03 property: cart creation passes iff no item is held", async () => {
+    const ids = ["v1", "v2", "v3", "v4"]
+    await fc.assert(
+      fc.asyncProperty(
+        fc.subarray(ids, { minLength: 1 }),
+        fc.subarray(ids),
+        async (items, held) => {
+          const r = await run({
+            body: {
+              items: items.map((variant_id) => ({ variant_id, quantity: 1 })),
+            },
+            keyChannels: ["sc_a"],
+            variants: ids.map((id) => ({
+              id,
+              status: "published",
+              channels: ["sc_a"],
+            })),
+            held,
+          })
+          const blocked = items.some((i) => held.includes(i))
+          expect(r.next).toHaveBeenCalledTimes(blocked ? 0 : 1)
+          if (blocked) expect(r.res.status).toHaveBeenCalledWith(409)
+        }
+      ),
+      { numRuns: 100 }
+    )
   })
 
   it("checks the key's channel on cart creation with items", async () => {
@@ -421,13 +533,15 @@ describe("requireVariantInCartChannel", () => {
 })
 
 describe("requireLineProductAvailableOnRaise", () => {
-  function run(opts: {
-    quantity: unknown
-    cartChannel?: string | null
-    status?: string
-    channels?: string[]
-    lineQty?: number
-  }) {
+  function run(
+    opts: {
+      quantity: unknown
+      cartChannel?: string | null
+      status?: string
+      channels?: string[]
+      lineQty?: number
+    } & HoldOpts
+  ) {
     const json = jest.fn()
     const res = { status: jest.fn(() => ({ json })) }
     const next = jest.fn()
@@ -460,7 +574,7 @@ describe("requireLineProductAvailableOnRaise", () => {
     const req = {
       params: { id: "cart_1", line_id: "li1" },
       body: { quantity: opts.quantity },
-      scope: { resolve: () => ({ graph }) },
+      scope: holdScope(graph, opts),
     }
     return requireLineProductAvailableOnRaise(
       req as any,
@@ -489,6 +603,18 @@ describe("requireLineProductAvailableOnRaise", () => {
     const r = await run({ quantity: 3, cartChannel: null })
     expect(r.next).not.toHaveBeenCalled()
     expect(r.res.status).toHaveBeenCalledWith(409)
+  })
+
+  it("FINAL-03: refuses a raise while the variant is held, allows lowering", async () => {
+    const raise = await run({ quantity: 3, cartChannel: "sc_a", held: ["v1"] })
+    expect(raise.next).not.toHaveBeenCalled()
+    expect(raise.res.status).toHaveBeenCalledWith(409)
+    expect(raise.json).toHaveBeenCalledWith(PRODUCT_NOT_AVAILABLE)
+    const lower = await run({ quantity: 1, cartChannel: "sc_a", held: ["v1"] })
+    expect(lower.next).toHaveBeenCalledTimes(1)
+    await expect(
+      run({ quantity: 3, cartChannel: "sc_a", storeError: true })
+    ).rejects.toThrow("db down")
   })
 
   it("allows a raise of a published product and any lowering", async () => {

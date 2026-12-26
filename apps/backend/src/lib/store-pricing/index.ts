@@ -6,6 +6,7 @@ import type {
 import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
 import { formatLog } from "../log"
 import { gpsrRequired, gpsrStatus } from "../product-safety"
+import { heldVariantIds } from "./margin-hold"
 
 /**
  * Store prices on product pages and carts (product-lifecycle.md section 7.2,
@@ -264,6 +265,12 @@ export async function requireVariantInCartChannel(
     res.status(409).json(PRODUCT_SAFETY_MISSING)
     return
   }
+  // FINAL-03: a margin-floor or missing-cost hold makes it not for sale.
+  const held = await heldVariantIds(req.scope, channel, variantIds)
+  if (variantIds.some((id) => held.has(id))) {
+    res.status(409).json(PRODUCT_NOT_AVAILABLE)
+    return
+  }
   next()
 }
 
@@ -326,7 +333,11 @@ export async function requireLineProductAvailableOnRaise(
   const v = (variants as any[])[0]
   const ok =
     v?.product?.status === "published" &&
-    (v.product.sales_channels ?? []).some((c: any) => c.id === channel)
+    (v.product.sales_channels ?? []).some((c: any) => c.id === channel) &&
+    // FINAL-03: no raise while a margin-floor or missing-cost hold is open.
+    !(await heldVariantIds(req.scope, channel, [line.variant_id])).has(
+      line.variant_id
+    )
   if (!ok) {
     res.status(409).json(PRODUCT_NOT_AVAILABLE)
     return

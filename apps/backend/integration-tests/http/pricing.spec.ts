@@ -19,7 +19,10 @@ import {
   type GovernancePort,
 } from "../../src/lib/ops/governance-port"
 import { SUPPLIER_OFFER_MODULE } from "../../src/modules/supplier-offer"
-import { storeSetup } from "../../src/modules/store-launch/setup"
+import {
+  STORE_LAUNCH_MODULE,
+  storeSetup,
+} from "../../src/modules/store-launch/setup"
 import {
   MedusaStorePrices,
   STORE_PRICE_GATEWAY_KEY,
@@ -94,6 +97,19 @@ const costProfile = (store_id: string) => ({
   fee_schedule: { fee_bp: 150, fee_fixed_minor: 25, class: "known" },
 })
 
+const EXPERIMENT_DESIGN = {
+  hypothesis: "A slightly higher price keeps conversion and lifts margin.",
+  target_population: "all_visitors",
+  period: {
+    starts_at: "2027-01-10T00:00:00Z",
+    ends_at: "2027-02-10T00:00:00Z",
+  },
+  guardrails: { min_margin_bp: 2000, max_arm_deviation_bp: 1000 },
+  min_evidence: { min_orders_per_arm: 100, min_days: 14 },
+  stopping_conditions: ["margin_below_guardrail", "period_end"],
+  outcome_analysis: "two_proportion_z",
+}
+
 medusaIntegrationTestRunner({
   testSuite: ({ api, getContainer }) => {
     let container: MedusaContainer
@@ -119,6 +135,7 @@ medusaIntegrationTestRunner({
         { variant_id: variant, amount, currency: "eur" },
       ])
     let offerId: string
+    let seedHandles: string[] = []
     /** The variant's supplier offer (synthetic, simulation supplier). */
     const setOffer = (over: Record<string, unknown>) =>
       (container.resolve(SUPPLIER_OFFER_MODULE) as any).updateSupplierOffers({
@@ -150,6 +167,7 @@ medusaIntegrationTestRunner({
     beforeAll(async () => {
       container = getContainer()
       const seed = await seedDemo(container)
+      seedHandles = seed.product_handles
       const query = container.resolve(ContainerRegistrationKeys.QUERY)
       const { data } = await query.graph({
         entity: "product",
@@ -578,6 +596,42 @@ medusaIntegrationTestRunner({
         ).toBe(201)
       })
 
+      it("experiment designs carry hypothesis, population, period, guardrails, evidence, stopping and analysis; a design without them is refused", async () => {
+        const body = {
+          store_id: storeA,
+          variant_id: variant,
+          name: "Price test C",
+          metric: "conversion_rate",
+          arms: [
+            { label: "control", price_minor: 2500 },
+            { label: "higher", price_minor: 2700 },
+          ],
+        }
+        expect((await post("/experiments", body)).status).toBe(400)
+        const bad = await post("/experiments", {
+          ...body,
+          design: { ...EXPERIMENT_DESIGN, target_population: "by_ethnicity" },
+        })
+        expect(bad.status).toBe(400)
+        const ok = await post("/experiments", {
+          ...body,
+          design: EXPERIMENT_DESIGN,
+        })
+        expect(ok.status).toBe(201)
+        expect(ok.data.experiment).toMatchObject({
+          status: "design",
+          design: {
+            hypothesis: EXPERIMENT_DESIGN.hypothesis,
+            stopping_conditions: ["margin_below_guardrail", "period_end"],
+            outcome_analysis: "two_proportion_z",
+          },
+        })
+        const listed = await get(`/experiments?store_id=${storeA}`)
+        expect(listed.data.experiments[0].design.period.ends_at).toBe(
+          EXPERIMENT_DESIGN.period.ends_at
+        )
+      })
+
       it("lists answer 404 store_not_found for an unknown store; experiments need an existing variant", async () => {
         for (const path of [
           "/proposals",
@@ -605,6 +659,7 @@ medusaIntegrationTestRunner({
             { label: "control", price_minor: 2500 },
             { label: "higher", price_minor: 2700 },
           ],
+          design: EXPERIMENT_DESIGN,
         })
         expect(e.status).toBe(404)
         expect(e.data.code).toBe("variant_not_found")
@@ -838,6 +893,7 @@ medusaIntegrationTestRunner({
             { label: "control", price_minor: 2500 },
             { label: "higher", price_minor: 2700 },
           ],
+          design: EXPERIMENT_DESIGN,
         }
         const c = await post("/experiments", body)
         expect(c.status).toBe(201)
@@ -971,6 +1027,193 @@ medusaIntegrationTestRunner({
         } finally {
           await setOffer({ cost_status: "valid" })
         }
+      })
+    })
+
+    describe("FINAL-03: missing cost holds, profitability alerts", () => {
+      it("a variant with a store price and no proposal is held by a cost_data_missing alert; the other store is not", async () => {
+        const query = container.resolve(ContainerRegistrationKeys.QUERY)
+        const { data } = await query.graph({
+          entity: "product",
+          fields: ["id", "variants.id"],
+          filters: { handle: seedHandles[1] },
+        })
+        const bare = (data[0] as any).variants[0].id as string
+        await storeSetup(container).setStorePrices(storeA, [
+          { variant_id: bare, amount: 2000, currency: "eur" },
+        ])
+        const pricing = container.resolve("ac_pricing") as any
+        expect(await pricing.heldVariants(storeA, [bare])).toEqual([])
+        const run = await post("/alerts/run", { store_id: storeA })
+        expect(run.status).toBe(200)
+        const open = (await get(`/alerts?store_id=${storeA}&status=open`)).data
+          .alerts
+        expect(open.filter((a: any) => a.variant_id === bare)).toEqual([
+          expect.objectContaining({
+            kind: "cost_data_missing",
+            severity: "high",
+            details: expect.objectContaining({ reason: "no_proposal" }),
+          }),
+        ])
+        expect(
+          exceptions.opened.some(
+            (e: any) => e.reason_code === "cost_data_missing"
+          )
+        ).toBe(true)
+        // IR-W2-273 L1: unproposed variants share one store exception
+        const storeExc = exceptions.opened.filter(
+          (e: any) =>
+            e.reason_code === "cost_data_missing" &&
+            e.subject_type === "pricing_store" &&
+            e.subject_id === storeA
+        )
+        expect(storeExc).toHaveLength(1)
+        expect(
+          exceptions.opened.filter(
+            (e: any) =>
+              e.subject_type === "pricing_alert" &&
+              e.evidence?.reason === "no_proposal"
+          )
+        ).toEqual([])
+        expect(
+          await pricing.heldVariants(storeA, [bare, "variant_not_priced"])
+        ).toEqual([bare])
+        expect(await pricing.heldVariants(storeB, [bare])).toEqual([])
+        // idempotent: a second run refreshes, never duplicates
+        await post("/alerts/run", { store_id: storeA })
+        const again = (await get(`/alerts?store_id=${storeA}&status=open`)).data
+          .alerts
+        expect(again.filter((a: any) => a.variant_id === bare)).toHaveLength(1)
+      })
+
+      it("refund-rate and shipping statistics are counted per store from real orders and measurements", async () => {
+        const pricing = container.resolve("ac_pricing") as any
+        const store = await (
+          container.resolve(STORE_LAUNCH_MODULE) as any
+        ).getStore(storeA)
+        const other = await (
+          container.resolve(STORE_LAUNCH_MODULE) as any
+        ).getStore(storeB)
+        const orders = container.resolve(Modules.ORDER) as any
+        const mk = async (channel: string) =>
+          (
+            await orders.createOrders({
+              currency_code: "eur",
+              sales_channel_id: channel,
+              items: [{ title: "Simulated item", quantity: 1, unit_price: 10 }],
+            })
+          ).id as string
+        const [o1, o2, o3] = [
+          await mk(store.sales_channel_id),
+          await mk(store.sales_channel_id),
+          await mk(store.sales_channel_id),
+        ]
+        const foreign = await mk(other.sales_channel_id)
+        const pg: any = container.resolve(
+          ContainerRegistrationKeys.PG_CONNECTION
+        )
+        const now = new Date()
+        const refund = (
+          order_id: string,
+          store_id: string,
+          minor: string,
+          key: string
+        ) =>
+          pg.raw(
+            `insert into "measurement_order_refund" ("id","store_id","order_id","gross_refund_minor","idempotency_key","request_hash","source_note_code","entered_by","entered_at")
+             values (?,?,?,?,?,?,?,?,?)`,
+            [
+              `mor_${key}`,
+              store_id,
+              order_id,
+              minor,
+              key,
+              key,
+              "invoice",
+              "user_t",
+              now,
+            ]
+          )
+        await refund(o1, storeA, "500", "k1")
+        await refund(o1, storeA, "-500", "k2") // corrected to zero: not refunded
+        await refund(o2, storeA, "300", "k3")
+        await refund(foreign, storeB, "900", "k4")
+        const since = new Date(now.getTime() - 86_400_000)
+        expect(
+          await pricing.refundRateStats(storeA, store.sales_channel_id, since)
+        ).toEqual({ orders: expect.any(Number), refunded_orders: 1 })
+        const a = await pricing.refundRateStats(
+          storeA,
+          store.sales_channel_id,
+          since
+        )
+        expect(a.orders).toBeGreaterThanOrEqual(3)
+        expect(
+          await pricing.refundRateStats(storeB, other.sales_channel_id, since)
+        ).toMatchObject({ refunded_orders: 1 })
+        // IR-W2-273 L3: the end of the window is exclusive and lags behind
+        // now; these orders are newer than the end, so nothing is counted
+        const lagged = new Date(now.getTime() - 3_600_000)
+        expect(
+          await pricing.refundRateStats(
+            storeA,
+            store.sales_channel_id,
+            new Date(lagged.getTime() - 30 * 86_400_000),
+            lagged
+          )
+        ).toEqual({ orders: 0, refunded_orders: 0 })
+        // an end after the orders counts the same as the open window
+        expect(
+          await pricing.refundRateStats(
+            storeA,
+            store.sales_channel_id,
+            since,
+            new Date(Date.now() + 60_000)
+          )
+        ).toEqual(a)
+        // an empty or inverted window fails closed
+        await expect(
+          pricing.refundRateStats(storeA, store.sales_channel_id, since, since)
+        ).rejects.toMatchObject({ code: "invalid_request" })
+        expect(o3).toBeTruthy()
+
+        const line = (
+          id: string,
+          store_id: string,
+          value: string,
+          at: Date,
+          kind = "shipping_cost_minor"
+        ) =>
+          pg.raw(
+            `insert into "measurement_entry" ("id","kind","store_id","order_id","order_line_id","value","source_note_code","entered_by","entered_at")
+             values (?,?,?,?,?,?,?,?,?)`,
+            [
+              `me_${id}`,
+              kind,
+              store_id,
+              o1,
+              `line_${id}`,
+              value,
+              "invoice",
+              "user_t",
+              at,
+            ]
+          )
+        const days = (n: number) => new Date(now.getTime() - n * 86_400_000)
+        await line("r1", storeA, "700", days(2))
+        await line("r2", storeA, "900", days(10))
+        await line("p1", storeA, "600", days(40))
+        await line("p2", storeA, "600", days(50))
+        await line("old", storeA, "999", days(70)) // outside both windows
+        await line("bad", storeA, "12x", days(3)) // not an amount: ignored
+        await line("fx", storeA, "999", days(3), "refund_minor") // other kind
+        await line("other", storeB, "999", days(3))
+        expect(await pricing.shippingStats(storeA, now, 30)).toEqual({
+          recent_count: 2,
+          recent_sum_minor: 1600,
+          prior_count: 2,
+          prior_sum_minor: 1200,
+        })
       })
     })
   },

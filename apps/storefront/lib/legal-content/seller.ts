@@ -59,6 +59,26 @@ export function readSeller(
   for (const [key, name] of Object.entries(FIELDS)) {
     out[key as keyof typeof FIELDS] = clean(env[name]) || PLACEHOLDER
   }
+  // The backend invoices read the same seller from LEGAL_SELLER_STREET,
+  // _POSTAL_CODE, _CITY, _COUNTRY and _REGISTRATION (B175-02). Use them when
+  // the page-specific variables are unset, so one configuration cannot leave
+  // the pages and the invoices showing different or missing seller data.
+  if (out.address === PLACEHOLDER) {
+    const street = clean(env.LEGAL_SELLER_STREET)
+    const city = [
+      clean(env.LEGAL_SELLER_POSTAL_CODE),
+      clean(env.LEGAL_SELLER_CITY),
+    ]
+      .filter(Boolean)
+      .join(" ")
+    const composed = [street, city, clean(env.LEGAL_SELLER_COUNTRY)]
+      .filter(Boolean)
+      .join(", ")
+    if (street && city) out.address = composed
+  }
+  if (out.register === PLACEHOLDER) {
+    out.register = clean(env.LEGAL_SELLER_REGISTRATION) || PLACEHOLDER
+  }
   const incomplete = REQUIRED.some((key) => out[key] === PLACEHOLDER)
   // Returns go to the seller's address unless a separate one is set.
   if (out.returnAddress === PLACEHOLDER && out.address !== PLACEHOLDER) {

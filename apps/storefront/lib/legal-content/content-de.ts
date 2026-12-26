@@ -142,7 +142,7 @@ export function deDoc(slug: LegalPage, s: Seller): LegalDoc {
             paragraphs: [
               "Du hast das Recht, binnen 14 Tagen ohne Angabe von Gründen diesen Vertrag zu widerrufen.",
               "Die Widerrufsfrist beträgt 14 Tage ab dem Tag, an dem du oder ein von dir benannter Dritter, der nicht der Beförderer ist, die Waren in Besitz genommen hast bzw. hat. Bei mehreren Waren, die getrennt geliefert werden: ab dem Tag der letzten Ware.",
-              `Um dein Widerrufsrecht auszuüben, musst du uns (${contact}) mittels einer eindeutigen Erklärung (z. B. E-Mail) über deinen Entschluss informieren. Du kannst das Muster-Widerrufsformular auf der gleichnamigen Seite verwenden, das jedoch nicht vorgeschrieben ist. Du kannst den Widerruf auch online über „Vertrag widerrufen“ unten auf jeder Seite erklären; wir bestätigen dir den Eingang dann sofort per E-Mail.`,
+              `Um dein Widerrufsrecht auszuüben, musst du uns (${contact}) mittels einer eindeutigen Erklärung (z. B. E-Mail) über deinen Entschluss informieren. Du kannst das Muster-Widerrufsformular auf der gleichnamigen Seite verwenden, das jedoch nicht vorgeschrieben ist. Du kannst den Widerruf auch online über „Vertrag widerrufen“ unten auf jeder Seite erklären; wir bestätigen dir den Eingang dann unverzüglich per E-Mail.`,
               "Zur Wahrung der Widerrufsfrist reicht es aus, dass du die Mitteilung über die Ausübung des Widerrufsrechts vor Ablauf der Widerrufsfrist absendest.",
             ],
           },
