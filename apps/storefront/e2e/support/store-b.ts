@@ -5,6 +5,7 @@
 import {
   addProductToChannel,
   adminLogin,
+  ensureCostData,
   ensureStoreB,
   productChannels,
   setStorePrice,
@@ -38,6 +39,7 @@ export async function prepareStoreB() {
         100
     )
     await setStorePrice(admin, store.id, product.variantId, base + 500)
+    await ensureCostData(admin, store.id, product.variantId, base + 500)
     addProductToChannel(store.sales_channel_id, linked.id)
   }
   return { key, product }

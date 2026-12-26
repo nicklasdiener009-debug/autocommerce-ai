@@ -20,6 +20,7 @@ import { expect, test, type Browser, type Page } from "@playwright/test"
 import {
   addProductToChannel,
   adminLogin,
+  ensureCostData,
   ensureStoreB,
   productChannels,
   setStorePrice,
@@ -133,6 +134,13 @@ test.beforeAll(async () => {
     // A price change of a product linked to the store needs a price approval
     // (409 price_approval_required), so the price comes first.
     await setStorePrice(
+      admin,
+      store.id,
+      product.variantId,
+      basePrice + STORE_B_EXTRA_MINOR
+    )
+    // The pricing-alerts job holds a store price without cost data.
+    await ensureCostData(
       admin,
       store.id,
       product.variantId,
