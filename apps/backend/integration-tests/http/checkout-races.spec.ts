@@ -611,36 +611,27 @@ medusaIntegrationTestRunner({
       for (const r of res) expect(r.status).toBe(200)
       await settledOrderCount(sessions.map((s) => s.cartId))
 
+      // The limit holds: no paid overrun, so decision F1's honour path (limit
+      // raised, ops alert; promotion-overrun.unit.spec.ts and
+      // promotion-usage-limit.spec.ts) is not needed here.
       const [promotion] = await container
         .resolve(Modules.PROMOTION)
         .listPromotions({ code })
-      // The limit holds: no paid overrun, so decision F1's honour path (limit
-      // raised, ops alert; promotion-overrun.unit.spec.ts) is not needed here.
       const used = Number(promotion.used ?? 0)
       expect(used).toBeLessThanOrEqual(2)
       expect(Number(promotion.limit)).toBe(2)
 
       let discounted = 0
-      let refused = 0
       for (const s of sessions) {
+        // Every paid checkout has its order at the price paid (F1): never a
+        // silent loss, a hold for a human or a refund.
         const order = await orderFor(s.cartId)
-        if (order) {
-          expect(cents(order.total)).toBe(stripe.mustGet(s.csId).amount_total)
-          if (Number(order.discount_total) > 0) discounted++
-        } else {
-          // Paid with a discount the promotion could no longer give: held
-          // for a human (refund or honour), never a silent loss.
-          const state = await statusNow(s.orderRef, s.token)
-          expect(state).toBe("needs_attention")
-          expect((await accessRecord(s.cartId)).attention_reason).toBe(
-            "unreconciled"
-          )
-          refused++
-        }
+        expect(order).toBeTruthy()
+        expect(cents(order.total)).toBe(stripe.mustGet(s.csId).amount_total)
+        if (Number(order.discount_total) > 0) discounted++
       }
       expect(discounted).toBe(used)
-      expect(discounted + refused).toBe(sessions.length)
-      expect(refused).toBe(0)
+      expect(discounted).toBe(sessions.length)
       expect(sessions.length).toBe(2)
       // The race is real: more carts tried to start than the limit allowed.
       expect(withPromo.length).toBeGreaterThan(2)

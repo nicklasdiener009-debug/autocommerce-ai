@@ -106,6 +106,7 @@ Real Stripe E2E (CI only, because the sandbox blocks api.stripe.com): a return p
 | `status_fail_ref` | order_ref | failed status lookups only | 10 | `STATUS_REF_RATE_LIMIT` | fail closed |
 | `start_cart` | cart id | every start call | 10 | `START_RATE_LIMIT` | fail open, warning `rate_limit.unavailable` |
 | `start_ip` | client IP | every start call | 300 | `START_IP_RATE_LIMIT` | fail open, warning |
+| `start_email` | SHA-256 of the buyer e-mail (lower case, never the address) | every start call | 20 per hour (`START_EMAIL_RATE_WINDOW_SECONDS`, max 3600) | `START_EMAIL_RATE_LIMIT` | fail open, warning; post-payment risk screening still applies (B135-03) |
 
 The window is `RATE_LIMIT_WINDOW_SECONDS` (default 60).
 
@@ -151,3 +152,4 @@ Two pull requests, at the CEO's request, so the catalogue import (AG-003-02) can
 - 2026-11-27 AG-003-04: accepted by the CEO; `start_ip` global-ceiling note; hook path named. PR 1 (R-024) merged as PR #28.
 - 2026-11-27 AG-003-04: security review follow-ups. S3-03: the storefront forwards the customer IP (section 4.3). S3-05: start binds the snapshot that validation read and refuses if the cart changed while start ran (section 1.3).
 - 2026-11-27 AG-003-04: R-028, per-IP limits key IPv6 by /64 (section 4.3).
+- 2026-12-13 B135-03: `start_email` buyer velocity limiter (section 4.2).

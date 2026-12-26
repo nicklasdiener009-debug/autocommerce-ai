@@ -11,20 +11,20 @@ Every environment variable read by the backend and storefront source. A test (`s
 | `AC_ENVIRONMENT` | `apps/backend/src/lib/ops/governance-port.ts` | environment label shown to the owner |
 | `AC_EVENTS_QUEUE` | `apps/backend/medusa-config.ts` | test-only: per-process event-bus queue name for integration runs; leave unset in production |
 | `ADMIN_CORS` | `apps/backend/medusa-config.ts` | see source and go-live checklist |
-| `ADMIN_SESSION_TTL_HOURS` | `apps/backend/src/lib/auth/ttl.ts` | admin session lifetime in hours, default 8 |
+| `ADMIN_SESSION_TTL_HOURS` | `apps/backend/src/lib/auth/ttl.ts` | admin session cookie lifetime, 1-24 h, default 8 (B119-03) |
 | `AI_BUDGET_EUR` | `apps/backend/src/lib/ai/index.ts` | see source and go-live checklist |
 | `AI_PROVIDER` | `apps/backend/src/lib/ai/index.ts` | see source and go-live checklist |
 | `ALERT_WEBHOOK_ENABLED` | `apps/backend/src/lib/alerts/medusa.ts` | see source and go-live checklist |
 | `ALERT_WEBHOOK_URL` | `apps/backend/src/lib/alerts/medusa.ts` | see source and go-live checklist |
 | `AUTH_CORS` | `apps/backend/medusa-config.ts` | see source and go-live checklist |
+| `AUTH_JWT_TTL_HOURS` | `apps/backend/src/lib/auth/ttl.ts` | admin bearer token lifetime, 1-24 h, default 8 (B119-03) |
 | `CATALOGUE_GPSR_REQUIRED` | `apps/backend/src/lib/product-safety/index.ts` | GPSR safety data required to sell; on by default, `0` only outside production |
-| `AUTH_JWT_TTL_HOURS` | `apps/backend/src/lib/auth/ttl.ts` | auth token lifetime in hours, default 8 |
 | `CATALOGUE_IMAGE_HOSTS` | `apps/backend/src/lib/supplier/connectors/normalising-hooks.ts` | see source and go-live checklist |
 | `CATALOGUE_IMPORT_SALES_CHANNEL` | `apps/backend/src/lib/validation/run/medusa.ts` | see source and go-live checklist |
 | `CATALOGUE_IMPORT_SHIPPING_PROFILE` | `apps/backend/src/modules/catalogue-import/lib/state.ts` | see source and go-live checklist |
 | `CATALOGUE_IMPORT_STOCK_LOCATION` | `apps/backend/src/lib/supplier/sync/medusa.ts` | see source and go-live checklist |
-| `CHECKOUT_RETURN_SECRET` | `apps/backend/src/modules/stripe-checkout/client.ts` | see source and go-live checklist |
 | `CHECKOUT_RETURN_SECRET_PREVIOUS` | `apps/backend/src/modules/stripe-checkout/client.ts` | see source and go-live checklist |
+| `CHECKOUT_RETURN_SECRET` | `apps/backend/src/modules/stripe-checkout/client.ts` | see source and go-live checklist |
 | `COOKIE_SECRET` | `apps/backend/medusa-config.ts` | secret; never commit |
 | `DATABASE_URL` | `apps/backend/medusa-config.ts` | Postgres connection string; secret |
 | `DATA_RETENTION` | `apps/backend/src/lib/retention/policy.ts` | off|dry|on; run dry first |
@@ -100,6 +100,7 @@ Every environment variable read by the backend and storefront source. A test (`s
 | `AC_ALLOW_LIVE_PAYMENTS` | `apps/backend/src/modules/stripe-checkout/guard.ts` | exactly `true` allows live keys; default unset = test mode (B115-02) |
 | `AC_LIVE_PAYMENT_STORES` | `apps/backend/src/modules/stripe-checkout/guard.ts` | comma-separated store profile ids that may take live payments; unset = none |
 | `STRIPE_TEST_SECRET_KEY` | `apps/backend/src/modules/stripe-checkout/client.ts` | Stripe TEST key only (sk_test_); a live key stops the backend (D-020) |
+| `STRIPE_WEBHOOK_SECRET_PREVIOUS` | `apps/backend/src/modules/stripe-checkout/guard.ts` | rotation, verify-only, optional; secret |
 | `STRIPE_WEBHOOK_SECRET` | `apps/backend/src/api/guards/stripe-webhook.ts` | secret; never commit |
 | `SUPPLIER_COST_TOLERANCE_MINOR` | `apps/backend/src/lib/supplier-orders/money-guards.ts` | minor units a supplier cost may exceed the authorised cost (default 0) |
 | `SUPPLIER_DISPATCH_COUNTRIES` | `apps/backend/src/lib/invoicing/dispatch.ts` | supplier_id=CC list; unlisted = unknown |
@@ -170,6 +171,8 @@ Every environment variable read by the backend and storefront source. A test (`s
 | `PRIVACY_ADMIN_RATE_LIMIT` | `apps/backend/.env.example` | see source and go-live checklist |
 | `RATE_LIMIT_WINDOW_SECONDS` | `apps/backend/.env.example` | see source and go-live checklist |
 | `RESEARCH_ADMIN_RATE_LIMIT` | `apps/backend/.env.example` | see source and go-live checklist |
+| `START_EMAIL_RATE_LIMIT` | `apps/backend/src/api/store/ac/rate-limits.ts` | checkout starts per buyer e-mail per window (default 20; B135-03) |
+| `START_EMAIL_RATE_WINDOW_SECONDS` | `apps/backend/src/api/store/ac/rate-limits.ts` | window of the per-e-mail start limit in seconds (default 3600; B135-03) |
 | `START_IP_RATE_LIMIT` | `apps/backend/.env.example` | see source and go-live checklist |
 | `START_RATE_LIMIT` | `apps/backend/.env.example` | see source and go-live checklist |
 | `STATUS_RATE_LIMIT` | `apps/backend/.env.example` | see source and go-live checklist |

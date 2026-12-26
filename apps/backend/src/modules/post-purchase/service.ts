@@ -1341,6 +1341,36 @@ class PostPurchaseModuleService extends MedusaService({
     return toRefund(rows[0])
   }
 
+  /**
+   * B135-03 card velocity: other orders of the store whose risk assessment in
+   * the window carries the same card fingerprint hash (never the raw
+   * fingerprint). Counted on assessments, so every screened paid order counts.
+   */
+  @InjectManager()
+  async countRecentCardOrders(
+    input: {
+      store_id: string
+      card_fingerprint_hash: string
+      since: Date
+      exclude_order_id: string
+    },
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<number> {
+    if (!/^[0-9a-f]{64}$/.test(input.card_fingerprint_hash))
+      throw invalidState("card_fingerprint_hash is invalid")
+    const sql = sharedContext.manager as unknown as Sql
+    const rows = await sql.execute(
+      `select count(distinct "order_id") as "n" from "risk_assessment" where "store_id" = ? and "facts"->>'card_fingerprint_hash' = ? and "assessed_at" >= ? and "order_id" <> ? and "deleted_at" is null`,
+      [
+        requireId(input.store_id, "store_id"),
+        input.card_fingerprint_hash,
+        input.since,
+        requireId(input.exclude_order_id, "exclude_order_id"),
+      ]
+    )
+    return int(rows[0]?.n ?? 0)
+  }
+
   /** True while any refund of the order may still pay out (brief item 5). */
   @InjectManager()
   async hasPendingRefund(

@@ -174,6 +174,14 @@ export const autonomyInput = z
           "level 3 or higher for an external or financial action needs an owner decision_ref",
       })
     }
+    if (v.level > 3 && entry.approval_gated && !v.decision_ref) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["decision_ref"],
+        message:
+          "above level 3 an approval-gated action needs an owner decision_ref",
+      })
+    }
     if ((v.max_amount_minor ?? null) !== null && !v.currency) {
       ctx.addIssue({
         code: "custom",

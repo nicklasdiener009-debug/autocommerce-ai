@@ -6,10 +6,12 @@
 const verify = jest.fn()
 jest.mock("../../../modules/stripe-checkout/signature", () => ({
   verifyStripeEvent: (...a: unknown[]) => verify(...a),
+  verifyStripeEventAny: (...a: unknown[]) => verify(...a),
 }))
 
 const mapped = jest.fn()
 jest.mock("../../../modules/stripe-checkout/webhook", () => ({
+  // Real dispute helpers (B157-02); only the payment mapping is stubbed.
   ...jest.requireActual("../../../modules/stripe-checkout/webhook"),
   mapStripeEvent: (...a: unknown[]) => mapped(...a),
   // Dispute events are routed before mapStripeEvent (B157-02); none in this spec.

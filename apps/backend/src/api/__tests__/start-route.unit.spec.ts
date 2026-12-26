@@ -6,9 +6,11 @@ import {
 } from "@medusajs/framework/utils"
 import { POST } from "../store/ac/checkout/[cart_id]/start/route"
 import { bindingHash } from "../../lib/checkout/cart-binding"
+import { CheckoutError } from "../store/ac/validation"
 import { ORDER_ACCESS_MODULE } from "../../modules/order-access"
 import { PAYMENT_PENDING_MESSAGE } from "../../modules/stripe-checkout/errors"
 import { closeRateLimitRedis } from "../../lib/rate-limit/redis"
+import { assertCartInStoreMarket } from "../../lib/checkout/store-active"
 import { evaluatePriceFloor } from "../../lib/store-pricing/price-floor"
 import { heldVariantIds } from "../../lib/store-pricing/margin-hold"
 
@@ -36,6 +38,7 @@ jest.mock("../../lib/store-pricing/price-floor", () => ({
 // (lib/checkout/__tests__/store-active.unit.spec.ts); here every store is open.
 jest.mock("../../lib/checkout/store-active", () => ({
   assertStoreActive: jest.fn(async () => undefined),
+  assertCartInStoreMarket: jest.fn(async () => undefined),
 }))
 // The FINAL-03 margin hold has its own tests (store-pricing.unit.spec.ts and
 // the HTTP pricing spec); here nothing is held unless a test says so.
@@ -269,6 +272,8 @@ beforeAll(() => {
   delete process.env.REDIS_URL
   process.env.START_RATE_LIMIT = "100000"
   process.env.START_IP_RATE_LIMIT = "100000"
+  // B135-03 per-buyer limiter: same e-mail across the whole spec, so lift it like the others
+  process.env.START_EMAIL_RATE_LIMIT = "100000"
 })
 
 afterAll(async () => {
@@ -616,6 +621,14 @@ describe("start: validation codes", () => {
         "no_shipping_method",
         "The shipping method is not available for this country",
         [{ id: "so_1", service_zone: { geo_zones: [{}] } }],
+      ],
+      [
+        "a zone entry without a country",
+        validCart(),
+        undefined,
+        "no_shipping_method",
+        "The shipping method is not available for this country",
+        [{ id: "so_1", service_zone: { geo_zones: [null, {}] } }],
       ],
       [
         "an unknown shipping option",
@@ -1390,6 +1403,125 @@ describe("start: Stripe and workflow failures", () => {
 })
 
 describe("start: rate limits", () => {
+  it("per buyer e-mail: 429 and a log line without the address (B135-03)", async () => {
+    process.env.START_EMAIL_RATE_LIMIT = "1"
+    try {
+      const a = "cart_01ARZ3NDEKTSV4RRFFQ69G5FB1"
+      const b = "cart_01ARZ3NDEKTSV4RRFFQ69G5FB2"
+      const email = "velocity-buyer@example.com"
+      setup([validCart({ id: a, email })])
+      expect((await start(a)).code).toBe(200)
+      setup([validCart({ id: b, email })])
+      const r = await start(b)
+      expect(r.code).toBe(429)
+      const warned = world.logger.warn.mock.calls.flat().join("\n")
+      expect(warned).toContain("start.buyer_velocity")
+      expect(warned).not.toContain("example.com")
+    } finally {
+      process.env.START_EMAIL_RATE_LIMIT = "100000"
+    }
+  })
+
+  it("market check, then e-mail velocity, then the promotion hold, all under the code's lock (B135-03 x B158-05)", async () => {
+    process.env.START_EMAIL_RATE_LIMIT = "1"
+    try {
+      const email = "merge-order-buyer@example.com"
+      const promoCart = (id: string) =>
+        validCart({
+          id,
+          email,
+          items: [
+            {
+              id: "item_1",
+              quantity: 1,
+              variant_id: "variant_1",
+              unit_price: 12.95,
+              adjustments: [{ code: "TENOFF", amount: 1 }],
+            },
+          ],
+        })
+      const fresh = (id: string) => {
+        setup([promoCart(id)])
+        cartReads = 0
+        lockKeys.length = 0
+        pg.raw.mockClear()
+        world.promotion.listPromotions.mockResolvedValue([
+          { id: "promo_1", code: "TENOFF", limit: 5, used: 0 },
+        ])
+      }
+      const [a, b, c] = ["C1", "C2", "C3"].map(
+        (x) => `cart_01ARZ3NDEKTSV4RRFFQ69G5F${x}`
+      )
+
+      // Off-market: refused, and it uses none of the buyer's e-mail quota.
+      fresh(a)
+      jest
+        .mocked(assertCartInStoreMarket)
+        .mockRejectedValueOnce(
+          new CheckoutError("unsupported_country", "Market not supported", 400)
+        )
+      const off = await start(a)
+      expect([off.code, off.body.code]).toEqual([400, "unsupported_country"])
+      expect(assertCartInStoreMarket).toHaveBeenLastCalledWith(
+        expect.anything(),
+        "sc_1",
+        "nl"
+      )
+      expect(pg.raw).not.toHaveBeenCalled()
+
+      // First start of this buyer: counted against live holds under the lock.
+      fresh(b)
+      expect((await start(b)).code).toBe(200)
+      expect(lockKeys).toContainEqual(["ac-promo-hold:TENOFF"])
+      expect(pg.raw).toHaveBeenCalledTimes(1)
+
+      // Second start: over the e-mail limit, no hold count, no session.
+      fresh(c)
+      mockFlows.createSessions.mockClear()
+      expect((await start(c)).code).toBe(429)
+      expect(lockKeys).toContainEqual(["ac-promo-hold:TENOFF"])
+      expect(pg.raw).not.toHaveBeenCalled()
+      expect(mockFlows.createSessions).not.toHaveBeenCalled()
+    } finally {
+      process.env.START_EMAIL_RATE_LIMIT = "100000"
+    }
+  })
+
+  it("a margin-held cart is refused before the market check and uses no e-mail quota (FINAL-03 x B135-03)", async () => {
+    process.env.START_EMAIL_RATE_LIMIT = "1"
+    try {
+      const email = "margin-hold-buyer@example.com"
+      const [a, b, c] = ["D1", "D2", "D3"].map(
+        (x) => `cart_01ARZ3NDEKTSV4RRFFQ69G5F${x}`
+      )
+      const fresh = (id: string) => {
+        setup([validCart({ id, email })])
+        cartReads = 0
+        jest.mocked(assertCartInStoreMarket).mockClear()
+        mockFlows.createSessions.mockClear()
+      }
+
+      fresh(a)
+      jest.mocked(heldVariantIds).mockResolvedValueOnce(new Set(["variant_1"]))
+      const held = await start(a)
+      expect([held.code, held.body.code]).toEqual([400, "item_unavailable"])
+      expect(logs()).toContain("start.margin_hold")
+      expect(assertCartInStoreMarket).not.toHaveBeenCalled()
+      expect(mockFlows.createSessions).not.toHaveBeenCalled()
+
+      // The hold is gone: this is the buyer's first counted start.
+      fresh(b)
+      expect((await start(b)).code).toBe(200)
+      expect(assertCartInStoreMarket).toHaveBeenCalledTimes(1)
+
+      fresh(c)
+      expect((await start(c)).code).toBe(429)
+      expect(mockFlows.createSessions).not.toHaveBeenCalled()
+    } finally {
+      process.env.START_EMAIL_RATE_LIMIT = "100000"
+    }
+  })
+
   it("per cart: 429 with Retry-After once the limit is used", async () => {
     process.env.START_RATE_LIMIT = "1"
     try {
@@ -1453,5 +1585,43 @@ describe("start: missing request context", () => {
     const r = res()
     await POST(q, r)
     expect(r.code).toBe(200)
+  })
+})
+
+describe("start: promotion usage limit (B126-02)", () => {
+  const withPromo = () =>
+    validCart({
+      items: [
+        {
+          id: "item_1",
+          quantity: 1,
+          variant_id: "variant_1",
+          unit_price: 12.95,
+          adjustments: [{ code: "TENOFF", amount: 1 }],
+        },
+      ],
+    })
+  const promotion = (limit: number, used: number) => ({
+    listPromotions: jest.fn(async () => [
+      { id: "promo_1", code: "TENOFF", limit, used, campaign: null },
+    ]),
+    listCampaignBudgetUsages: jest.fn(async () => []),
+  })
+
+  it("refuses a promotion with no room left before any payment page", async () => {
+    setup([withPromo()])
+    world.promotion = promotion(1, 1)
+    const r = await start()
+    expect(r.code).toBe(409)
+    expect(r.body.code).toBe("promotion_limit_reached")
+    expect(world.orderAccess.rotateToken).not.toHaveBeenCalled()
+    const info = world.logger.info.mock.calls.flat().join("\n")
+    expect(info).toContain("start.promotion_limit_reached")
+  })
+
+  it("lets a promotion with room through", async () => {
+    setup([withPromo()])
+    world.promotion = promotion(2, 1)
+    expect((await start()).code).toBe(200)
   })
 })

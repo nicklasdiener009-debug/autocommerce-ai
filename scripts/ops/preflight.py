@@ -68,6 +68,7 @@ SPECS = [
     ("STRIPE_LIVE_SECRET_KEY", "livepolicy", False, None, "B132-08 live key name (only place a live key may go); code-gated off"),
     ("STRIPE_WEBHOOK_SECRET", "webhook", True, None, "Stripe webhook signing secret"),
     ("STRIPE_LIVE_WEBHOOK_SECRET", "livepolicy", False, None, "B132-08 live webhook secret; code-gated off"),
+    ("STRIPE_WEBHOOK_SECRET_PREVIOUS", "webhook", False, None, "rotation, verify-only, optional"),
     ("CHECKOUT_RETURN_SECRET", "secret", True, None, "branch: signs checkout return links"),
     ("CHECKOUT_RETURN_SECRET_PREVIOUS", "secret", False, None, "branch: rotation, optional"),
     ("ORDER_LINK_SECRET", "secret", True, None, "signs order-status links in mails"),
@@ -96,6 +97,8 @@ SPECS = [
     ("SUPPORT_INTAKE_SWEEP", "enum", False, ("off", "dry", "on"), "branch: support intake sweep"),
     ("FINANCE_LEDGER_BACKFILL", "enum", False, ("off", "dry", "on"), "branch: ledger backfill job"),
     ("COMMERCE_CEO_SCHEDULE", "enum", False, ("off", "on"), "gates the two commerce-ceo jobs"),
+    ("AUTH_JWT_TTL_HOURS", "number", False, None, "optional: admin bearer token lifetime, 1-24 h (default 8; B119-03)"),
+    ("ADMIN_SESSION_TTL_HOURS", "number", False, None, "optional: admin session cookie lifetime, 1-24 h (default 8; B119-03)"),
     # B178-02 (IR-204 L3): invoices and the OSS threshold job need the seller's EU country.
     ("LEGAL_SELLER_COUNTRY", "enum", True, ("AT", "BE", "BG", "CY", "CZ", "DE", "DK", "EE", "ES", "FI",
      "FR", "GR", "HR", "HU", "IE", "IT", "LT", "LU", "LV", "MT", "NL", "PL", "PT", "RO", "SE", "SI", "SK"),
@@ -120,7 +123,8 @@ IGNORED = {
     "SUPPLIER_API_HOSTS", "SUPPLIER_FEED_DIR", "SUPPLIER_ORDER_ALLOW_SPLIT",
     "SUPPLIER_RECONCILE_SETTLE_MS", "SUPPLIER_TEST_ALLOW_LOCALHOST",
     "SUPPORT_CONTACT_EMAIL_RATE_LIMIT", "SUPPORT_CONTACT_IP_RATE_LIMIT", "TEST_TYPE",
-    "MEDUSA_DISABLE_TELEMETRY", "MARKETING_SWEEP_MAX", "AC_E2E_FIXTURES", "MARKETING_MAIL_CATCHER_FILE", "SEED_SECOND_STORE", "TZ",
+    "MEDUSA_DISABLE_TELEMETRY", "MARKETING_SWEEP_MAX", "AC_E2E_FIXTURES", "MARKETING_MAIL_CATCHER_FILE", "SEED_SECOND_STORE",
+    "STORE_CATALOGUE_CACHE_SECONDS", "TZ",  # B143-01 merge: B131-07 optional header TTL; B122-13 runtime TZ default
 }
 
 # job name -> (cron, gate variable and required value or None)
@@ -308,6 +312,8 @@ def check_all(env: dict[str, str], owner_live: bool = False) -> list[tuple[str, 
     stripe_pair = [env.get(n, "") for n in ("STRIPE_TEST_SECRET_KEY", "STRIPE_WEBHOOK_SECRET")]
     if stripe_pair[0] and stripe_pair[0] == stripe_pair[1]:
         add("BLOCK", "STRIPE_TEST_SECRET_KEY+STRIPE_WEBHOOK_SECRET", "same value reused")
+    if env.get("STRIPE_WEBHOOK_SECRET_PREVIOUS") and env["STRIPE_WEBHOOK_SECRET_PREVIOUS"] == env.get("STRIPE_WEBHOOK_SECRET"):
+        add("WARN", "STRIPE_WEBHOOK_SECRET_PREVIOUS", "same value as STRIPE_WEBHOOK_SECRET: no rotation in progress, unset it")
     if env.get("SUPPLIER_DISPATCH_COUNTRIES", "").strip() and not env.get("DROPSHIP_TRANSPORT_BY"):
         add("WARN", "DROPSHIP_TRANSPORT_BY",
             "suppliers have dispatch countries but transport is undecided: OSS column stays 'review'")

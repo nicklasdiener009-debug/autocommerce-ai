@@ -32,6 +32,7 @@ def good_env() -> dict[str, str]:
     env["MAIL_TRANSPORT"] = "smtp"
     env["STRIPE_TEST_SECRET_KEY"] = "sk_test_" + "a1B2c3D4e5F6g7H8i9J0"
     env["STRIPE_WEBHOOK_SECRET"] = "whsec_" + "a1B2c3D4e5F6g7H8i9J0"
+    del env["STRIPE_WEBHOOK_SECRET_PREVIOUS"]  # optional, only during a rotation
     env["SMTP_HOST"] = "smtp.mail.example.net"
     env["SMTP_PORT"] = "587"
     env["DATA_RETENTION"] = "dry"
@@ -135,6 +136,20 @@ class PreflightTest(unittest.TestCase):
         env2 = good_env()
         env2["OTHER"] = "rk_live_abcdefghijklmnop"
         self.assertEqual(statuses(pf.check_all(env2))["OTHER"], "BLOCK")
+
+    def test_webhook_secret_rotation_rollover(self):
+        env = good_env()
+        env["STRIPE_WEBHOOK_SECRET_PREVIOUS"] = "whsec_" + "Z9y8X7w6V5u4T3s2R1q0"
+        self.assertEqual(statuses(pf.check_all(env))["STRIPE_WEBHOOK_SECRET_PREVIOUS"], "OK")
+        env["STRIPE_WEBHOOK_SECRET_PREVIOUS"] = env["STRIPE_WEBHOOK_SECRET"]
+        self.assertEqual(statuses(pf.check_all(env))["STRIPE_WEBHOOK_SECRET_PREVIOUS"], "WARN")
+        env["STRIPE_WEBHOOK_SECRET_PREVIOUS"] = "not-a-secret"
+        self.assertEqual(statuses(pf.check_all(env))["STRIPE_WEBHOOK_SECRET_PREVIOUS"], "BLOCK")
+
+    def test_order_link_previous_equal_to_current_blocks(self):
+        env = good_env()
+        env["ORDER_LINK_SECRET_PREVIOUS"] = env["ORDER_LINK_SECRET"]
+        self.assertTrue(any(s == "BLOCK" and "ORDER_LINK_SECRET" in n for s, n, _ in pf.check_all(env)))
 
     def test_gpsr_gate_off_blocks(self):
         for name in ("CATALOGUE_GPSR_REQUIRED", "STOREFRONT_GPSR_REQUIRED"):

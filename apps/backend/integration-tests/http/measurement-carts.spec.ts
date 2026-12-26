@@ -281,6 +281,22 @@ medusaIntegrationTestRunner({
         checkout_starts_label: "estimated",
       })
       expect(JSON.stringify(on)).not.toContain(cartId)
+
+      // B137-08 (IR-W2-139): another store's numbers for the same market and
+      // period hold nothing of this store (positive control: `on` above).
+      expect(on.products.length).toBeGreaterThan(0)
+      const [other] = await container
+        .resolve(Modules.SALES_CHANNEL)
+        .createSalesChannels([{ name: "Measurement isolation B" }])
+      const d = today()
+      const r = await api.get(
+        `/admin/ac/measurement/products?store_id=${other.id}&market=nl&from=${d}&to=${d}`,
+        { ...ok, ...admin }
+      )
+      expect(r.status).toBe(200)
+      expect(r.data.measurement.products).toEqual([])
+      expect(JSON.stringify(r.data)).not.toContain(p.product_id)
+      expect(JSON.stringify(r.data)).not.toContain(store.sales_channel_id)
     })
   },
 })

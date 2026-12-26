@@ -63,7 +63,9 @@ export async function runRetention(
   } catch (e) {
     failed++
     logger.warn(
-      `[retention] privacy_purge_failed error=${e instanceof Error ? e.name : "unknown"}`
+      formatLog("retention", "privacy_purge_failed", {
+        error: e instanceof Error ? e.name : "unknown",
+      })
     )
   }
   try {
@@ -76,7 +78,9 @@ export async function runRetention(
   } catch (e) {
     failed++
     logger.warn(
-      `[retention] support_redact_failed error=${e instanceof Error ? e.name : "unknown"}`
+      formatLog("retention", "support_redact_failed", {
+        error: e instanceof Error ? e.name : "unknown",
+      })
     )
   }
   try {
@@ -102,7 +106,9 @@ export async function runRetention(
     await privacy.recordRetentionRun({ ...counts, failed_steps: failed })
   } catch (e) {
     logger.warn(
-      `[retention] audit_row_failed error=${e instanceof Error ? e.name : "unknown"}`
+      formatLog("retention", "audit_row_failed", {
+        error: e instanceof Error ? e.name : "unknown",
+      })
     )
   }
   logger.info(

@@ -220,6 +220,62 @@ moduleIntegrationTestRunner<InvoicingModuleService>({
         ).toBe("invalid_credit_note")
       })
 
+      it("a credit note stays in the invoice's seller sequence (B140-01)", async () => {
+        const { o, invoice } = await withInvoice()
+        const e = await failure(
+          credit(o, invoice, "pprfd_s1", 100, { seller_key: "other_seller" })
+        )
+        expect(e.code).toBe("invalid_credit_note")
+        expect((await credit(o, invoice, "pprfd_s2", 100)).invoice.number).toBe(
+          1
+        )
+      })
+
+      it("a crash while building the credit note burns no number (B140-01)", async () => {
+        const { o, invoice } = await withInvoice()
+        await expect(
+          credit(o, invoice, "pprfd_x1", 100, {
+            build: () => {
+              throw new Error("crash mid-issue")
+            },
+          })
+        ).rejects.toThrow(/crash mid-issue/)
+        expect(
+          (await credit(o, invoice, "pprfd_x1", 100)).invoice.number_text
+        ).toBe("CN-000001")
+      })
+
+      it("one refund retried 10 times at once makes one credit note; stores share the seller sequence (B140-01)", async () => {
+        const { o, invoice } = await withInvoice()
+        const results = await Promise.all(
+          Array.from({ length: 10 }, () => credit(o, invoice, "pprfd_r1", 500))
+        )
+        expect(results.filter((r) => r.created)).toHaveLength(1)
+        expect(new Set(results.map((r) => r.invoice.id)).size).toBe(1)
+        const b = await issue(orderId(), { store_id: "sc_b" })
+        const c = await issue(orderId(), { store_id: "sc_c" })
+        expect(c.invoice.number).toBe(b.invoice.number + 1)
+      })
+
+      it("invoices and credit notes issued together keep both series gap-free (B140-01)", async () => {
+        const base = await Promise.all(
+          Array.from({ length: 6 }, () => withInvoice(10_000))
+        )
+        await Promise.all([
+          ...base.map((b, i) => credit(b.o, b.invoice, `pprfd_m${i}`, 1_000)),
+          ...Array.from({ length: 6 }, () => issue()),
+        ])
+        for (const series of ["invoice", "credit_note"]) {
+          const rows = await sql(
+            `select "number" from "ac_invoice" where "series" = ? order by "number"`,
+            [series]
+          )
+          expect(rows.map((r) => Number(r.number))).toEqual(
+            rows.map((_, i) => i + 1)
+          )
+        }
+      })
+
       it("credit notes issued concurrently never exceed the invoice or skip a number", async () => {
         const { o, invoice } = await withInvoice(10_000)
         const results = await Promise.allSettled(

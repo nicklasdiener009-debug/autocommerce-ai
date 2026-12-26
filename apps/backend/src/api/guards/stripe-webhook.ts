@@ -8,7 +8,7 @@ import { ORDER_ACCESS_MODULE } from "../../modules/order-access"
 import type OrderAccessModuleService from "../../modules/order-access/service"
 import { formatLog } from "../../lib/log"
 import { toCents } from "../../modules/stripe-checkout/money"
-import { verifyStripeEvent } from "../../modules/stripe-checkout/signature"
+import { verifyStripeEventAny } from "../../modules/stripe-checkout/signature"
 import { refundFailureFromEvent } from "../../modules/stripe-checkout/refund-events"
 import { handleProviderRefundFailure } from "../../workflows/post-purchase/flows"
 import {
@@ -23,7 +23,10 @@ import { applyStripeRefundEvent } from "../../workflows/post-purchase/flows"
 import { PostPurchaseError } from "../../lib/post-purchase/errors"
 import { STRIPE_CHECKOUT_PROVIDER_ID } from "../../lib/checkout/constants"
 import { flagAttention, verifyBinding } from "../../lib/checkout/cart-binding"
-import { stripeWebhookSecret } from "../../modules/stripe-checkout/guard"
+import {
+  stripeWebhookSecret,
+  stripeWebhookSecretPrevious,
+} from "../../modules/stripe-checkout/guard"
 import { alertUnreconciled } from "../../modules/notifications/container"
 
 export const STRIPE_WEBHOOK_PATH =
@@ -185,11 +188,12 @@ export async function stripeWebhookGuard(
 
   let event
   try {
-    event = verifyStripeEvent(
+    event = verifyStripeEventAny(
       (req as unknown as { rawBody?: Buffer }).rawBody,
       req.headers["stripe-signature"],
-      // B132-08 (IR-W2-101 L7): the secret for the active key mode.
-      stripeWebhookSecret()
+      // B132-08 (IR-W2-101 L7): the secret for the active key mode, plus the
+      // B138-02 rotation secret (test mode only).
+      [stripeWebhookSecret(), stripeWebhookSecretPrevious()]
     )
   } catch {
     log("warn", "webhook.rejected", { reason: "invalid_signature" })

@@ -599,6 +599,123 @@ export async function restoreReservedFloor(
   return [...new Set(done.map((d) => variantOfItem.get(d.inventory_item_id)!))]
 }
 
+/**
+ * B157-03: consumes reservations by goods that left (a supplier parcel; no
+ * Medusa fulfilment exists for it). Under the inventory items' lock (the key
+ * Medusa's reservation steps hold) the reservations are read again and
+ * `plan` decides what each one is lowered to, so a replay or a concurrent
+ * cancel sees the current state and plans nothing. The level is written
+ * BEFORE the reservations (as B135-08 M1), only at the supplier's stock
+ * location: a supplier-owned item with a known target is lowered to
+ * max(target, remaining reserved), never raised; any other item loses the
+ * consumed units (stocked - consumed, never below the remaining
+ * reservations), as a Medusa fulfilment does. A reservation at another
+ * location (own stock) is consumed without touching stocked (IR-W2-175 M1). Then each planned
+ * reservation is lowered, or deleted at 0. Returns the consumptions made.
+ */
+export async function consumeReservations<
+  C extends {
+    reservation_id: string
+    inventory_item_id: string
+    location_id: string
+    from: number
+    to: number
+  },
+>(
+  container: MedusaContainer,
+  input: {
+    line_item_ids: string[]
+    variantIds: string[]
+    plan: (
+      rows: {
+        id: string
+        line_item_id: string | null
+        inventory_item_id: string
+        location_id: string
+        quantity: number
+      }[]
+    ) => C[]
+  }
+): Promise<C[]> {
+  if (!input.line_item_ids.length) return []
+  const inventory = container.resolve(Modules.INVENTORY) as any
+  const read = async () =>
+    (
+      (await inventory.listReservationItems(
+        { line_item_id: input.line_item_ids },
+        { take: null }
+      )) as any[]
+    ).map((r) => ({
+      id: r.id as string,
+      line_item_id: (r.line_item_id ?? null) as string | null,
+      inventory_item_id: r.inventory_item_id as string,
+      location_id: r.location_id as string,
+      quantity: Number(r.quantity),
+    }))
+  const first = await read()
+  if (!input.plan(first).length) return []
+  const keys = [...new Set(first.map((r) => r.inventory_item_id))]
+  const { writes } = await supplierTargets(container, input.variantIds)
+  // IR-W2-175 M1: a supplier parcel only takes goods from the supplier's
+  // stock location; elsewhere (own stock, e.g. a re-route re-reserve) the
+  // reservation is consumed but stocked is left as it is.
+  const locationId = await resolveStockLocationId(container).catch(() => null)
+  const target = new Map(writes.map((w) => [w.inventory_item_id, w.quantity]))
+  return await (container.resolve(Modules.LOCKING) as any).execute(
+    keys,
+    async () => {
+      const plan = input.plan(await read())
+      if (!plan.length) return []
+      const consumed = new Map<string, number>()
+      for (const c of plan) {
+        const k = `${c.inventory_item_id}\u0000${c.location_id}`
+        consumed.set(k, (consumed.get(k) ?? 0) + (c.from - c.to))
+      }
+      const levels = (await inventory.listInventoryLevels(
+        {
+          inventory_item_id: [...new Set(plan.map((c) => c.inventory_item_id))],
+        },
+        { take: null }
+      )) as any[]
+      const updates: {
+        location_id: string
+        inventory_item_id: string
+        stocked_quantity: number
+      }[] = []
+      for (const l of levels) {
+        const used = consumed.get(
+          `${l.inventory_item_id}\u0000${l.location_id}`
+        )
+        if (!used || l.location_id !== locationId) continue
+        const stocked = Number(l.stocked_quantity)
+        const reserved = Math.max(0, Number(l.reserved_quantity ?? 0) - used)
+        const t = target.get(l.inventory_item_id)
+        const next =
+          t !== undefined
+            ? Math.min(stocked, Math.max(t, reserved))
+            : Math.max(reserved, stocked - used)
+        if (next !== stocked)
+          updates.push({
+            location_id: l.location_id,
+            inventory_item_id: l.inventory_item_id,
+            stocked_quantity: next,
+          })
+      }
+      if (updates.length)
+        await updateInventoryLevelsWorkflow(container).run({
+          input: { updates },
+        })
+      const gone = plan.filter((c) => c.to === 0).map((c) => c.reservation_id)
+      const lowered = plan
+        .filter((c) => c.to > 0)
+        .map((c) => ({ id: c.reservation_id, quantity: c.to }))
+      if (lowered.length) await inventory.updateReservationItems(lowered)
+      if (gone.length) await inventory.deleteReservationItems(gone)
+      return plan
+    }
+  )
+}
+
 /** The variant ids and line item ids of an order (B135-08). */
 export async function orderLines(
   container: MedusaContainer,

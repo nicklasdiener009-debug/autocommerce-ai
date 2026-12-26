@@ -11,7 +11,9 @@ import {
   LivePaymentsStoreError,
   livePaymentsDecision,
   livePolicyDecision,
+  isLiveStripeKey,
   stripeWebhookSecret,
+  stripeWebhookSecretPrevious,
 } from "../guard"
 import { formatLog } from "../log"
 
@@ -477,6 +479,69 @@ describe("B132-08: IR-W2-101 lows (key naming, boot mode, webhook secret)", () =
         true
       )
     ).toThrow(/live_webhook_secret_same_as_test/)
+  })
+
+  it("L7: a live webhook secret with no test secret set boots (B159-06)", () => {
+    const { STRIPE_WEBHOOK_SECRET: _unused, ...noTest } = OPEN
+    void _unused
+    expect(() =>
+      assertStripeKeysForBoot(
+        {
+          ...noTest,
+          STRIPE_LIVE_SECRET_KEY: SK_LIVE,
+          STRIPE_LIVE_WEBHOOK_SECRET: WH_LIVE,
+        },
+        quiet(),
+        true
+      )
+    ).not.toThrow()
+  })
+
+  it("B138-02: the rotation secret is test mode only, and optional", () => {
+    expect(
+      stripeWebhookSecretPrevious({ STRIPE_WEBHOOK_SECRET_PREVIOUS: WH_TEST })
+    ).toBe(WH_TEST)
+    expect(stripeWebhookSecretPrevious({})).toBeUndefined()
+    expect(
+      stripeWebhookSecretPrevious({
+        STRIPE_WEBHOOK_SECRET_PREVIOUS: WH_TEST,
+        STRIPE_LIVE_SECRET_KEY: SK_LIVE,
+      })
+    ).toBeUndefined()
+    const saved = process.env.STRIPE_WEBHOOK_SECRET_PREVIOUS
+    delete process.env.STRIPE_WEBHOOK_SECRET_PREVIOUS
+    expect(stripeWebhookSecretPrevious()).toBeUndefined()
+    expect(stripeWebhookSecret()).toBe(
+      process.env.STRIPE_LIVE_SECRET_KEY
+        ? process.env.STRIPE_LIVE_WEBHOOK_SECRET || undefined
+        : process.env.STRIPE_WEBHOOK_SECRET || undefined
+    )
+    if (saved !== undefined) process.env.STRIPE_WEBHOOK_SECRET_PREVIOUS = saved
+  })
+
+  it("isLiveStripeKey: any live key kind, trimmed; nothing else", () => {
+    expect(isLiveStripeKey(SK_LIVE)).toBe(true)
+    expect(isLiveStripeKey("  " + SK_LIVE)).toBe(true)
+    expect(isLiveStripeKey("pk" + L + "x")).toBe(true)
+    expect(isLiveStripeKey("sk_test_x")).toBe(false)
+    expect(isLiveStripeKey(42)).toBe(false)
+    expect(isLiveStripeKey(undefined)).toBe(false)
+  })
+
+  it("activeStripeKey reads process.env by default", () => {
+    const keys = ["STRIPE_TEST_SECRET_KEY", "STRIPE_LIVE_SECRET_KEY"] as const
+    const saved = keys.map((k) => process.env[k])
+    keys.forEach((k) => delete process.env[k])
+    try {
+      expect(activeStripeKey()).toEqual({
+        name: "STRIPE_TEST_SECRET_KEY",
+        key: undefined,
+      })
+    } finally {
+      keys.forEach((k, i) => {
+        if (saved[i] !== undefined) process.env[k] = saved[i]
+      })
+    }
   })
 
   it("L7: the webhook secret follows the provider key mode and never falls back", () => {

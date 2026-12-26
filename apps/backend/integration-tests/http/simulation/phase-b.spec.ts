@@ -904,7 +904,13 @@ medusaIntegrationTestRunner({
         expect(r.data.assessment).toMatchObject({
           order_id: order.id,
           decision: "risk_review",
-          reasons: ["address_mismatch", "high_value"],
+          // A first order (fresh e-mail) of 900 EUR is also over the B135-03
+          // new-customer threshold (150 EUR default).
+          reasons: [
+            "new_customer_high_value",
+            "address_mismatch",
+            "high_value",
+          ],
         })
         expect(JSON.stringify(r.data.assessment)).not.toContain("example.test")
         const opened = (await exceptionsOf("risk_review", STORE_A)).filter(

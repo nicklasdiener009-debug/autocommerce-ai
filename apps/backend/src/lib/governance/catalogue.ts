@@ -37,6 +37,12 @@ export type CatalogueEntry = {
   budget_category?: BudgetCategory
   /** Only admin actors pass (6.2 step 4); set on the `governance.*` family. */
   admin_only?: boolean
+  /**
+   * IR-W2-140 M2: the action stays approval-gated. An autonomy setting above
+   * level 3 needs an owner `decision_ref` (rules.ts), and the policy caps an
+   * effective level above 3 without one back to 3 (policy.ts step 6).
+   */
+  approval_gated?: boolean
 }
 
 const entries: CatalogueEntry[] = [
@@ -73,6 +79,16 @@ const entries: CatalogueEntry[] = [
     category: "controlled",
     effect: "internal",
     default_level: 3,
+  },
+  {
+    // B135-03: release an order held by risk screening; always an owner
+    // approval (level 3; level 0 would mean disabled), never autonomous
+    // without an owner decision (IR-W2-140).
+    action: "order.risk_release",
+    category: "restricted",
+    effect: "internal",
+    default_level: 3,
+    approval_gated: true,
   },
   {
     action: "return.authorise",

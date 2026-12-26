@@ -64,6 +64,30 @@ describe("formatLog redacts PII and credentials", () => {
     )
   })
 
+  it("shows env-variable names under variables but still redacts secrets there (B159-06)", () => {
+    expect(formatLog("g", "e", { variables: "STRIPE_LIVE_SECRET_KEY" })).toBe(
+      "[g] e variables=STRIPE_LIVE_SECRET_KEY"
+    )
+    expect(
+      formatLog("g", "e", {
+        variables: "STRIPE_LIVE_SECRET_KEY:STRIPE_LIVE_WEBHOOK_SECRET",
+      })
+    ).toContain("STRIPE_LIVE_WEBHOOK_SECRET")
+    for (const v of [
+      "sk_live_" + "abc123",
+      "pi_1Abc_secret_" + "xyz",
+      "whsec_" + "abc",
+      "STRIPE_LIVE_SECRET_KEY:sk_live_" + "abc",
+    ]) {
+      expect(formatLog("g", "e", { variables: v })).toBe(
+        "[g] e variables=[redacted]"
+      )
+    }
+    expect(formatLog("g", "e", { other: "STRIPE_LIVE_SECRET_KEY" })).toBe(
+      "[g] e other=[redacted]"
+    )
+  })
+
   it("keeps identifiers, codes and counts", () => {
     const line = formatLog("t", "e", {
       order_id: "order_01JABCDEF",

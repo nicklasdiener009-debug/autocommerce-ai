@@ -25,6 +25,17 @@ import { DEMO_PRODUCTS } from "../../src/scripts/demo-catalogue"
  * undercuts_store, on every run. The seed data broke the rule, not a race.
  */
 
+const DE_ADDRESS = {
+  ...NL_ADDRESS,
+  address_1: "Teststrasse 1",
+  postal_code: "10115",
+  city: "Berlin",
+  country_code: "de",
+}
+/** A store sells in its own market only (B133-01), so its carts use it. */
+const ADDRESS = { nl: NL_ADDRESS, de: DE_ADDRESS }
+type Market = keyof typeof ADDRESS
+
 applyTestEnv()
 jest.setTimeout(180 * 1000)
 
@@ -59,9 +70,13 @@ medusaIntegrationTestRunner({
       return res.data.products[0].variants[0].id as string
     }
 
-    async function readyCart(key: string, variant_id: string) {
+    async function readyCart(
+      key: string,
+      variant_id: string,
+      market: Market = "nl"
+    ) {
       const created = await post(key, "/store/carts", {
-        region_id: seed.region_ids.nl,
+        region_id: seed.region_ids[market],
       })
       expect(created.status).toBe(200)
       const id = created.data.cart.id as string
@@ -72,8 +87,8 @@ medusaIntegrationTestRunner({
       expect(add.status).toBe(200)
       const upd = await post(key, `/store/carts/${id}`, {
         email: TEST_EMAIL,
-        shipping_address: NL_ADDRESS,
-        billing_address: NL_ADDRESS,
+        shipping_address: ADDRESS[market],
+        billing_address: ADDRESS[market],
       })
       expect(upd.status).toBe(200)
       const opts = await get(key, `/store/shipping-options?cart_id=${id}`)
@@ -120,11 +135,16 @@ medusaIntegrationTestRunner({
     })
     it("every product of both demo stores starts checkout in its own store (no below_store_price)", async () => {
       const refused: unknown[] = []
-      for (const key of [seed.publishable_key, seed.store2!.publishable_key]) {
+      // The demo channel sells in nl here; the second store's market is de.
+      const stores: [string, Market][] = [
+        [seed.publishable_key, "nl"],
+        [seed.store2!.publishable_key, "de"],
+      ]
+      for (const [key, market] of stores) {
         // Every variant each store's key offers (published products only).
         const res = await get(
           key,
-          `/store/products?limit=50&region_id=${seed.region_ids.nl}&fields=handle,*variants`
+          `/store/products?limit=50&region_id=${seed.region_ids[market]}&fields=handle,*variants`
         )
         expect(res.status).toBe(200)
         expect(res.data.products.length).toBeGreaterThanOrEqual(5)
@@ -137,7 +157,7 @@ medusaIntegrationTestRunner({
               .map((v) => v.sku)
           )
           const variant = product.variants.find((v: any) => inStock.has(v.sku))
-          const cart = await readyCart(key, variant.id)
+          const cart = await readyCart(key, variant.id, market)
           const started = await post(key, `/store/ac/checkout/${cart.id}/start`)
           if (started.status !== 200)
             refused.push({ handle, status: started.status, body: started.data })

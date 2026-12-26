@@ -100,6 +100,7 @@ routes:
   - {route: "/admin/ac/order-ops/[order_id]/advance", auth: admin}
   - {route: "/admin/ac/order-ops/[order_id]/cancel-decision", auth: admin}
   - {route: "/admin/ac/order-ops/[order_id]/resume", auth: admin}
+  - {route: "/admin/ac/order-ops/[order_id]/risk-release", auth: admin}
   - {route: "/admin/ac/order-ops/notices/[id]/send", auth: admin}
   - {route: "/admin/ac/order-ops/status", auth: admin}
   - {route: "/admin/ac/overview", auth: admin}

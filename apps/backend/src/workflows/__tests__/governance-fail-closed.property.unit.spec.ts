@@ -372,14 +372,15 @@ function refundWorld(port: GovernancePort, onCreate: () => void) {
         market: "nl",
         delivered_at: null,
         lines: [],
-        // B132-02: a submission re-checks the amount against fresh payment facts
+        // B132-02 re-checks every submission against fresh payment facts:
+        // the refunded payment must be there, captured (B156-01).
         payments: [
           {
             payment_id: "pay_1",
             provider_id: "pp_stripe-checkout_stripe-checkout",
             provider_payment_ref: "pi_test_1",
             currency: "eur",
-            captured_minor: 5000,
+            captured_minor: 5_000,
             provider_refunded_minor: 0,
           },
         ],

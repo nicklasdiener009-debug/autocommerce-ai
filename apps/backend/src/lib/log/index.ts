@@ -28,6 +28,14 @@ const SECRET_LIKE = new RegExp(
   ].join("|"),
   "i"
 )
+/**
+ * Field keys that carry environment-variable NAMES (never values), e.g. the
+ * stripe guard's `variables=STRIPE_LIVE_SECRET_KEY`. A name like that matches
+ * the `_secret_` pattern, so such a value is shown only when it is upper-case
+ * env-name shaped (a real Stripe client secret or key is lower case).
+ */
+const ENV_NAME_KEYS = new Set(["variable", "variables"])
+const ENV_NAME_LIST = /^[A-Z][A-Z0-9_]{0,63}(:[A-Z][A-Z0-9_]{0,63})*$/
 /** Field names whose value is personal data or a credential, whatever it looks like. */
 const SENSITIVE_KEY =
   /(^|_)(e?mail|email_address|phone|tel|mobile|token|secret|password|passwd|pwd|address|street|city|postcode|postal_code|zip|first_name|last_name|full_name|customer_name|recipient|authorization|cookie|api_key|apikey|iban|card|ip)($|_)/i
@@ -81,7 +89,12 @@ export function formatLog(
       parts.push(`${k}=${formatEnvNames(s)}`)
       continue
     }
-    if (SENSITIVE_KEY.test(k) || !SAFE_VALUE.test(s) || SECRET_LIKE.test(s)) {
+    const envNames = ENV_NAME_KEYS.has(k) && ENV_NAME_LIST.test(s)
+    if (
+      SENSITIVE_KEY.test(k) ||
+      !SAFE_VALUE.test(s) ||
+      (!envNames && SECRET_LIKE.test(s))
+    ) {
       parts.push(`${k}=[redacted]`)
       continue
     }

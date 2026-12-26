@@ -303,9 +303,9 @@ const toCampaign = (r: any): CampaignRow => ({
   end_day: r.end_day,
   creative_ids: json(r.creative_ids),
   audience: json(r.audience) ?? null,
-  attempts: json(r.attempts) ?? [],
+  attempts: list(json(r.attempts)),
   governance_seq: num(r.governance_seq),
-  budget_versions: json(r.budget_versions) ?? [],
+  budget_versions: list(json(r.budget_versions)),
   last_reconcile: json(r.last_reconcile) ?? null,
   approval_request_id: r.approval_request_id ?? null,
   reviewed_by: r.reviewed_by ?? null,
@@ -315,6 +315,15 @@ const toCampaign = (r: any): CampaignRow => ({
   status_changed_at: new Date(r.status_changed_at),
   created_at: new Date(r.created_at),
 })
+/**
+ * A stored jsonb list that is not an array (a hand-edited or corrupt row)
+ * reads as empty, so one bad campaign row cannot 500 attribution or
+ * recommendations for the whole store (B137-08). Spend then counts as not
+ * complete, never as confirmed.
+ */
+function list<T>(v: unknown): T[] {
+  return Array.isArray(v) ? (v as T[]) : []
+}
 const toEvent = (r: any): CampaignEventRow => ({
   id: r.id,
   campaign_id: r.campaign_id,

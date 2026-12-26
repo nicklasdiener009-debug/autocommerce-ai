@@ -273,6 +273,18 @@ export function stripeWebhookSecret(
   return env[STRIPE_WEBHOOK_SECRET_ENV] || undefined
 }
 
+/**
+ * Rotation secret (B138-02), verify-only. Test mode only: live mode has its
+ * own secret (L7) and no rotation variable yet, so the test-mode previous
+ * secret must never verify a live event. [B143-01 merge of B132-08 + B138-02]
+ */
+export function stripeWebhookSecretPrevious(
+  env: Env = process.env
+): string | undefined {
+  if (isLiveStripeSecret(env[STRIPE_LIVE_KEY_ENV])) return undefined
+  return env.STRIPE_WEBHOOK_SECRET_PREVIOUS || undefined
+}
+
 /** Boot check for live mode: its own, distinct webhook secret (L7). */
 function assertLiveWebhookSecret(env: Env): void {
   const live = (env[STRIPE_LIVE_WEBHOOK_SECRET_ENV] ?? "").trim()

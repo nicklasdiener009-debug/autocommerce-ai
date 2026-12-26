@@ -251,13 +251,69 @@ export function layoutOf(
   }
 }
 
+const CP1252_EXTRA = "€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ"
+const FALLBACK: Record<string, string> = {
+  ł: "l",
+  Ł: "L",
+  đ: "d",
+  Đ: "D",
+  ħ: "h",
+  Ħ: "H",
+  ı: "i",
+}
+
+const inWinAnsi = (c: string) => {
+  const n = c.codePointAt(0) ?? 0
+  return (
+    (n >= 0x20 && n <= 0x7e) ||
+    (n >= 0xa0 && n <= 0xff) ||
+    CP1252_EXTRA.includes(c)
+  )
+}
+
+/**
+ * The built-in Helvetica only has the WinAnsi characters; any other one
+ * (Polish, Czech, Romanian, ... names of EU buyers) printed as garbage. Keep
+ * what the font has, drop the accents of the rest (Ł -> L), else "?".
+ * Applied when drawing only: the stored document keeps the original text.
+ */
+export function pdfSafe(text: string): string {
+  let out = ""
+  for (const ch of text.normalize("NFC")) {
+    if (inWinAnsi(ch)) out += ch
+    else if (FALLBACK[ch]) out += FALLBACK[ch]
+    else {
+      const base = ch.normalize("NFD").replace(/\p{M}/gu, "")
+      out += base && [...base].every(inWinAnsi) ? base : "?"
+    }
+  }
+  return out
+}
+
+function safeLayout(l: Layout): Layout {
+  const r = (x: string[]) => x.map(pdfSafe)
+  return {
+    title: pdfSafe(l.title),
+    draft: pdfSafe(l.draft),
+    meta: l.meta.map(r),
+    seller: r(l.seller),
+    buyer: r(l.buyer),
+    head: r(l.head),
+    lines: l.lines.map(r),
+    vatHead: r(l.vatHead),
+    vatRows: l.vatRows.map(r),
+    totalRow: r(l.totalRow),
+    notes: r(l.notes),
+  }
+}
+
 /** Renders the PDF (pdfkit, no external service). Same input, same bytes. */
 export async function renderPdf(
   d: InvoiceDocument,
   h: InvoiceHead,
   draft = true
 ): Promise<Buffer> {
-  const lay = layoutOf(d, h, draft)
+  const lay = safeLayout(layoutOf(d, h, draft))
   const doc = new PDFDocument({
     size: "A4",
     margin: 48,

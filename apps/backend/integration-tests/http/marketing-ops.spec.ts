@@ -1422,6 +1422,22 @@ medusaIntegrationTestRunner({
           spend: { amount_minor: 2000, label: "simulated" },
           verified_roas_bp: 0,
         })
+        // B137-08 (IR-W2-139): unfiltered attribution stays per store; store
+        // A's provider-reported conversions never show under store B.
+        const allA = (await get("/attribution")).data.attribution
+        const allB = (await get("/attribution", B)).data.attribution
+        const campaignIds = (x: any) =>
+          x.campaigns.map((c: any) => c.campaign_id)
+        expect(campaignIds(allA)).toContain(a.campaign.id)
+        expect(campaignIds(allA)).not.toContain(b.campaign.id)
+        expect(campaignIds(allB)).toContain(b.campaign.id)
+        expect(campaignIds(allB)).not.toContain(a.campaign.id)
+        expect(JSON.stringify(allB)).not.toContain(a.plan.id)
+        expect(
+          allB.campaigns.every(
+            (c: any) => c.provider_reported.value_minor !== 12000
+          )
+        ).toBe(true)
         const rec = (await post(`/plans/${a.plan.id}/recommendations`)).data
         expect(rec.recommendations[0].codes).toEqual([
           "insufficient_data",
