@@ -228,6 +228,95 @@ export async function setStorePrice(
   expect(r.status, `store price (${r.body.code ?? "ok"})`).toBe(200)
 }
 
+/**
+ * Cost data of the e2e store-priced products. The hourly `pricing-alerts`
+ * job (minute :17, FINAL-03) holds a store price that has no proposal with
+ * cost data (`cost_data_missing`, add-to-cart 409 `product_not_available`),
+ * which failed the store B journeys whenever a run crossed :17. Gives the
+ * variant a supplier offer with a valid cost (backend fixture, in-process),
+ * the store a cost profile and one proposal (never applied), then runs the
+ * store's alert check so a hold raised before the proposal is resolved now.
+ * Same shape as apps/backend/integration-tests/fixtures/e2e-cost-data.ts
+ * (proved by integration-tests/http/store-cost-data-hold.spec.ts); keep in
+ * step. Call after setStorePrice.
+ */
+const E2E_COST_PROFILE = {
+  rule_set: {
+    version: "rules-e2e-1",
+    min_contribution_margin_bp: 2000,
+    max_change_bp: 2000,
+    min_hours_between_changes: 0,
+    rounding: "none",
+  },
+  components: {
+    supplier_shipping: { amount_minor: 0, class: "known" },
+    packaging: { amount_minor: 0, class: "known" },
+    return_allowance: { amount_minor: 0, class: "estimated" },
+    refund_allowance: { amount_minor: 0, class: "estimated" },
+    chargeback_allowance: { amount_minor: 0, class: "estimated" },
+    advertising_allocation: { amount_minor: 0, class: "allocated" },
+    other: { amount_minor: 0, class: "estimated" },
+  },
+  fee_schedule: { fee_bp: 150, fee_fixed_minor: 25, class: "known" },
+}
+
+export async function ensureCostData(
+  session: AdminSession,
+  storeId: string,
+  variantId: string,
+  livePriceMinor: number
+) {
+  execFileSync(
+    "pnpm",
+    [
+      "exec",
+      "medusa",
+      "exec",
+      "./integration-tests/fixtures/e2e-cost-data.ts",
+      variantId,
+    ],
+    {
+      cwd: BACKEND_DIR,
+      env: { ...process.env, AC_E2E_FIXTURES: "1" },
+      stdio: "pipe",
+      timeout: 120_000,
+    }
+  )
+  const base = "/admin/ac/pricing"
+  const profile = await adminFetch<{ code?: string }>(
+    session,
+    "POST",
+    `${base}/cost-profiles`,
+    { store_id: storeId, ...E2E_COST_PROFILE }
+  )
+  expect(profile.status, `cost profile (${profile.body.code ?? "ok"})`).toBe(
+    201
+  )
+  const proposal = await adminFetch<{ code?: string }>(
+    session,
+    "POST",
+    `${base}/proposals`,
+    {
+      store_id: storeId,
+      variant_id: variantId,
+      mode: "admin",
+      proposed_minor: livePriceMinor + 50,
+      reason_code: "supplier_cost_up",
+    }
+  )
+  expect(
+    proposal.status,
+    `price proposal (${proposal.body.code ?? "ok"})`
+  ).toBe(201)
+  const run = await adminFetch<{ code?: string }>(
+    session,
+    "POST",
+    `${base}/alerts/run`,
+    { store_id: storeId }
+  )
+  expect(run.status, `alerts run (${run.body.code ?? "ok"})`).toBe(200)
+}
+
 /** The sales channel IDs a product is linked to. */
 export async function productChannels(
   session: AdminSession,
