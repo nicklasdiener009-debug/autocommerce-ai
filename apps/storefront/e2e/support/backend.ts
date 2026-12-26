@@ -25,18 +25,20 @@ export interface StatusOrder {
   email: string
 }
 
-function headers(extra: Record<string, string> = {}) {
-  return { "x-publishable-api-key": PUBLISHABLE_KEY, ...extra }
+function headers(extra: Record<string, string> = {}, key = PUBLISHABLE_KEY) {
+  return { "x-publishable-api-key": key, ...extra }
 }
 
 export async function storeGet<T = unknown>(
   path: string,
-  locale?: Locale
+  locale?: Locale,
+  key?: string
 ): Promise<{ status: number; body: T; ms: number }> {
   const start = performance.now()
   const res = await fetch(`${BACKEND_URL}${path}`, {
     headers: headers(
-      locale ? { "x-medusa-locale": MEDUSA_LOCALE[locale] } : {}
+      locale ? { "x-medusa-locale": MEDUSA_LOCALE[locale] } : {},
+      key
     ),
   })
   const body = (await res.json().catch(() => ({}))) as T
@@ -148,9 +150,15 @@ export interface StoreCart {
   items: { id: string; variant_id: string; quantity: number }[]
 }
 
-export async function getCart(cartId: string): Promise<StoreCart> {
+/** A cart is only readable with its own store's key (store isolation). */
+export async function getCart(
+  cartId: string,
+  key?: string
+): Promise<StoreCart> {
   const { status, body } = await storeGet<{ cart: StoreCart }>(
-    `/store/carts/${cartId}`
+    `/store/carts/${cartId}`,
+    undefined,
+    key
   )
   expect(status, `GET /store/carts/${cartId}`).toBe(200)
   return body.cart

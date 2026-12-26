@@ -10,7 +10,7 @@ import { formatLog } from "../../../../../../lib/log"
 import { checkoutOutcome } from "../../../../../../modules/stripe-checkout/webhook"
 import { STRIPE_CHECKOUT_PROVIDER_ID } from "../../../../../../lib/checkout/constants"
 import { flagAttention } from "../../../../../../lib/checkout/cart-binding"
-import { maskEmail } from "../../../order-status"
+import { maskEmail, resolveStoreOrderAccess } from "../../../order-status"
 import {
   customerActions,
   presentReturns,
@@ -320,9 +320,8 @@ export async function GET(req: MedusaRequest, res: MedusaResponse) {
     ContainerRegistrationKeys.QUERY
   ) as unknown as Query
   const orderRef = req.params.order_ref
-  const token = req.get("x-ac-order-token")
 
-  const cartId = await orderAccess.resolveAccess(orderRef, token)
+  const cartId = await resolveStoreOrderAccess(req)
   if (!cartId) {
     // B-01: only failed lookups count, so valid tokens are never throttled
     // even though every customer arrives through the storefront server's IP.
