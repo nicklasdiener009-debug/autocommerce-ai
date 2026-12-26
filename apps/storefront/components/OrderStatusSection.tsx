@@ -51,6 +51,7 @@ export function OrderStatusSection({
           dict={dict}
           orderRef={data.ref}
           shipments={data.shipments}
+          returns={data.returns}
           actions={data.actions}
         />
       ) : data.view === "paid" && data.ref ? (

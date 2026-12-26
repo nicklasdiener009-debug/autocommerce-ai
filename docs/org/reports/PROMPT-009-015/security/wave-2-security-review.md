@@ -1,6 +1,6 @@
 # PROMPT-009..015 wave 2 security review (AG-015-03b phase 2)
 
-Status: draft, awaiting lead review
+Status: final (draft markers replaced 2026-12-19, FINAL-07); findings are as written on 2026-12-11, closure evidence is the independent review list linked below
 Owner: CEO (lead thread "Run the PROMPT-009 to 015 programme"); author AG-015-03b phase 2
 
 Adversarial delta review of the wave 2 packages, read as diffs against their bases, before integration. Phase 1 (wave 1, SEC-0915-01 to -17) is `docs/security/reviews/PROMPT-009-015-security-review.md` on branch `task/AG-015-03b-security-review` (`30e4552`); this file uses the same format and continues its numbering.
@@ -208,6 +208,12 @@ Results on 2026-12-11, Node 26.15.0, Postgres 16, each package branch with the t
 
 Every `it.failing` was also run once as a plain `it` to check that it fails at the intended assertion and not in setup: -18 at `identity_state` (and, with that line removed, at the victim contact's `erased_at`), -23 at status 200 vs 403, -21 at `consent` `confirmed`, -26 at `passed` for all 5 cases, -27 at the recomputed key, -33 at `isPausedBy`. `tsc --noEmit` on the PR 101 tree with both specs: 0 errors. Prettier applied.
 
+## Final status (FINAL-07, 2026-12-19)
+The 2026-12-11 text above is kept as the record of what the delta review found. Since then the packages were integrated and re-reviewed: 97 reviewed briefs have an ACCEPT verdict as their latest independent review and 12 more are ACCEPT with fixes or notes that were applied in fix rounds; see [accepted-irs-2026-12-19.md](../../../../security/reviews/accepted-irs-2026-12-19.md) for every brief, IR number, verdict and SHA. Ten briefs showed a CHANGES or FIX verdict as their latest line under the same id. Checked against the ledger on 2026-12-19: eight are closed by a fix and a later accept or merge; two stay open (B170-02 delta review, B169-13 fix); see the closing table in the accepted-IR list.
+
+Limits, stated plainly: evidence class is agent-reported code reading plus local test runs; no external penetration test, no live provider and no production system was touched; this is not a legal or certified security audit. Per-finding closure (SEC-0915-18 to -63) is recorded in the individual review files and fix reports, not re-proven here.
+
 ## Change log
+- 2026-12-19: status changed from draft to final; accepted IR list added (FINAL-07).
 - 2026-12-11: first version (seven packages; AG-009-03 and AG-014-01 pending).
 - 2026-12-11: SEC-0915-18 re-tested and fixed at AG-010-02 `7d60798` (PoC now a regression guard); delta sections for AG-014-01 `86a6f77` and AG-009-03 `237fb94` (SEC-0915-45 to -63).

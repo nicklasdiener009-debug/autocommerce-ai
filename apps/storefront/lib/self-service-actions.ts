@@ -71,7 +71,10 @@ async function submit(
   // After a successful request the form starts empty again.
   return {
     outcome,
-    values: outcome === "received" ? {} : parsed.values,
+    values:
+      outcome === "received" || outcome === "received_ack_pending"
+        ? {}
+        : parsed.values,
     fieldErrors: {},
   }
 }

@@ -144,6 +144,8 @@ export const nl: Dictionary = {
         "Verzoek ontvangen. We beoordelen je retour en e-mailen je de volgende stap.",
       withdrawReceived:
         "We hebben je herroeping ontvangen. We hebben je een ontvangstbevestiging met datum en tijd per e-mail gestuurd.",
+      withdrawReceivedPending:
+        "We hebben je herroeping ontvangen. De ontvangstbevestiging met datum en tijd volgt per e-mail; dat kan even duren.",
       privacyReceived:
         "Verzoek ontvangen. We e-mailen je zodra we het hebben behandeld.",
       notFound:
@@ -199,7 +201,7 @@ export const nl: Dictionary = {
     safetyManufacturer: "Fabrikant",
     safetyResponsible: "Verantwoordelijke persoon in de EU",
     safetyWarnings: "Waarschuwingen en veiligheidsinformatie",
-    safetyIdentifiers: "Artikelnummer",
+    safetyIdentifiers: "Productcodes",
     addError: "Het product kon niet worden toegevoegd. Probeer het opnieuw.",
     addUnavailable: "Dit product is niet beschikbaar in deze winkel.",
     addPaymentPending:
@@ -348,6 +350,7 @@ export const nl: Dictionary = {
     carrier: "Vervoerder",
     trackingNumber: "Trackingnummer",
     trackParcel: "Volg je pakket",
+    opensInNewTab: "opent in een nieuw tabblad",
     expectedDelivery: "Verwachte bezorging",
     deliveredOn: "Bezorgd op",
     shipmentStatus: {
@@ -358,6 +361,27 @@ export const nl: Dictionary = {
       exception: "Probleem met de levering",
       lost: "Pakket kwijt",
       returned_to_sender: "Terug naar afzender",
+    },
+    returnsTitle: "Je retour",
+    returnNumber: "Retour {n}",
+    returnRequestedOn: "Aangevraagd op",
+    returnReceivedOn: "Ontvangen op",
+    returnClosedOn: "Afgerond op",
+    returnProgress: "Voortgang van je retour",
+    returnCurrentStep: "huidige stap",
+    returnRefund: {
+      processing: "Je terugbetaling wordt verwerkt",
+      refunded: "Je terugbetaling is uitgevoerd",
+    },
+    returnSteps: {
+      in_review: "Wordt beoordeeld",
+      approved:
+        "Goedgekeurd: stuur het pakket terug zoals beschreven bij Verzending en retour",
+      on_the_way: "Onderweg naar ons",
+      received: "Ontvangen: we verwerken je retour",
+      completed: "Afgerond",
+      rejected: "Niet geaccepteerd: neem contact met ons op",
+      cancelled: "Geannuleerd",
     },
     requestsTitle: "Iets aanpassen?",
     cancelCta: "Annulering aanvragen",

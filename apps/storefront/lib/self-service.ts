@@ -29,6 +29,8 @@ export type ServiceFieldError =
 
 export type ServiceOutcome =
   | "received"
+  /** Withdrawal received, but the acknowledgement e-mail is not out yet (B170-03). */
+  | "received_ack_pending"
   | "not_found"
   | "not_cancellable"
   | "already_requested"
@@ -239,8 +241,14 @@ export function outcomeFromResponse(res: {
   ok: boolean
   status: number
   code: string | null
+  data?: unknown
 }): ServiceOutcome {
-  if (res.ok) return "received"
+  if (res.ok) {
+    const d = res.data as { acknowledgement?: unknown } | null | undefined
+    return d && d.acknowledgement === "pending"
+      ? "received_ack_pending"
+      : "received"
+  }
   if (res.status === 404) return "not_found"
   if (res.status === 429) return "rate_limited"
   if (res.status === 409 && res.code === "not_cancellable")
@@ -260,6 +268,7 @@ export function outcomeText(
     cancelReceived: string
     returnReceived: string
     withdrawReceived: string
+    withdrawReceivedPending: string
     privacyReceived: string
     notFound: string
     notCancellable: string
@@ -278,6 +287,10 @@ export function outcomeText(
           : kind === "return"
             ? t.returnReceived
             : t.privacyReceived
+    case "received_ack_pending":
+      return kind === "withdraw"
+        ? t.withdrawReceivedPending
+        : outcomeText(kind, "received", t)
     case "not_found":
       return t.notFound
     case "not_cancellable":

@@ -73,7 +73,8 @@ describe("toOrderPaymentFacts", () => {
       canceled_at: null,
       market: "nl",
       delivered_at: "2026-12-03T10:00:00.000Z",
-      lines: [{ order_line_id: "line_1", quantity: 2 }],
+      lines: [{ order_line_id: "line_1", quantity: 2, total_minor: null }],
+      shipping_total_minor: null,
       payments: [
         {
           payment_id: "pay_1",
@@ -321,5 +322,28 @@ describe("riskRulesFromEnv", () => {
       expect(() => riskRulesFromEnv({ POST_PURCHASE_RISK_RULES: bad })).toThrow(
         expect.objectContaining({ code: "risk_rules_invalid" })
       )
+  })
+})
+
+describe("toOrderPaymentFacts line and shipping totals (B119-08)", () => {
+  it("reads paid line totals and shipping in cents; missing or negative is null", () => {
+    const f = toOrderPaymentFacts(
+      {
+        id: "order_t",
+        currency_code: "eur",
+        sales_channel_id: "sc_a",
+        items: [
+          { id: "l1", quantity: 2, total: 24.2 },
+          { id: "l2", quantity: 1, total: { numeric: 9.99 } },
+          { id: "l3", quantity: 1, total: -1 },
+          { id: "l4", quantity: 1 },
+        ],
+        shipping_total: 4.95,
+        payment_collections: [],
+      },
+      ["pp_x"]
+    )
+    expect(f.lines.map((l) => l.total_minor)).toEqual([2420, 999, null, null])
+    expect(f.shipping_total_minor).toBe(495)
   })
 })

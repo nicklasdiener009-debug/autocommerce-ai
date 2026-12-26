@@ -19,6 +19,8 @@ import {
 import { StripeFixtureServer } from "../fixtures/stripe-fixture-server"
 import { seedDemo, type SeedResult } from "../../src/scripts/seed-demo"
 import { detectUnreconciledPayments } from "../../src/modules/notifications/detection"
+import { SUPPLIER_OFFER_MODULE } from "../../src/modules/supplier-offer"
+import { supplierSourceId } from "../../src/lib/supplier/source-id"
 
 /**
  * AG-015-12: concurrency and load checks on the money and stock paths.
@@ -211,6 +213,9 @@ medusaIntegrationTestRunner({
 
     /** Waits until the number of orders over the carts stops changing. */
     async function settledOrderCount(cartIds: string[], quietMs = 4000) {
+      // Medusa delays every payment webhook job by 5 s (webhook_delay): a
+      // count of 0 is not "settled" before that (B171-01).
+      const notBefore = Date.now() + 5000 + quietMs
       let last = -1
       let since = Date.now()
       const until = Date.now() + 90_000
@@ -221,7 +226,7 @@ medusaIntegrationTestRunner({
         if (n !== last) {
           last = n
           since = Date.now()
-        } else if (Date.now() - since >= quietMs) {
+        } else if (Date.now() - since >= quietMs && Date.now() >= notBefore) {
           return n
         }
         if (Date.now() > until) throw new Error("orders never settled")
@@ -1073,6 +1078,121 @@ medusaIntegrationTestRunner({
         reserved: 0,
         reservationRows: 0,
       })
+    })
+
+    it("B128-01: a supplier sync lowering stock to 0 during payment makes no order and flags the paid cart", async () => {
+      await setStock(SKU, 1)
+      const cartId = await readyCart(SKU, 1)
+      const started = await start(cartId)
+      expect(started.status).toBe(200)
+      // The supplier sells its last unit elsewhere; our sync writes 0 while
+      // the customer is on the Stripe page.
+      await setStock(SKU, 0)
+      const ps = (await cartState(cartId)).payment_collection
+        .payment_sessions[0]
+      const e = signedEvent(
+        "checkout.session.completed",
+        stripe.markPaid(ps.data.checkout_session_id)
+      )
+      expect((await deliver(e.payload, e.header)).status).toBe(200)
+      expect(await settledOrderCount([cartId])).toBe(0)
+      expect(await stock(SKU)).toEqual({
+        stocked: 0,
+        reserved: 0,
+        reservationRows: 0,
+      })
+      const previous = process.env.PAYMENT_UNRECONCILED_MINUTES
+      process.env.PAYMENT_UNRECONCILED_MINUTES = "0"
+      try {
+        const st = await get(
+          `/store/ac/orders/${started.data.order_ref}/status`,
+          {
+            "x-ac-order-token": started.data.access_token,
+          }
+        )
+        expect(st.data.state).toBe("needs_attention")
+      } finally {
+        if (previous === undefined)
+          delete process.env.PAYMENT_UNRECONCILED_MINUTES
+        else process.env.PAYMENT_UNRECONCILED_MINUTES = previous
+      }
+    })
+
+    it("B128-01: cancelling an order whose units the sync clamped (supplier out of stock) leaves no phantom stock", async () => {
+      const SUP_ID = "b128sup"
+      const v = await variant(SKU)
+      const { data: pv } = await query().graph({
+        entity: "product_variant",
+        fields: ["product.id", "product.external_id"],
+        filters: { id: v.id },
+      })
+      const productId = (pv[0] as any).product.id as string
+      const oldExternal = (pv[0] as any).product.external_id ?? null
+      const products = container.resolve(Modules.PRODUCT)
+      const offers = container.resolve(SUPPLIER_OFFER_MODULE) as any
+      await products.updateProducts(productId, {
+        external_id: `${supplierSourceId(SUP_ID)}:MUG`,
+      })
+      const [offer] = await offers.createSupplierOffers([
+        {
+          supplier_id: SUP_ID,
+          external_variant_id: "MUG",
+          variant_id: v.id,
+          product_id: productId,
+          stock_state: "out_of_stock",
+          stock_quantity: 0,
+        },
+      ])
+      try {
+        // The AG8-21 state: supplier has none, stocked held at the order's 2.
+        await setStock(SKU, 2)
+        const { createOrderWorkflow } =
+          await import("@medusajs/medusa/core-flows")
+        const { result: order } = await createOrderWorkflow(container).run({
+          input: {
+            region_id: seed.region_ids.nl,
+            sales_channel_id: seed.sales_channel_id,
+            email: nextEmail(),
+            currency_code: "eur",
+            shipping_address: NL_ADDRESS,
+            billing_address: NL_ADDRESS,
+            items: [{ variant_id: v.id, quantity: 2 }],
+          } as any,
+        })
+        const { data } = await query().graph({
+          entity: "order",
+          fields: ["items.id"],
+          filters: { id: order.id },
+        })
+        await container.resolve(Modules.INVENTORY).createReservationItems([
+          {
+            line_item_id: (data[0] as any).items[0].id,
+            inventory_item_id: v.itemId,
+            location_id: seed.stock_location_id,
+            quantity: 2,
+          },
+        ])
+        expect(await stock(SKU)).toEqual({
+          stocked: 2,
+          reserved: 2,
+          reservationRows: 2,
+        })
+        expect(
+          (await adminPost(`/admin/orders/${order.id}/cancel`)).status
+        ).toBe(200)
+        // order.canceled: the release subscriber lowers stocked to the supplier's 0.
+        await waitFor(async () => (await stock(SKU)).stocked === 0, {
+          timeoutMs: 30_000,
+        })
+        expect(await stock(SKU)).toEqual({
+          stocked: 0,
+          reserved: 0,
+          reservationRows: 0,
+        })
+      } finally {
+        await offers.deleteSupplierOffers([offer.id])
+        await products.updateProducts(productId, { external_id: oldExternal })
+      }
     })
   },
 })

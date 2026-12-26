@@ -24,8 +24,11 @@ const STORES = [
 ] as const
 const LOCALES: Locale[] = ["nl", "de"]
 
+let storeBKey: string | undefined
+const keyFor = (name: string) => (name === "B" ? storeBKey : undefined)
+
 test.beforeAll(async () => {
-  if (HAS_STORE_B) await prepareStoreB()
+  if (HAS_STORE_B) storeBKey = (await prepareStoreB()).key
 })
 
 async function shopper(browser: Browser, baseURL: string, locale: Locale) {
@@ -54,12 +57,16 @@ for (const store of STORES) {
         await openCart(page)
         await expect(tid(page, T.cartLine)).toHaveCount(1)
         const { cartId } = await cartCookies(context)
-        expect((await getCart(cartId)).region_id).toBe(await regionId(locale))
+        expect((await getCart(cartId, keyFor(store.name))).region_id).toBe(
+          await regionId(locale)
+        )
 
         const q = tid(page, T.cartLineQuantity).first()
         await q.selectOption("3")
         await expect(tid(page, T.cartCount)).toHaveText("3")
-        expect((await getCart(cartId)).items[0].quantity).toBe(3)
+        expect(
+          (await getCart(cartId, keyFor(store.name))).items[0].quantity
+        ).toBe(3)
 
         // The cart survives a reload (httpOnly ac_cart cookie).
         await page.reload()
@@ -67,7 +74,9 @@ for (const store of STORES) {
 
         await tid(page, T.cartLineRemove).first().click()
         await expect(tid(page, T.cartEmpty)).toBeVisible()
-        expect((await getCart(cartId)).items).toHaveLength(0)
+        expect((await getCart(cartId, keyFor(store.name))).items).toHaveLength(
+          0
+        )
         await page.goto(productPath(locale, product.handle))
         await expect(tid(page, T.productTitle)).toHaveText(product.title)
       } finally {
@@ -87,7 +96,10 @@ for (const store of STORES) {
         await expect(page).toHaveURL(new RegExp(`/${locale}/checkout$`))
         await expect(tid(page, T.cartTotal)).toContainText("€")
         const m = MARKETS[locale]
-        await page.locator('[name="email"]').fill("not-an-email")
+        await page
+          .locator("main")
+          .locator('[name="email"]')
+          .fill("not-an-email")
         await page.locator('[name="first_name"]').fill("Test")
         await page.locator('[name="last_name"]').fill("Klant")
         await page.locator('[name="address_1"]').fill("Teststraat 1")
@@ -97,7 +109,7 @@ for (const store of STORES) {
         await expect(tid(page, T.checkoutError).first()).toBeVisible()
         await expect(page).not.toHaveURL(/checkout\.stripe\.com/)
         const { cartId } = await cartCookies(context)
-        const cart = await getCart(cartId)
+        const cart = await getCart(cartId, keyFor(store.name))
         expect(cart.completed_at).toBeNull()
         expect(cart.items).toHaveLength(1)
       } finally {
@@ -153,7 +165,10 @@ for (const [kind, name] of SERVICE)
           /noindex/
         )
         await page.locator('input[name="display_id"]').fill("987654321")
-        await page.locator('input[name="email"]').fill("nobody@example.com")
+        await page
+          .locator("main")
+          .locator('input[name="email"]')
+          .fill("nobody@example.com")
         await tid(page, T.serviceSubmit).click()
         const outcome = tid(page, T.serviceOutcome)
         await expect(outcome).toBeVisible()
@@ -192,7 +207,10 @@ for (const locale of LOCALES) {
     const { context, page } = await shopper(browser, STOREFRONT_URL, locale)
     try {
       await page.goto(`/${locale}/service/privacy`)
-      await page.locator('input[name="email"]').fill("privacy-e2e@example.com")
+      await page
+        .locator("main")
+        .locator('input[name="email"]')
+        .fill("privacy-e2e@example.com")
       await page.locator('input[name="kind"][value="access"]').check()
       await tid(page, T.serviceSubmit).click()
       await expect(
@@ -232,7 +250,12 @@ for (const locale of LOCALES) {
     try {
       await chooseFooter(page, locale)
       const links = tid(page, T.footerService).getByRole("link")
-      await expect(links).toHaveCount(3)
+      // cancel, return, withdraw (B162-04a), privacy
+      await expect(links).toHaveCount(4)
+      await expect(page.getByTestId("footer-withdraw")).toHaveAttribute(
+        "href",
+        `/${locale}/service/withdraw`
+      )
       await links.first().click()
       await expect(page).toHaveURL(new RegExp(`/${locale}/service/cancel$`))
     } finally {

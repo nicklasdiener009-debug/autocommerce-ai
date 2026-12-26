@@ -27,6 +27,7 @@ import {
   SHIPPING_PROFILE_NAME,
   type SeedResult,
 } from "../../src/scripts/seed-demo"
+import { GPSR_SAFETY } from "../fixtures/gpsr"
 
 /**
  * Store prices on product pages and carts (PROMPT-007 AG-007-01,
@@ -211,6 +212,7 @@ medusaIntegrationTestRunner({
           products: [
             {
               title: "Multi-store product",
+              metadata: { ac_safety: GPSR_SAFETY },
               handle: HANDLE,
               status: ProductStatus.PUBLISHED,
               shipping_profile_id: profile.id,

@@ -1,7 +1,14 @@
+import { verifyOrderLink } from "../../../lib/order-link"
 import OrderAccessModuleService, {
   hashAccessToken,
   tokenMatches,
 } from "../service"
+
+// B182-01: the real verifier, wrapped so a test can count its calls.
+jest.mock("../../../lib/order-link", () => {
+  const actual = jest.requireActual("../../../lib/order-link")
+  return { ...actual, verifyOrderLink: jest.fn(actual.verifyOrderLink) }
+})
 
 /**
  * R-032: order-access service logic without a database. The generated
@@ -243,5 +250,16 @@ describe("resolveAccess with a signed link token (AG-016-05)", () => {
     const svc = fakeService([row])
     const t = signOrderLink(REF, Date.now() / 1000 - 91 * 86400)
     expect(await svc.resolveAccess(REF, t)).toBeNull()
+  })
+
+  it("verifies the link even for an unknown order_ref, so timing does not reveal which refs exist (B182-01)", async () => {
+    const verify = verifyOrderLink as jest.Mock
+    const svc = fakeService([row])
+    const t = signOrderLink(REF, Date.now() / 1000)
+    verify.mockClear()
+    expect(await svc.resolveAccess("ZyXwVuTsRqPoNmLkJiHgFe", t)).toBeNull()
+    expect(verify).toHaveBeenCalledTimes(1)
+    expect(await svc.resolveAccess(REF, t)).toBe(CART)
+    expect(verify).toHaveBeenCalledTimes(2)
   })
 })

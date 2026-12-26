@@ -1,3 +1,4 @@
+import { imagesSource } from "./update-images"
 import type { ValidProduct } from "./validate"
 import { BASE_LOCALE, LOCALES, type Locale, type RecordError } from "./schema"
 
@@ -288,11 +289,15 @@ export function planProduct(
   )
     c({ field: "description", new: "changed" })
   const imagesManaged = !(opts.supplier && p.images.length === 0)
-  if (
-    imagesManaged &&
-    (existing.images.join("|") !== p.images.join("|") ||
-      existing.thumbnail !== p.images[0])
-  ) {
+  // A product whose images were mirrored holds our own copies: compare the
+  // fingerprint of the feed URLs it was mirrored from (B169-11).
+  const imagesSrc = (existing.metadata?.ac_import as any)?.images_src
+  const imagesDiffer =
+    typeof imagesSrc === "string"
+      ? imagesSrc !== imagesSource(p.images)
+      : existing.images.join("|") !== p.images.join("|") ||
+        existing.thumbnail !== p.images[0]
+  if (imagesManaged && imagesDiffer) {
     c({ field: "images", old: existing.images, new: p.images })
   }
   // GPSR safety info (B162-04b): managed only when the feed carries it.

@@ -6,6 +6,7 @@ import {
 import { ORDER_ACCESS_MODULE } from "../../modules/order-access"
 import { SUPPLIER_ORDER_MODULE } from "../../modules/supplier-order"
 import { ORDER_OPS_MODULE } from "../../modules/order-ops"
+import { POST_PURCHASE_MODULE } from "../../modules/post-purchase"
 import { closeRateLimitRedis } from "../../lib/rate-limit/redis"
 
 /**
@@ -28,6 +29,19 @@ jest.mock("../../modules/stripe-checkout/client", () => ({
         }
       : null,
 }))
+
+/** Real limiter unless a test queues a decision (see the flipping-flag test). */
+const limitOverride: unknown[] = []
+jest.mock("../../lib/rate-limit", () => {
+  const actual = jest.requireActual("../../lib/rate-limit")
+  return {
+    ...actual,
+    checkLimit: (...a: unknown[]) =>
+      limitOverride.length
+        ? Promise.resolve(limitOverride.shift())
+        : (actual.checkLimit as (...x: unknown[]) => unknown)(...a),
+  }
+})
 
 const CART = "cart_01ARZ3NDEKTSV4RRFFQ69G5FAV"
 const REF = "AbCdEfGhIjKlMnOpQrStUv"
@@ -59,6 +73,7 @@ const query = {
           data: [
             {
               id: CART,
+              sales_channel_id: "sc_store",
               payment_collection: { payment_sessions: world.sessions },
             },
           ],
@@ -79,7 +94,7 @@ const orderAccess = {
   }),
 }
 
-function req(ip = "198.51.100.20", ref = REF) {
+function req(ip = "198.51.100.20", ref = REF, channels = ["sc_store"]) {
   const registry: Record<string, unknown> = {
     [ContainerRegistrationKeys.LOGGER]: world.logger,
     [ContainerRegistrationKeys.QUERY]: query,
@@ -93,6 +108,7 @@ function req(ip = "198.51.100.20", ref = REF) {
   }
   return {
     params: { order_ref: ref },
+    publishable_key_context: { sales_channel_ids: channels },
     headers: {},
     socket: { remoteAddress: ip },
     get: (h: string) => (h === "x-ac-order-token" ? "token" : undefined),
@@ -108,9 +124,9 @@ function res() {
   return r
 }
 
-async function status(ip?: string, ref?: string) {
+async function status(ip?: string, ref?: string, channels?: string[]) {
   const r = res()
-  await GET(req(ip, ref), r)
+  await GET(req(ip, ref, channels), r)
   return r
 }
 
@@ -263,6 +279,67 @@ describe("status: with an order", () => {
       can_return: false,
       cancellation_requested: false,
     })
+  })
+
+  it("paid: returns and their refund states come from the post-purchase module", async () => {
+    world.orderId = "order_1"
+    world.order = order({ id: "order_1", sales_channel_id: "sc_a" })
+    const listRefunds = jest.fn(async () => [
+      { id: "rf_1", status: "succeeded" },
+    ])
+    world.extra = {
+      [SUPPLIER_ORDER_MODULE]: { listShipments: async () => [] },
+      [ORDER_OPS_MODULE]: { get: async () => ({ status: "fulfilled" }) },
+      [POST_PURCHASE_MODULE]: {
+        listReturns: async () => [
+          {
+            status: "requested",
+            lines: [{ order_line_id: "undefined", quantity: 1 }],
+            created_at: "2026-12-01T10:00:00Z",
+            refund_request_id: "rf_1",
+          },
+        ],
+        listRefunds,
+      },
+    }
+    const r = await status()
+    expect(listRefunds).toHaveBeenCalledWith({
+      store_id: "sc_a",
+      order_id: "order_1",
+      limit: 50,
+    })
+    expect(r.body.returns).toEqual([
+      expect.objectContaining({ refund: "refunded" }),
+    ])
+  })
+
+  it("paid: returns without a refund request skip the refund lookup; an order without lines has no returnable count", async () => {
+    world.orderId = "order_1"
+    world.order = order({
+      id: "order_1",
+      sales_channel_id: "sc_a",
+      items: [],
+    })
+    const listRefunds = jest.fn()
+    world.extra = {
+      [SUPPLIER_ORDER_MODULE]: { listShipments: async () => [] },
+      [ORDER_OPS_MODULE]: { get: async () => ({ status: "fulfilled" }) },
+      [POST_PURCHASE_MODULE]: {
+        listReturns: async () => [
+          {
+            status: "requested",
+            lines: [],
+            created_at: "2026-12-01T10:00:00Z",
+          },
+        ],
+        listRefunds,
+      },
+    }
+    const r = await status()
+    expect(listRefunds).not.toHaveBeenCalled()
+    expect(r.body.returns).toEqual([
+      expect.objectContaining({ refund: "none" }),
+    ])
   })
 
   it("captured: paid with a masked, numeric summary", async () => {
@@ -489,6 +566,20 @@ describe("status: failed lookups", () => {
     )
   })
 
+  it("a valid token under another store's key: the same 404, no order read (B184-01)", async () => {
+    for (const channels of [["sc_other"], [], null as any]) {
+      query.graph.mockClear()
+      const r = await status("198.51.100.21", REF, channels)
+      expect([r.code, r.body]).toEqual([
+        404,
+        { code: "not_found", message: "Order not found" },
+      ])
+      expect(query.graph).not.toHaveBeenCalledWith(
+        expect.objectContaining({ entity: "order" })
+      )
+    }
+  })
+
   it("per order_ref: 429 once the ref's failures are used up, from any IP", async () => {
     world.cartId = null
     process.env.STATUS_REF_RATE_LIMIT = "2"
@@ -502,6 +593,23 @@ describe("status: failed lookups", () => {
     } finally {
       process.env.STATUS_REF_RATE_LIMIT = "100000"
     }
+  })
+
+  it("429 uses the refusing decision's Retry-After even if a decision's flag reads differently", async () => {
+    world.cartId = null
+    let reads = 0
+    limitOverride.push(
+      {
+        get allowed() {
+          return reads++ === 0 ? false : true
+        },
+        retryAfterSeconds: 9,
+      },
+      { allowed: false, retryAfterSeconds: 3 }
+    )
+    const r = await status("192.0.2.77")
+    expect(r.code).toBe(429)
+    expect(r.headers["Retry-After"]).toBe("3")
   })
 
   it("per IP: IPv6 addresses of one /64 share the budget (R-028)", async () => {

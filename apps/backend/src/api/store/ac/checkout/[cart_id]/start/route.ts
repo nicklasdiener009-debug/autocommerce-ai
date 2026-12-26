@@ -50,6 +50,20 @@ import {
   evaluatePriceFloor,
   loadPriceFloorInput,
 } from "../../../../../../lib/store-pricing/price-floor"
+import {
+  PROMOTION_LIMIT_CART_FIELDS,
+  PROMOTION_LIMIT_CODE,
+  PROMOTION_LIMIT_MESSAGE,
+  cartUsageActions,
+  cartUsageContext,
+  overrunEvidence,
+} from "../../../../../../lib/checkout/promotion-limit"
+import { overrunNeeds } from "../../../../../../lib/checkout/promotion-overrun"
+import {
+  promotionCodes,
+  promotionHoldKey,
+  promotionsInFlight,
+} from "../../../../../../lib/checkout/promotion-hold"
 import { reuseCandidate, reuseRefusal } from "../../../session-reuse"
 import {
   CART_ID_PATTERN,
@@ -65,6 +79,7 @@ import {
   sameAddress,
 } from "../../../validation"
 import { startCartLimiter, startIpLimiter } from "../../../rate-limits"
+import { heldVariantIds } from "../../../../../../lib/store-pricing/margin-hold"
 import { assertStoreActive } from "../../../../../../lib/checkout/store-active"
 import { resolveReturnBase, StoreReturnUrlError } from "../../return-url"
 import {
@@ -120,6 +135,7 @@ async function loadCart(query: Query, cartId: string) {
         ...BINDING_CART_FIELDS,
         ...PRICING_CART_FIELDS,
         ...PRICE_FLOOR_CART_FIELDS,
+        ...PROMOTION_LIMIT_CART_FIELDS,
       ]),
     ],
     filters: { id: cartId },
@@ -406,198 +422,268 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
     const result = await locking.execute(
       cartLockKey(cartId),
       async () => {
-        let cart = await loadCart(query, cartId)
-        // A cart opened before its store was paused or archived must not
-        // start checkout (AG-014-02).
-        if (cart && !cart.completed_at) {
-          await assertStoreActive(req.scope, cart.sales_channel_id)
-        }
-        const { regionCountry, priceChanged } = await validateCart(
-          query,
-          cart,
-          salesChannelIds,
-          logger
-        )
-        const locale = MARKET_LOCALE[regionCountry]
-        // AG-007-05: the return URL comes from the cart's store profile,
-        // chosen here on the server (never from the request).
-        const returnBase = await resolveReturnBase(req.scope, cart, logger)
-        // AG6-03 / S3-05: bind exactly the snapshot that validateCart checked.
-        // Medusa's store cart workflows lock the cart id, not this route's
-        // lock key, so an edit may land while start runs; every later read
-        // must still match this hash or start fails (nothing unvalidated is
-        // ever bound or handed out).
-        const validatedHash = bindingHash(cart)
-        const assertUnchanged = async (current?: any) => {
-          const now = current ?? (await loadBindingCart(query, cartId))
-          if (bindingHash(now) !== validatedHash) {
-            logger.info(
-              formatLog("checkout", "start.cart_changed", { cart_id: cartId })
+        const first = await loadCart(query, cartId)
+        // B158-05: a limited promotion is counted and its new session bound
+        // under one lock per code, so two starts never both take its last
+        // use (lock order: cart, then codes sorted; never the reverse).
+        const holdCodes = promotionCodes(cartUsageActions(first))
+        const job = async () => {
+          let cart = first
+          // A cart opened before its store was paused or archived must not
+          // start checkout (AG-014-02).
+          if (cart && !cart.completed_at) {
+            await assertStoreActive(req.scope, cart.sales_channel_id)
+            // FINAL-03: a held variant (open margin-floor or missing-cost
+            // alert) is not for sale; checkout does not start.
+            const held = await heldVariantIds(
+              req.scope,
+              cart.sales_channel_id,
+              (cart.items ?? [])
+                .map((i: any) => i.variant_id)
+                .filter((v: unknown): v is string => typeof v === "string")
             )
-            throw new CheckoutError(
-              "invalid_cart",
-              "The cart changed during checkout start; please try again"
-            )
+            if (held.size) {
+              logger.warn(
+                formatLog("checkout", "start.margin_hold", { cart_id: cartId })
+              )
+              throw new CheckoutError(
+                "item_unavailable",
+                "An item is no longer available"
+              )
+            }
           }
-        }
-        const retrieved = await assertNoPaymentInFlight(cart)
-        if (priceChanged) {
-          await repriceCart(req.scope, cart)
-          logger.info(
-            formatLog("checkout", "start.price_changed", { cart_id: cartId })
+          const { regionCountry, priceChanged } = await validateCart(
+            query,
+            cart,
+            salesChannelIds,
+            logger
           )
-          // A price rule on the cart total can undo itself with every reprice
-          // (market-and-checkout-rules.md section 4). Only logged, so a failing
-          // read never replaces the answer.
-          const again = await loadCart(query, cartId)
-            .then((repriced) => checkLinePrices(query, repriced))
-            .catch(() => null)
-          if (again === "changed") {
+          const locale = MARKET_LOCALE[regionCountry]
+          // AG-007-05: the return URL comes from the cart's store profile,
+          // chosen here on the server (never from the request).
+          const returnBase = await resolveReturnBase(req.scope, cart, logger)
+          // AG6-03 / S3-05: bind exactly the snapshot that validateCart checked.
+          // Medusa's store cart workflows lock the cart id, not this route's
+          // lock key, so an edit may land while start runs; every later read
+          // must still match this hash or start fails (nothing unvalidated is
+          // ever bound or handed out).
+          const validatedHash = bindingHash(cart)
+          const assertUnchanged = async (current?: any) => {
+            const now = current ?? (await loadBindingCart(query, cartId))
+            if (bindingHash(now) !== validatedHash) {
+              logger.info(
+                formatLog("checkout", "start.cart_changed", { cart_id: cartId })
+              )
+              throw new CheckoutError(
+                "invalid_cart",
+                "The cart changed during checkout start; please try again"
+              )
+            }
+          }
+          const retrieved = await assertNoPaymentInFlight(cart)
+          if (priceChanged) {
+            await repriceCart(req.scope, cart)
+            logger.info(
+              formatLog("checkout", "start.price_changed", { cart_id: cartId })
+            )
+            // A price rule on the cart total can undo itself with every reprice
+            // (market-and-checkout-rules.md section 4). Only logged, so a failing
+            // read never replaces the answer.
+            const again = await loadCart(query, cartId)
+              .then((repriced) => checkLinePrices(query, repriced))
+              .catch(() => null)
+            if (again === "changed") {
+              logger.warn(
+                formatLog("checkout", "start.price_unstable", {
+                  cart_id: cartId,
+                })
+              )
+            }
+            throw new PriceChangedError()
+          }
+          // AG-007-20: no promotion or non-store channel sells a store product
+          // below its approved store price (owner rule P7).
+          const floor = evaluatePriceFloor(
+            await loadPriceFloorInput(req.scope, cart)
+          )
+          if (floor) {
             logger.warn(
-              formatLog("checkout", "start.price_unstable", { cart_id: cartId })
-            )
-          }
-          throw new PriceChangedError()
-        }
-        // AG-007-20: no promotion or non-store channel sells a store product
-        // below its approved store price (owner rule P7).
-        const floor = evaluatePriceFloor(
-          await loadPriceFloorInput(req.scope, cart)
-        )
-        if (floor) {
-          logger.warn(
-            formatLog("checkout", "start.below_store_price", {
-              cart_id: cartId,
-              reason: floor.reason,
-            })
-          )
-          throw new CheckoutError(
-            BELOW_STORE_PRICE_CODE,
-            BELOW_STORE_PRICE_MESSAGE,
-            409
-          )
-        }
-
-        // Payment collection: create it, or bring its amount in line with the
-        // cart (refresh deletes stale sessions, which expires their Checkout
-        // Sessions).
-        if (!cart.payment_collection) {
-          await createPaymentCollectionForCartWorkflow(req.scope).run({
-            input: { cart_id: cartId },
-          })
-          cart = await loadCart(query, cartId)
-        } else if (!MathBN.eq(cart.payment_collection.amount, cart.total)) {
-          await refreshPaymentCollectionForCartWorkflow(req.scope).run({
-            input: { cart_id: cartId },
-          })
-          cart = await loadCart(query, cartId)
-        }
-        const totalCents = toCents(cart.total)
-        if (totalCents <= 0) {
-          throw new CheckoutError("invalid_cart", "Nothing to pay")
-        }
-
-        await assertUnchanged(cart)
-        const currentHash = validatedHash
-
-        // B-03: the token is rotated only after reuse or creation succeeded.
-        const access = await orderAccess.ensureOrderRef(cartId)
-        const candidate = reuseCandidate(cart, totalCents, access.order_ref)
-        let existing: any = null
-        if (candidate) {
-          // AG6-04: Stripe must still show it open and bound to this cart,
-          // and the cart must still be what start validated (AG6-03).
-          // A session made for another return URL (store URL changed) is
-          // never handed out again.
-          const sameReturn =
-            (candidate.data.return_base ?? null) ===
-            ("return_base" in returnBase ? returnBase.return_base : null)
-          const refusal =
-            (sameReturn ? null : "return_url_changed") ??
-            reuseRefusal(
-              candidate,
-              retrieved.get(candidate.data.checkout_session_id),
-              {
-                totalCents,
-                orderRef: access.order_ref,
-                nowSeconds: Math.floor(Date.now() / 1000),
-              }
-            ) ??
-            (compareBinding(
-              await orderAccess.findByCart(cartId),
-              candidate.id,
-              currentHash
-            ).ok
-              ? null
-              : "binding_changed")
-          if (refusal) {
-            logger.info(
-              formatLog("checkout", "start.not_reused", {
-                order_ref: access.order_ref,
-                payment_session_id: candidate.id,
-                reason: refusal,
+              formatLog("checkout", "start.below_store_price", {
+                cart_id: cartId,
+                reason: floor.reason,
               })
             )
-          } else {
-            existing = candidate
+            throw new CheckoutError(
+              BELOW_STORE_PRICE_CODE,
+              BELOW_STORE_PRICE_MESSAGE,
+              409
+            )
           }
-        }
-        if (existing) {
-          logger.info(
-            formatLog("checkout", "start.reused", {
+
+          // B126-02 (decision F1): a promotion whose usage limit or campaign
+          // budget has no room left is refused before payment. Medusa counts a
+          // use only when the paid order is created, so this keeps an overrun
+          // after payment rare (two carts racing for the last use); that case
+          // is honoured and alerted (lib/checkout/promotion-overrun.ts).
+          const actions = cartUsageActions(cart)
+          if (actions.length) {
+            // B158-05: `cart` is still the snapshot the code locks were taken
+            // from (`first`), so its codes are exactly `holdCodes`. A code
+            // added by a concurrent edit changes the cart total, which the
+            // binding hash check below refuses before any session is bound.
+            const codes = holdCodes
+            const [full] = await overrunNeeds(
+              req.scope.resolve(Modules.PROMOTION) as never,
+              actions,
+              cartUsageContext(cart),
+              await promotionsInFlight(
+                req.scope.resolve(ContainerRegistrationKeys.PG_CONNECTION),
+                codes,
+                cartId,
+                Math.floor(Date.now() / 1000)
+              )
+            )
+            if (full) {
+              logger.info(
+                formatLog("checkout", "start.promotion_limit_reached", {
+                  cart_id: cartId,
+                  ...overrunEvidence(full),
+                })
+              )
+              throw new CheckoutError(
+                PROMOTION_LIMIT_CODE,
+                PROMOTION_LIMIT_MESSAGE,
+                409
+              )
+            }
+          }
+
+          // Payment collection: create it, or bring its amount in line with the
+          // cart (refresh deletes stale sessions, which expires their Checkout
+          // Sessions).
+          if (!cart.payment_collection) {
+            await createPaymentCollectionForCartWorkflow(req.scope).run({
+              input: { cart_id: cartId },
+            })
+            cart = await loadCart(query, cartId)
+          } else if (!MathBN.eq(cart.payment_collection.amount, cart.total)) {
+            await refreshPaymentCollectionForCartWorkflow(req.scope).run({
+              input: { cart_id: cartId },
+            })
+            cart = await loadCart(query, cartId)
+          }
+          const totalCents = toCents(cart.total)
+          if (totalCents <= 0) {
+            throw new CheckoutError("invalid_cart", "Nothing to pay")
+          }
+
+          await assertUnchanged(cart)
+          const currentHash = validatedHash
+
+          // B-03: the token is rotated only after reuse or creation succeeded.
+          const access = await orderAccess.ensureOrderRef(cartId)
+          const candidate = reuseCandidate(cart, totalCents, access.order_ref)
+          let existing: any = null
+          if (candidate) {
+            // AG6-04: Stripe must still show it open and bound to this cart,
+            // and the cart must still be what start validated (AG6-03).
+            // A session made for another return URL (store URL changed) is
+            // never handed out again.
+            const sameReturn =
+              (candidate.data.return_base ?? null) ===
+              ("return_base" in returnBase ? returnBase.return_base : null)
+            const refusal =
+              (sameReturn ? null : "return_url_changed") ??
+              reuseRefusal(
+                candidate,
+                retrieved.get(candidate.data.checkout_session_id),
+                {
+                  totalCents,
+                  orderRef: access.order_ref,
+                  nowSeconds: Math.floor(Date.now() / 1000),
+                }
+              ) ??
+              (compareBinding(
+                await orderAccess.findByCart(cartId),
+                candidate.id,
+                currentHash
+              ).ok
+                ? null
+                : "binding_changed")
+            if (refusal) {
+              logger.info(
+                formatLog("checkout", "start.not_reused", {
+                  order_ref: access.order_ref,
+                  payment_session_id: candidate.id,
+                  reason: refusal,
+                })
+              )
+            } else {
+              existing = candidate
+            }
+          }
+          if (existing) {
+            logger.info(
+              formatLog("checkout", "start.reused", {
+                order_ref: access.order_ref,
+                payment_session_id: existing.id,
+              })
+            )
+            await assertUnchanged()
+            return {
+              checkout_url: existing.data.checkout_url as string,
               order_ref: access.order_ref,
-              payment_session_id: existing.id,
+              access_token: await orderAccess.rotateToken(cartId),
+            }
+          }
+
+          // Creates a new Medusa payment session. Medusa first deletes the old
+          // ones, which expires their Checkout Sessions (or refuses if one was
+          // already paid: see the provider's expireOrRefuse).
+          const { result: session } = await createPaymentSessionsWorkflow(
+            req.scope
+          ).run({
+            input: {
+              payment_collection_id: cart.payment_collection.id,
+              provider_id: STRIPE_CHECKOUT_PROVIDER_ID,
+              data: {
+                cart_id: cartId,
+                order_ref: access.order_ref,
+                email: cart.email,
+                locale,
+                ...returnBase,
+              },
+            },
+          })
+          const url = (session as any)?.data?.checkout_url
+          if (typeof url !== "string") {
+            throw new MedusaError(
+              MedusaError.Types.INVALID_DATA,
+              "payment session has no checkout URL"
+            )
+          }
+          // Bound before the URL leaves the backend, so no webhook can come
+          // first. If this fails, start fails, and the unbound session can
+          // never complete an order (fail closed).
+          await orderAccess.setBinding(cartId, (session as any).id, currentHash)
+          await assertUnchanged()
+          logger.info(
+            formatLog("checkout", "start.created", {
+              order_ref: access.order_ref,
+              payment_session_id: (session as any).id,
             })
           )
-          await assertUnchanged()
           return {
-            checkout_url: existing.data.checkout_url as string,
+            checkout_url: url,
             order_ref: access.order_ref,
             access_token: await orderAccess.rotateToken(cartId),
           }
         }
-
-        // Creates a new Medusa payment session. Medusa first deletes the old
-        // ones, which expires their Checkout Sessions (or refuses if one was
-        // already paid: see the provider's expireOrRefuse).
-        const { result: session } = await createPaymentSessionsWorkflow(
-          req.scope
-        ).run({
-          input: {
-            payment_collection_id: cart.payment_collection.id,
-            provider_id: STRIPE_CHECKOUT_PROVIDER_ID,
-            data: {
-              cart_id: cartId,
-              order_ref: access.order_ref,
-              email: cart.email,
-              locale,
-              ...returnBase,
-            },
-          },
-        })
-        const url = (session as any)?.data?.checkout_url
-        if (typeof url !== "string") {
-          throw new MedusaError(
-            MedusaError.Types.INVALID_DATA,
-            "payment session has no checkout URL"
-          )
-        }
-        // Bound before the URL leaves the backend, so no webhook can come
-        // first. If this fails, start fails, and the unbound session can
-        // never complete an order (fail closed).
-        await orderAccess.setBinding(cartId, (session as any).id, currentHash)
-        await assertUnchanged()
-        logger.info(
-          formatLog("checkout", "start.created", {
-            order_ref: access.order_ref,
-            payment_session_id: (session as any).id,
-          })
-        )
-        return {
-          checkout_url: url,
-          order_ref: access.order_ref,
-          access_token: await orderAccess.rotateToken(cartId),
-        }
+        return holdCodes.length
+          ? await locking.execute(holdCodes.map(promotionHoldKey), job, {
+              timeout: 15,
+            })
+          : await job()
       },
       { timeout: 15 }
     )
