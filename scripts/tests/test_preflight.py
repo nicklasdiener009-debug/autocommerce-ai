@@ -151,6 +151,16 @@ class PreflightTest(unittest.TestCase):
         env["ORDER_LINK_SECRET_PREVIOUS"] = env["ORDER_LINK_SECRET"]
         self.assertTrue(any(s == "BLOCK" and "ORDER_LINK_SECRET" in n for s, n, _ in pf.check_all(env)))
 
+    def test_gpsr_gate_off_blocks(self):
+        for name in ("CATALOGUE_GPSR_REQUIRED", "STOREFRONT_GPSR_REQUIRED"):
+            env = good_env()
+            env.pop(name, None)
+            self.assertNotIn("BLOCK", [s for s, n, _m in pf.check_all(env) if n == name])
+            env[name] = "0"
+            self.assertEqual(statuses(pf.check_all(env))[name], "BLOCK")
+            env[name] = "1"
+            self.assertEqual(statuses(pf.check_all(env))[name], "OK")
+
     def test_smtp_needs_host(self):
         env = good_env()
         del env["SMTP_HOST"]

@@ -17,6 +17,7 @@ import {
   productJsonLd,
 } from "@/lib/seo"
 import { getProductByHandle, getRedirectHandle } from "@/lib/store"
+import { ProductSafety } from "@/components/ProductSafety"
 import styles from "./product.module.css"
 
 async function displayable(
@@ -25,7 +26,7 @@ async function displayable(
 ): Promise<ProductView | null> {
   try {
     const raw = await getProductByHandle(locale, handle)
-    return raw ? toProductView(raw) : null
+    return raw ? toProductView(raw, locale) : null
   } catch (error) {
     if (!(error instanceof BackendUnavailableError)) throw error
     return null
@@ -84,7 +85,7 @@ async function ProductDetail({
   let unavailable = false
   try {
     const raw = await getProductByHandle(locale, handle)
-    product = raw ? toProductView(raw) : null
+    product = raw ? toProductView(raw, locale) : null
   } catch (error) {
     if (!(error instanceof BackendUnavailableError)) throw error
     unavailable = true
@@ -152,6 +153,13 @@ async function ProductDetail({
             <p key={index}>{paragraph}</p>
           ))}
         </div>
+        {product.safety ? (
+          <ProductSafety
+            safety={product.safety}
+            skus={product.variants.map((v) => v.sku)}
+            text={dict.product}
+          />
+        ) : null}
       </div>
     </article>
   )

@@ -5,6 +5,7 @@ import type { Dictionary } from "@/i18n/types"
 import {
   cancelRequestAction,
   privacyRequestAction,
+  withdrawalRequestAction,
   orderLinesAction,
   returnRequestAction,
 } from "@/lib/self-service-actions"
@@ -31,6 +32,7 @@ const actions = {
   cancel: cancelRequestAction,
   return: returnRequestAction,
   privacy: privacyRequestAction,
+  withdraw: withdrawalRequestAction,
 }
 
 export function SelfServiceFormView({
@@ -80,7 +82,9 @@ export function SelfServiceFormView({
             ? text.message
             : field === "lines"
               ? text.pickerLegend
-              : text.reason
+              : field === "name"
+                ? text.name
+                : text.reason
 
   const describedBy = (field: ServiceField, hint: boolean) =>
     [
@@ -104,7 +108,8 @@ export function SelfServiceFormView({
   }
 
   const reasons = kind === "cancel" ? CANCEL_REASONS : RETURN_REASONS
-  const received = state.outcome === "received"
+  const received =
+    state.outcome === "received" || state.outcome === "received_ack_pending"
   // The picker disappears after a sent request; asking again shows it again.
   const lines = received ? null : linesState.lines
   const linesOutcome = lines ? null : linesState.outcome
@@ -218,6 +223,21 @@ export function SelfServiceFormView({
           ))}
           {fieldError("kind")}
         </fieldset>
+      ) : kind === "withdraw" ? (
+        <div className={styles.field}>
+          <label htmlFor="svc-name">{text.name}</label>
+          <input
+            id="svc-name"
+            name="name"
+            autoComplete="name"
+            required
+            maxLength={200}
+            defaultValue={state.values.name ?? ""}
+            aria-invalid={state.fieldErrors.name ? true : undefined}
+            aria-describedby={describedBy("name", false)}
+          />
+          {fieldError("name")}
+        </div>
       ) : (
         <div className={styles.field}>
           <label htmlFor="svc-reason">{text.reason}</label>
@@ -255,7 +275,7 @@ export function SelfServiceFormView({
         </div>
       ) : null}
 
-      {kind === "return" && loadLines ? (
+      {(kind === "return" || kind === "withdraw") && loadLines ? (
         <div className={styles.field}>
           <button
             // type=button: Enter in a field must send the request, not load items.
@@ -332,7 +352,11 @@ export function SelfServiceFormView({
         disabled={pending}
         data-testid="service-submit"
       >
-        {pending ? text.submitting : text.submit}
+        {pending
+          ? text.submitting
+          : kind === "withdraw"
+            ? text.withdrawConfirm
+            : text.submit}
       </button>
     </form>
   )
@@ -368,7 +392,9 @@ export function SelfServiceForm({
       action={action}
       linesState={linesState}
       linesPending={linesPending}
-      loadLines={kind === "return" ? loadLines : undefined}
+      loadLines={
+        kind === "return" || kind === "withdraw" ? loadLines : undefined
+      }
     />
   )
 }

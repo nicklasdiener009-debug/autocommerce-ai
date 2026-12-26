@@ -5,6 +5,7 @@ import type {
 } from "@medusajs/framework/http"
 import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
 import { formatLog } from "../log"
+import { gpsrRequired, gpsrStatus } from "../product-safety"
 import { heldVariantIds } from "./margin-hold"
 
 /**
@@ -166,6 +167,11 @@ export function cartPricingContext(input: {
   return id ? { sales_channel_id: id } : {}
 }
 
+export const PRODUCT_SAFETY_MISSING = {
+  code: "product_safety_missing",
+  message: "This product has no complete safety information and cannot be sold",
+} as const
+
 export const PRODUCT_NOT_AVAILABLE = {
   code: "product_not_available",
   message: "This product is not for sale in this store",
@@ -227,7 +233,12 @@ export async function requireVariantInCartChannel(
   }
   const { data: variants } = await query.graph({
     entity: "product_variant",
-    fields: ["id", "product.status", "product.sales_channels.id"],
+    fields: [
+      "id",
+      "product.status",
+      "product.sales_channels.id",
+      "product.metadata",
+    ],
     filters: { id: variantIds },
   })
   const found = new Map(
@@ -240,6 +251,18 @@ export async function requireVariantInCartChannel(
   // Unknown variants are left to Medusa's own 404.
   if (variantIds.some((id) => found.has(id) && !found.get(id))) {
     res.status(409).json(PRODUCT_NOT_AVAILABLE)
+    return
+  }
+  // B170-04 (IR-W2-199 M2): supplier products are published by hand in admin,
+  // so the catalogue import gate never saw them. Without complete GPSR data
+  // (`metadata.ac_safety`, Art. 19 Reg. (EU) 2023/988) nothing is added.
+  if (
+    gpsrRequired() &&
+    (variants as any[]).some(
+      (v) => !gpsrStatus(v.product?.metadata?.ac_safety).ok
+    )
+  ) {
+    res.status(409).json(PRODUCT_SAFETY_MISSING)
     return
   }
   // FINAL-03: a margin-floor or missing-cost hold makes it not for sale.

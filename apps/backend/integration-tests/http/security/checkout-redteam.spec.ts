@@ -26,6 +26,7 @@ import {
   NL_ADDRESS,
   TEST_EMAIL,
 } from "../../helpers"
+import { GPSR_SAFETY } from "../../fixtures/gpsr"
 import { StripeFixtureServer } from "../../fixtures/stripe-fixture-server"
 import {
   seedDemo,
@@ -204,6 +205,8 @@ medusaIntegrationTestRunner({
               title: "Red team B only",
               handle: "red-team-b-only",
               status: "published",
+              // Complete GPSR data: only the channel check may refuse it.
+              metadata: { ac_safety: GPSR_SAFETY },
               sales_channels: [{ id: storeB.channel }],
               options: [{ title: "Size", values: ["M"] }],
               variants: [
@@ -519,6 +522,7 @@ medusaIntegrationTestRunner({
           items: [{ variant_id: bOnlyVariantId, quantity: 1 }],
         })
         expect(created.status).toBe(409)
+        expect(created.data.code).toBe("product_not_available")
       })
 
       it("refuses moving a cart to another store's channel", async () => {

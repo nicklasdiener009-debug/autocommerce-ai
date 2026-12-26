@@ -113,13 +113,13 @@ describe.each(["nl", "de"] as const)("page vs code (%s)", (locale) => {
     const t = page(locale, "withdrawal")
     expect(
       locale === "nl"
-        ? /inclusief standaard leveringskosten/
-        : /Standardlieferkosten/
+        ? /inclusief leveringskosten \(met uitzondering van extra kosten doordat je een duurdere leveringswijze dan onze goedkoopste standaardlevering hebt gekozen\)/
+        : /einschließlich der Lieferkosten \(mit Ausnahme der zusätzlichen Kosten, die sich daraus ergeben, dass du eine andere Art der Lieferung als die von uns angebotene, günstigste Standardlieferung gewählt hast\)/
     ).toEqual(expect.any(RegExp))
     expect(
       (locale === "nl"
-        ? /inclusief standaard leveringskosten/
-        : /Standardlieferkosten/
+        ? /inclusief leveringskosten \(met uitzondering van extra kosten doordat je een duurdere leveringswijze dan onze goedkoopste standaardlevering hebt gekozen\)/
+        : /einschließlich der Lieferkosten \(mit Ausnahme der zusätzlichen Kosten, die sich daraus ergeben, dass du eine andere Art der Lieferung als die von uns angebotene, günstigste Standardlieferung gewählt hast\)/
       ).test(t)
     ).toBe(true)
     const full = returnRefundCap({
@@ -135,8 +135,8 @@ describe.each(["nl", "de"] as const)("page vs code (%s)", (locale) => {
     const t = page(locale, "withdrawal")
     const re =
       locale === "nl"
-        ? /uiterlijk 14 dagen na ontvangst van je herroeping/
-        : /binnen 14 Tagen ab Eingang deines Widerrufs/
+        ? /onverwijld en uiterlijk 14 dagen nadat we je herroeping hebben ontvangen/
+        : /unverzüglich und spätestens binnen 14 Tagen ab dem Tag zurück, an dem die Mitteilung über deinen Widerruf bei uns eingegangen ist/
     expect(re.test(t)).toBe(true)
   })
 
@@ -191,6 +191,7 @@ describe("seller identity: one configuration feeds pages and invoices", () => {
     LEGAL_SELLER_REGISTRATION: "KvK 00000000",
     LEGAL_SELLER_EMAIL: "info@example.invalid",
     LEGAL_DELIVERY_DAYS: "2-4",
+    LEGAL_PAYMENT_METHODS: "Testkarte",
   }
 
   it.each(["nl", "de"] as const)(
@@ -203,6 +204,11 @@ describe("seller identity: one configuration feeds pages and invoices", () => {
         page(locale, "terms", INVOICE_ENV)
       // Phone, KvK number and representative stay optional placeholders by design.
       expect(readSeller(INVOICE_ENV).incomplete).toBe(false)
+      expect(t).toContain(INVOICE_ENV.LEGAL_PAYMENT_METHODS)
+      // B162-04: the accepted payment methods are required on the terms page.
+      expect(
+        readSeller({ ...INVOICE_ENV, LEGAL_PAYMENT_METHODS: "" }).incomplete
+      ).toBe(true)
       expect(t).toContain(INVOICE_ENV.LEGAL_SELLER_NAME)
       expect(t).toContain(INVOICE_ENV.LEGAL_SELLER_STREET)
       expect(t).toContain(INVOICE_ENV.LEGAL_SELLER_CITY)

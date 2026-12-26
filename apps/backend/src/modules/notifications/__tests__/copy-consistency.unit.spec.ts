@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs"
+import { LEGAL_SEPARATOR } from "../templates/order-legal"
 import { join } from "node:path"
 import { renderOrderConfirmation } from "../templates"
 import { CUSTOMER_TEMPLATES, renderCustomerEmail } from "../templates/customer"
@@ -50,7 +51,10 @@ function all(locale: "nl-NL" | "de-DE"): Record<string, string> {
     out[`customer:${t}`] = `${r.subject}\n${r.text}`
   }
   const o = renderOrderConfirmation(order(locale) as never, opts)
-  out["order-confirmation"] = `${o.subject}\n${o.text}`
+  // The statutory model withdrawal form addresses the seller ("u"); the
+  // register check covers the part before it (B162-04).
+  out["order-confirmation"] =
+    `${o.subject}\n${o.text.split(LEGAL_SEPARATOR)[0]}`
   for (const kind of ["question", "privacy_request"] as const) {
     const a = renderAck(
       { locale, kind, reference: "R-1", due_date: "2026-12-31" },

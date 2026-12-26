@@ -108,6 +108,7 @@ const NEEDS_FIXTURE = [
   "self-service/order-lines/route.ts",
   "self-service/privacy-request/route.ts",
   "self-service/return-request/route.ts",
+  "self-service/withdrawal-request/route.ts",
 ]
 const COVERED_ROUTES = [
   "storefront-config/route.ts",

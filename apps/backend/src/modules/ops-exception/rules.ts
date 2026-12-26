@@ -22,6 +22,7 @@ export const EXCEPTION_KINDS = [
   "governance_denied",
   "budget_overrun",
   "operating_cycle_failed",
+  "withdrawal",
 ] as const satisfies readonly ExceptionKind[]
 
 // Compile-time check that the list covers every ExceptionKind.
