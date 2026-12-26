@@ -109,6 +109,25 @@ export class FakePrices implements StorePriceGateway {
     return this.prices.get(this.key(s, v, r)) ?? null
   }
   variants = new Set(["variant_1"])
+  /** FINAL-03: the stores an alert run covers and their live priced variants. */
+  storeList: {
+    id: string
+    market: string
+    currency: string
+    sales_channel_id?: string | null
+  }[] = []
+  priced = new Map<
+    string,
+    { variant_id: string; region_id: string | null; amount_minor: number }[]
+  >()
+  listFail = false
+  async stores() {
+    return this.storeList
+  }
+  async listPriced(store_id: string) {
+    if (this.listFail) throw new PricingError("store_misconfigured", 409, "x")
+    return this.priced.get(store_id) ?? []
+  }
   async variantExists(v: string) {
     return this.variants.has(v)
   }
@@ -287,6 +306,45 @@ export class FakePricing {
   }
   async alertSnapshots() {
     return this.snapshots
+  }
+  /** FINAL-03 store-level inputs, per store. */
+  refunds = new Map<string, { orders: number; refunded_orders: number }>()
+  shipping = new Map<
+    string,
+    {
+      recent_count: number
+      recent_sum_minor: number
+      prior_count: number
+      prior_sum_minor: number
+    }
+  >()
+  statsFail = false
+  refundCalls: [string, string, Date, Date | null | undefined][] = []
+  async refundRateStats(
+    store_id: string,
+    sales_channel_id: string,
+    since: Date,
+    until?: Date | null
+  ) {
+    this.refundCalls.push([store_id, sales_channel_id, since, until])
+    if (this.statsFail) throw new Error("db down")
+    return this.refunds.get(store_id) ?? { orders: 0, refunded_orders: 0 }
+  }
+  async shippingStats(store_id: string) {
+    if (this.statsFail) throw new Error("db down")
+    return (
+      this.shipping.get(store_id) ?? {
+        recent_count: 0,
+        recent_sum_minor: 0,
+        prior_count: 0,
+        prior_sum_minor: 0,
+      }
+    )
+  }
+  async listAlerts(f: { store_id: string; status?: string }) {
+    return this.alerts.filter(
+      (a) => a.store_id === f.store_id && (!f.status || a.status === f.status)
+    )
   }
   async raiseAlert(input: any) {
     const open = this.alerts.find(
