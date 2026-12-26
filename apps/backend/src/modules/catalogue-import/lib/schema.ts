@@ -1,4 +1,5 @@
 import { z } from "@medusajs/framework/zod"
+import { productSafetySchema } from "../../../lib/product-safety"
 
 /**
  * Canonical catalogue feed `autocommerce.catalogue.v1`
@@ -104,6 +105,8 @@ function makeProductSchema(supplier: boolean) {
     }),
     options: z.array(optionSchema).min(1).max(LIMITS.options),
     variants: z.array(variantSchema).min(1).max(LIMITS.variantsPerProduct),
+    /** GPSR Art. 19 product safety information (B162-04b). */
+    safety: productSafetySchema.optional(),
   })
 }
 

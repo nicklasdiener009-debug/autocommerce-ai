@@ -17,6 +17,7 @@ Every environment variable read by the backend and storefront source. A test (`s
 | `ALERT_WEBHOOK_ENABLED` | `apps/backend/src/lib/alerts/medusa.ts` | see source and go-live checklist |
 | `ALERT_WEBHOOK_URL` | `apps/backend/src/lib/alerts/medusa.ts` | see source and go-live checklist |
 | `AUTH_CORS` | `apps/backend/medusa-config.ts` | see source and go-live checklist |
+| `CATALOGUE_GPSR_REQUIRED` | `apps/backend/src/lib/product-safety/index.ts` | GPSR safety data required to sell; on by default, `0` only outside production |
 | `AUTH_JWT_TTL_HOURS` | `apps/backend/src/lib/auth/ttl.ts` | auth token lifetime in hours, default 8 |
 | `CATALOGUE_IMAGE_HOSTS` | `apps/backend/src/lib/supplier/connectors/normalising-hooks.ts` | see source and go-live checklist |
 | `CATALOGUE_IMPORT_SALES_CHANNEL` | `apps/backend/src/lib/validation/run/medusa.ts` | see source and go-live checklist |
@@ -38,6 +39,9 @@ Every environment variable read by the backend and storefront source. A test (`s
 | `IMAGE_MIRROR_SOURCE_HOSTS` | `apps/backend/src/lib/image-mirror/index.ts` | hosts the import may download supplier images from, once; unset = every supplier image is dropped |
 | `JWT_SECRET` | `apps/backend/medusa-config.ts` | secret; never commit |
 | `LATE_SHIPMENT_SLA_DAYS` | `apps/backend/src/lib/order-ops/late-shipment.ts` | days (1 to 30, default 5) before an accepted supplier order without shipment counts as late |
+| `LEGAL_PAYMENT_METHODS` | `apps/storefront/lib/legal-content/seller.ts` | payment methods as enabled in Stripe, shown in the terms |
+| `LEGAL_RETURN_ADDRESS` | `apps/backend/src/modules/notifications/templates/order-legal.ts` | return address in the withdrawal acknowledgement; falls back to the seller address |
+| `LEGAL_SELLER_PHONE` | `apps/backend/src/modules/notifications/templates/order-legal.ts` | seller phone on order e-mails and legal pages |
 | `LEGAL_SELLER_CITY` | `apps/storefront/lib/legal-content/seller.ts` | seller identity fallback for the legal pages, same names as the invoices (B175-02) |
 | `LEGAL_SELLER_COUNTRY` | `apps/backend/src/jobs/oss-threshold-alert.ts`, `apps/storefront/lib/legal-content/seller.ts` | seller EU member state, ISO alpha-2 (OSS alert required; legal pages fallback, B175-02) |
 | `LEGAL_SELLER_POSTAL_CODE` | `apps/storefront/lib/legal-content/seller.ts` | seller identity fallback for the legal pages, same names as the invoices (B175-02) |
@@ -82,6 +86,7 @@ Every environment variable read by the backend and storefront source. A test (`s
 | `SMTP_REQUIRE_TLS` | `apps/backend/src/modules/notifications/providers/email/options.ts` | see source and go-live checklist |
 | `SMTP_SECURE` | `apps/backend/src/modules/notifications/providers/email/options.ts` | see source and go-live checklist |
 | `SMTP_USER` | `apps/backend/src/modules/notifications/providers/email/options.ts` | see source and go-live checklist |
+| `STOREFRONT_GPSR_REQUIRED` | `apps/storefront/lib/product-safety.ts` | storefront hides products without GPSR data; on by default |
 | `STOREFRONT_IMAGE_HOSTS` | `apps/storefront/lib/catalogue-image.ts` | see source and go-live checklist |
 | `STOREFRONT_INDEXING` | `apps/backend/src/api/store/ac/feed/route.ts` | see source and go-live checklist |
 | `STOREFRONT_SITE_URL` | `apps/storefront/lib/seo.ts` | see source and go-live checklist |

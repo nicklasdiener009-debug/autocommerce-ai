@@ -15,7 +15,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const byLocale = {} as Record<Locale, { handle: string }[]>
   for (const locale of locales) {
     try {
-      byLocale[locale] = toProductViews(await listProducts(locale))
+      byLocale[locale] = toProductViews(await listProducts(locale), locale)
     } catch (error) {
       if (!(error instanceof BackendUnavailableError)) throw error
       byLocale[locale] = []

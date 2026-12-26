@@ -2,6 +2,7 @@ import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
 import type { MedusaContainer } from "@medusajs/framework/types"
 import { applyTestEnv } from "../helpers"
+import { GPSR_SAFETY } from "../fixtures/gpsr"
 import { seedDemo, type SeedResult } from "../../src/scripts/seed-demo"
 
 /**
@@ -9,7 +10,9 @@ import { seedDemo, type SeedResult } from "../../src/scripts/seed-demo"
  * that the catalogue import wrote (external_id `<source>:<supplier id>`,
  * metadata.ac_import, variant metadata.ac_external_id) is read through every
  * store route and field selection a client can ask for; none of it appears,
- * while public metadata (brand) stays.
+ * while public metadata (brand) stays. The one ac_* key a shopper gets is
+ * `product.metadata.ac_safety` on the product routes (IR-290 H1): the GPSR
+ * data the storefront must show.
  */
 
 applyTestEnv()
@@ -44,10 +47,12 @@ medusaIntegrationTestRunner({
         metadata: {
           ac_import: { source: "acme-feed", external_id: "SUP-77" },
           brand: "Lumo",
+          ac_safety: GPSR_SAFETY,
+          ac_cost: 3,
         },
       })
       await products.updateProductVariants(variantId, {
-        metadata: { ac_external_id: "SUP-77-M" },
+        metadata: { ac_external_id: "SUP-77-M", ac_safety: GPSR_SAFETY },
       })
     })
 
@@ -89,6 +94,66 @@ medusaIntegrationTestRunner({
       expect(r.status).toBe(200)
       expect(r.data.product.metadata.brand).toBe("Lumo")
       expect(r.data.product.metadata).not.toHaveProperty("ac_import")
+    })
+
+    /** Paths of every `ac_*` key in a body, array positions as `[]`. */
+    const acPaths = (v: unknown, at = ""): string[] => {
+      if (v === null || typeof v !== "object") return []
+      if (Array.isArray(v)) return v.flatMap((x) => acPaths(x, `${at}[]`))
+      return Object.entries(v).flatMap(([k, x]) => [
+        ...(/^ac_/i.test(k) ? [`${at}.${k}`] : []),
+        ...acPaths(x, `${at}.${k}`),
+      ])
+    }
+
+    it("the product routes expose product.metadata.ac_safety and no other ac_* key (IR-290 H1)", async () => {
+      const list = `/store/products?handle=${seed.product_handles[0]}&${region()}&fields=${ask}`
+      // twice: the second answer is the read cache's replay
+      for (let i = 0; i < 2; i++) {
+        const r = await get(list)
+        expect(r.status).toBe(200)
+        expect(r.data.products).toHaveLength(1)
+        expect(r.data.products[0].metadata).toEqual({
+          demo: true,
+          brand: "Lumo",
+          ac_safety: GPSR_SAFETY,
+        })
+        expect(r.data.products[0].variants.length).toBeGreaterThan(0)
+        expect(acPaths(r.data)).toEqual([".products[].metadata.ac_safety"])
+      }
+      const one = await get(
+        `/store/products/${productId}?${region()}&fields=${ask}`
+      )
+      expect(one.status).toBe(200)
+      expect(one.data.product.metadata.ac_safety).toEqual(GPSR_SAFETY)
+      expect(acPaths(one.data)).toEqual([".product.metadata.ac_safety"])
+    })
+
+    it("variant and cart responses expose no ac_* key, ac_safety included (IR-290 H1)", async () => {
+      const variants = await get(
+        `/store/product-variants?id=${variantId}&${region()}&fields=${encodeURIComponent("id,metadata,product.id,+product.metadata")}`
+      )
+      expect(variants.status).toBe(200)
+      // present and emptied: both its keys are ac_* (Medusa itself refuses
+      // product.metadata on this route)
+      expect(variants.data.variants[0].metadata).toEqual({})
+      expect(acPaths(variants.data)).toEqual([])
+      const created = await api.post(
+        "/store/carts",
+        {
+          region_id: seed.region_ids.nl,
+          items: [{ variant_id: variantId, quantity: 1 }],
+        },
+        { ...ok, headers: headers() }
+      )
+      expect(created.status).toBe(200)
+      expect(acPaths(created.data)).toEqual([])
+      const cart = await get(
+        `/store/carts/${created.data.cart.id}?fields=${encodeURIComponent("*items,*items.product,*items.variant,+items.product.metadata,+items.variant.metadata")}`
+      )
+      expect(cart.status).toBe(200)
+      expect(cart.data.cart.items[0].product.metadata.brand).toBe("Lumo")
+      expect(acPaths(cart.data)).toEqual([])
     })
 
     it("cart line product and variant carry no supplier data", async () => {

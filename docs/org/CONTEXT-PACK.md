@@ -55,7 +55,7 @@ Paths are relative to `apps/backend` unless they start with `apps/`; run command
 | supplier-sync | supplier_sync | - | index.ts,service.ts,models,migrations | - |
 | support | support | CO§5.1 | index.ts,service.ts,models,migrations | pnpm test:integration:modules -- src/modules/support |
 
-**Pure logic** `src/lib/<area>` (unit test: `pnpm test:unit -- src/lib/<area>`): ai, alerts, analytics, auth, checkout, commerce-ceo, contract, currency, email, finance, governance, image-mirror, invoicing, launch, legal, log, marketing-channels, marketing-ops, markets, monitoring, ops, order-ops, order-status, overview, owner-digest, post-purchase, pricing, privacy, product-feed, rate-limit, ready, request-context, research, retention, self-service, seo, simulation, stock-alerts, store-pricing, store-read-cache, store-registry, supplier, supplier-orders, support, support-intake, validation
+**Pure logic** `src/lib/<area>` (unit test: `pnpm test:unit -- src/lib/<area>`): ai, alerts, analytics, auth, catalogue, checkout, commerce-ceo, contract, currency, email, finance, governance, image-mirror, invoicing, launch, legal, log, marketing-channels, marketing-ops, markets, monitoring, ops, order-ops, order-status, overview, owner-digest, post-purchase, pricing, privacy, product-feed, product-safety, rate-limit, ready, request-context, research, retention, self-service, seo, simulation, stock-alerts, store-pricing, store-read-cache, store-registry, supplier, supplier-orders, support, support-intake, validation
 
 **Workflows** `src/workflows/<area>` (entry `flows.ts`/`workflow.ts`; unit test `pnpm test:unit -- src/workflows/<area>`): commerce-ceo, finance, hooks, marketing-ops, order-ops, post-purchase, pricing, store-registry, supplier-orders
 
@@ -111,7 +111,7 @@ Paths are relative to `apps/backend` unless they start with `apps/`; run command
 | products | apps/storefront/app/[locale]/products | see `components/`, `lib/` |
 | service | apps/storefront/app/[locale]/service | see `components/`, `lib/` |
 | chooser, market switch | apps/storefront/app/(chooser), [locale], switch-market | MarketChooser, `lib/` |
-| components | apps/storefront/components (20 files) | CartContents, CheckoutForm, PaymentStatus, ProductGrid, Shell... |
+| components | apps/storefront/components (21 files) | CartContents, CheckoutForm, PaymentStatus, ProductGrid, Shell... |
 | lib, i18n | apps/storefront/lib, apps/storefront/i18n | pure helpers, one test per helper in `__tests__` |
 <!-- MODULE-MAP:END -->
 

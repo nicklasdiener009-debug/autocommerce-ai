@@ -13,7 +13,7 @@ import type {
 } from "./medusa/types"
 
 const PRODUCT_FIELDS =
-  "*variants.calculated_price,+variants.inventory_quantity,+variants.manage_inventory,+variants.allow_backorder"
+  "*variants.calculated_price,+variants.inventory_quantity,+variants.manage_inventory,+variants.allow_backorder,+metadata"
 
 const CART_FIELDS =
   "id,region_id,currency_code,email,completed_at,item_subtotal,subtotal,shipping_total,tax_total,total,*items,*shipping_address,*shipping_methods"

@@ -21,7 +21,7 @@ async function Catalogue({ locale }: { locale: Locale }) {
   const dict = getDictionary(locale)
   let products: ProductView[] | null = null
   try {
-    products = toProductViews(await listProducts(locale))
+    products = toProductViews(await listProducts(locale), locale)
   } catch (error) {
     if (!(error instanceof BackendUnavailableError)) throw error
   }

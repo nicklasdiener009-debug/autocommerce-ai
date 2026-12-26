@@ -90,6 +90,8 @@ SPECS = [
     ("ORDER_LOCK_MAX_HOLD_SECONDS", "number", False, None, "branch: order lock hold limit"),
     ("STOREFRONT_SITE_URL", "url", False, None, "branch: canonical storefront URL"),
     ("STOREFRONT_INDEXING", "enum", False, ("on", "off"), "branch: search engine indexing"),
+    ("CATALOGUE_GPSR_REQUIRED", "enum", False, ("1",), "branch: GPSR gate; only 1 (or unset) is allowed at go-live (B170-04)"),
+    ("STOREFRONT_GPSR_REQUIRED", "enum", False, ("1",), "branch: GPSR gate; only 1 (or unset) is allowed at go-live (B170-04)"),
     ("DATA_RETENTION", "enum", False, ("off", "dry", "on"), "branch: retention job mode"),
     ("SUPPORT_INTAKE_SWEEP", "enum", False, ("off", "dry", "on"), "branch: support intake sweep"),
     ("FINANCE_LEDGER_BACKFILL", "enum", False, ("off", "dry", "on"), "branch: ledger backfill job"),

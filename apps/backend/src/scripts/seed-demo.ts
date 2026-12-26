@@ -47,6 +47,20 @@ import {
  * offers (seed-demo-supplier.ts, test only, ignored in production).
  */
 
+/** Synthetic GPSR data (example.test): demo products pass the cart gate (B170-04b). */
+const DEMO_SAFETY = {
+  manufacturer: {
+    name: "Demo Maker BV",
+    address: "1 Teststraat, 3511 AA Utrecht",
+    contact: "safety@maker.example.test",
+    country: "NL",
+  },
+  warnings: {
+    "de-DE": "Nur Demo-Ware.",
+    "nl-NL": "Alleen demo-product.",
+  },
+}
+
 export const SALES_CHANNEL_NAME = "AutoCommerce Demo"
 export const API_KEY_TITLE = "AutoCommerce Demo storefront"
 export const STOCK_LOCATION_NAME = "Demo warehouse (virtual)"
@@ -429,7 +443,7 @@ export async function seedDemo(
             p.status === "draft"
               ? ProductStatus.DRAFT
               : ProductStatus.PUBLISHED,
-          metadata: { demo: true },
+          metadata: { demo: true, ac_safety: DEMO_SAFETY },
           thumbnail: p.image,
           images: [{ url: p.image }],
           shipping_profile_id: profile.id,

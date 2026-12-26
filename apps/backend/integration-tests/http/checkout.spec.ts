@@ -21,6 +21,7 @@ import {
 import { shippingPriceMinor } from "../../src/lib/markets/shipping"
 import { ORDER_ACCESS_MODULE } from "../../src/modules/order-access"
 import { processPaymentWorkflow } from "@medusajs/medusa/core-flows"
+import { GPSR_SAFETY } from "../fixtures/gpsr"
 
 /**
  * Integration tests for the first shopping journey backend
@@ -314,6 +315,7 @@ medusaIntegrationTestRunner({
             products: [
               {
                 title: "Unpriced",
+                metadata: { ac_safety: GPSR_SAFETY },
                 handle: "test-unpriced",
                 status: "published",
                 sales_channels: [{ id: seed.sales_channel_id }],

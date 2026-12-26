@@ -14,6 +14,7 @@ export const nl: Dictionary = {
     cancelTitle: "Bestelling annuleren",
     returnTitle: "Bestelling retourneren",
     privacyTitle: "Privacyverzoek",
+    withdrawTitle: "Overeenkomst herroepen",
   },
   chooser: {
     title: "Kies je winkel",
@@ -42,7 +43,7 @@ export const nl: Dictionary = {
     checkoutPricesNote:
       "Alle prijzen zijn inclusief btw. De verzendkosten zie je in het overzicht voordat je bestelt.",
     checkoutWithdrawalNote:
-      "Informatie over je herroepingsrecht vind je bij het herroepingsrecht, samen met het modelformulier. [PLACEHOLDER: teksten voor de livegang juridisch laten controleren]",
+      "Informatie over je herroepingsrecht vind je bij het herroepingsrecht, samen met het modelformulier.",
     checkoutLinksIntro: "Juridische informatie",
     pageBack: "Terug naar de winkel",
   },
@@ -64,6 +65,7 @@ export const nl: Dictionary = {
     cancelLink: "Bestelling annuleren",
     returnLink: "Bestelling retourneren",
     privacyLink: "Privacyverzoek",
+    withdrawLink: "Overeenkomst herroepen",
   },
   newsletterSignup: {
     heading: "Nieuwsbrief",
@@ -87,6 +89,11 @@ export const nl: Dictionary = {
     returnTitle: "Bestelling retourneren",
     returnIntro:
       "Je kunt hier een retour aanvragen voor je hele bestelling of voor een deel ervan. We beoordelen je verzoek en e-mailen je wat de volgende stap is.",
+    withdrawTitle: "Overeenkomst herroepen",
+    withdrawIntro:
+      "Hier herroep je je koopovereenkomst binnen de bedenktijd, zonder opgave van redenen. Vul je naam, het bestelnummer en het e-mailadres van de bestelling in. Na het versturen sturen we je direct een ontvangstbevestiging met datum en tijd per e-mail.",
+    withdrawConfirm: "Herroeping bevestigen",
+    name: "Je naam",
     loadItems: "Kies welke producten je retourneert",
     loadingItems: "Producten ophalen…",
     pickerHint:
@@ -135,6 +142,10 @@ export const nl: Dictionary = {
         "Verzoek ontvangen. We beoordelen je annuleringsverzoek en e-mailen je het resultaat.",
       returnReceived:
         "Verzoek ontvangen. We beoordelen je retour en e-mailen je de volgende stap.",
+      withdrawReceived:
+        "We hebben je herroeping ontvangen. We hebben je een ontvangstbevestiging met datum en tijd per e-mail gestuurd.",
+      withdrawReceivedPending:
+        "We hebben je herroeping ontvangen. De ontvangstbevestiging met datum en tijd volgt per e-mail; dat kan even duren.",
       privacyReceived:
         "Verzoek ontvangen. We e-mailen je zodra we het hebben behandeld.",
       notFound:
@@ -154,6 +165,7 @@ export const nl: Dictionary = {
     heading: "Hulp nodig bij deze bestelling?",
     cancel: "Annulering aanvragen",
     returnOrder: "Retour aanvragen",
+    withdraw: "Overeenkomst herroepen",
     invoice: "Factuur downloaden (concept)",
   },
   states: {
@@ -185,6 +197,11 @@ export const nl: Dictionary = {
     inclVat: "incl. btw",
     backToCatalogue: "Terug naar alle producten",
     imageAlt: "Afbeelding van {title}",
+    safetyHeading: "Productveiligheid",
+    safetyManufacturer: "Fabrikant",
+    safetyResponsible: "Verantwoordelijke persoon in de EU",
+    safetyWarnings: "Waarschuwingen en veiligheidsinformatie",
+    safetyIdentifiers: "Productcodes",
     addError: "Het product kon niet worden toegevoegd. Probeer het opnieuw.",
     addUnavailable: "Dit product is niet beschikbaar in deze winkel.",
     addPaymentPending:

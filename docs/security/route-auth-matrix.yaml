@@ -223,6 +223,7 @@ routes:
   - {route: "/store/ac/self-service/order-lines", auth: order-link-token}
   - {route: "/store/ac/self-service/privacy-request", auth: order-link-token}
   - {route: "/store/ac/self-service/return-request", auth: order-link-token}
+  - {route: "/store/ac/self-service/withdrawal-request", auth: order-link-token}
   - {route: "/store/ac/storefront-config", auth: public}
   - {route: "/store/ac/support/contact", auth: public}
 framework_routes:

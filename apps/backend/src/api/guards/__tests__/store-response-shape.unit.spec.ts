@@ -240,3 +240,126 @@ describe("store response filter edge cases (IR-W2-118 L1, L2)", () => {
     expect(out.items[1].product_handle).toBe("tasse-1a2b3c4d")
   })
 })
+
+describe("store response filter: public GPSR safety data (IR-290 H1)", () => {
+  const SAFETY = {
+    manufacturer: {
+      name: "Lumo Ltd",
+      address: "1 Lamp Street, Shenzhen",
+      contact: "https://lumo.example/contact",
+      country: "CN",
+    },
+    responsible_person: {
+      name: "Lumo EU B.V.",
+      address: "Kade 1, 3511 AA Utrecht",
+      contact: "safety@lumo.example",
+      country: "NL",
+    },
+    warnings: { "de-DE": "Nicht abdecken.", "nl-NL": "Niet afdekken." },
+  }
+  const metadata = () => ({
+    ac_safety: SAFETY,
+    ac_import: { source: "acme-feed", external_id: "SUP-1" },
+    ac_cost: 3,
+    AC_SAFETY: SAFETY,
+    ac_safety_internal: "SUP-2",
+    brand: "Lumo",
+  })
+  const strip = (v: unknown) =>
+    JSON.parse(JSON.stringify(stripInternalStoreFields(v)))
+
+  it("passes ac_safety, and no other ac_* key, on the products of a product response", () => {
+    const kept = { ac_safety: SAFETY, brand: "Lumo" }
+    expect(
+      strip({ product: { id: "p", metadata: metadata() } }).product.metadata
+    ).toEqual(kept)
+    const list = strip({
+      products: [
+        { id: "p1", metadata: metadata() },
+        { id: "p2", metadata: metadata() },
+      ],
+      count: 2,
+      metadata: metadata(),
+    })
+    expect(list.products.map((p: any) => p.metadata)).toEqual([kept, kept])
+    expect(list.metadata).toEqual({ brand: "Lumo" })
+  })
+
+  it("filtering twice (read cache, then response) gives the same body", () => {
+    const once = strip({ products: [{ metadata: metadata() }] })
+    expect(once.products[0].metadata.ac_safety).toEqual(SAFETY)
+    expect(strip(once)).toEqual(once)
+  })
+
+  it("passes it on a product that serialises through toJSON", () => {
+    const entity = { toJSON: () => ({ id: "p", metadata: metadata() }) }
+    expect(strip({ products: [entity] }).products[0].metadata).toEqual({
+      ac_safety: SAFETY,
+      brand: "Lumo",
+    })
+  })
+
+  it.each([
+    ["variant of a product", { product: { variants: [{ metadata: 0 }] } }],
+    [
+      "image of a listed product",
+      { products: [{ images: [{ metadata: 0 }] }] },
+    ],
+    ["product inside a product", { product: { product: { metadata: 0 } } }],
+    [
+      "products of a product's collection",
+      { product: { collection: { products: [{ metadata: 0 }] } } },
+    ],
+    [
+      "product metadata, nested",
+      { product: { metadata: { m: { metadata: 0 } } } },
+    ],
+    ["listed variant", { variants: [{ metadata: 0 }] }],
+    [
+      "product of a listed variant",
+      { variants: [{ product: { metadata: 0 } }] },
+    ],
+    ["cart", { cart: { metadata: 0 } }],
+    ["cart line", { cart: { items: [{ metadata: 0 }] } }],
+    ["cart line product", { cart: { items: [{ product: { metadata: 0 } }] } }],
+    ["order", { order: { metadata: 0 } }],
+    [
+      "order line product",
+      { orders: [{ items: [{ product: { metadata: 0 } }] }] },
+    ],
+    ["customer", { customer: { metadata: 0 } }],
+    [
+      "category products",
+      { product_categories: [{ products: [{ metadata: 0 }] }] },
+    ],
+    ["bare object", { metadata: 0 }],
+    ["bare array", [{ metadata: 0 }]],
+    ["array under product", { product: [{ metadata: 0 }] }],
+    ["object under products", { products: { metadata: 0 } }],
+    ["array in products", { products: [[{ metadata: 0 }]] }],
+  ])("strips it elsewhere: %s", (_name, shape) => {
+    const body = JSON.parse(JSON.stringify(shape), (k, v) =>
+      k === "metadata" && v === 0 ? metadata() : v
+    )
+    const text = JSON.stringify(strip(body))
+    expect(text).toContain("Lumo")
+    expect(text).not.toMatch(/ac_|SUP-|acme|manufacturer/i)
+  })
+
+  it.each([
+    ["an extra key", { ...SAFETY, supplier_id: "SUP-3" }],
+    [
+      "an extra nested key",
+      { ...SAFETY, manufacturer: { ...SAFETY.manufacturer, cost: 3 } },
+    ],
+    ["an incomplete record", { responsible_person: SAFETY.responsible_person }],
+    ["a string", "SUP-3"],
+    ["an array", [SAFETY]],
+    ["null", null],
+  ])("drops ac_safety that is not the public schema: %s", (_name, value) => {
+    const out = strip({
+      product: { metadata: { ac_safety: value, brand: "Lumo" } },
+    })
+    expect(out.product.metadata).toEqual({ brand: "Lumo" })
+  })
+})

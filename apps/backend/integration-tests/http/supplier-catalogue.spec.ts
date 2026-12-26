@@ -5,6 +5,7 @@ import { applyTestEnv } from "../helpers"
 import { updateProductsWorkflow } from "@medusajs/medusa/core-flows"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
+import { withGpsr } from "../fixtures/gpsr"
 import { runImport } from "../../src/modules/catalogue-import/lib/run"
 import { seedDemo, type SeedResult } from "../../src/scripts/seed-demo"
 import { SupplierCatalogueSync } from "../../src/lib/supplier/mapping"
@@ -516,13 +517,15 @@ medusaIntegrationTestRunner({
       await firstBatch()
       const p1 = await product("alpha", "P-1")
       expect(p1).toBeDefined()
-      const sample = JSON.parse(
-        readFileSync(
-          join(
-            __dirname,
-            "../../src/scripts/catalogue-samples/demo-supplier.json"
-          ),
-          "utf8"
+      const sample = withGpsr(
+        JSON.parse(
+          readFileSync(
+            join(
+              __dirname,
+              "../../src/scripts/catalogue-samples/demo-supplier.json"
+            ),
+            "utf8"
+          )
         )
       )
       // An operator feed (admin route and CLI both call runImport with the
