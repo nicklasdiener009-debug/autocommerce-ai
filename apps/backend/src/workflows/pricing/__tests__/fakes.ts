@@ -341,10 +341,22 @@ export class FakePricing {
       }
     )
   }
-  async listAlerts(f: { store_id: string; status?: string }) {
-    return this.alerts.filter(
+  async listAlerts(f: {
+    store_id: string
+    status?: string
+    limit?: number
+    offset?: number
+  }) {
+    const rows = this.alerts.filter(
       (a) => a.store_id === f.store_id && (!f.status || a.status === f.status)
     )
+    const offset = f.offset ?? 0
+    // mirrors PricingService limitOf: default 50, capped at 200
+    const limit =
+      Number.isSafeInteger(f.limit) && (f.limit as number) > 0
+        ? Math.min(f.limit as number, 200)
+        : 50
+    return rows.slice(offset, offset + limit)
   }
   async raiseAlert(input: any) {
     const open = this.alerts.find(
