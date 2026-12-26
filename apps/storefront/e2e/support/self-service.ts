@@ -4,12 +4,16 @@
 // opt-in mail is read from the backend's local mail catcher file.
 // Needs the backend env of the E2E job plus AC_E2E_FIXTURES=1,
 // MARKETING_MAIL_CATCHER_FILE (= E2E_MAIL_CATCHER_FILE) and AC_ENVIRONMENT.
-import { execFileSync } from "node:child_process"
+import { execFile, execFileSync } from "node:child_process"
 import { existsSync, readFileSync } from "node:fs"
 import { join } from "node:path"
+import { promisify } from "node:util"
 import { expect, type BrowserContext } from "@playwright/test"
 import { BACKEND_URL, PUBLISHABLE_KEY } from "./env"
 import { adminLogin, type AdminSession } from "./admin"
+import { diagFetch, markSeedFinished } from "./fetch-diagnostics"
+
+const execFileAsync = promisify(execFile)
 
 const BACKEND_DIR = join(__dirname, "..", "..", "..", "backend")
 
@@ -39,7 +43,7 @@ async function call(
   body?: unknown,
   headers: Record<string, string> = {}
 ): Promise<{ status: number; body: Json }> {
-  const res = await fetch(`${BACKEND_URL}${path}`, {
+  const res = await diagFetch(`${BACKEND_URL}${path}`, {
     method,
     headers: {
       "content-type": "application/json",
@@ -70,12 +74,14 @@ export async function storeId(admin: AdminSession): Promise<string> {
 }
 
 /** One synthetic order (2 + 1 units) with an order status link; paid = captured payment. */
-export function seedOrder(
+export async function seedOrder(
   store: string,
   email: string,
   paid: boolean
-): SeededOrder {
-  const out = execFileSync(
+): Promise<SeededOrder> {
+  // Async on purpose: a blocking call would freeze this process's event loop
+  // (and so its pooled keep-alive sockets) for the seconds the fixture takes.
+  const { stdout: out } = await execFileAsync(
     "pnpm",
     [
       "exec",
@@ -88,6 +94,7 @@ export function seedOrder(
     ],
     { cwd: BACKEND_DIR, env: { ...process.env }, encoding: "utf8" }
   )
+  markSeedFinished()
   const line = out.split("\n").find((l) => l.startsWith("E2E_ORDER="))
   if (!line) throw new Error("order fixture printed no order")
   return JSON.parse(line.slice("E2E_ORDER=".length)) as SeededOrder

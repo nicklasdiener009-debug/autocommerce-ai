@@ -87,7 +87,7 @@ for (const locale of LOCALES) {
     test("cancel an unpaid order: customer asks, admin approves under governance", async ({
       browser,
     }) => {
-      const order = seedOrder(a.store, fakeEmail("cancel"), false)
+      const order = await seedOrder(a.store, fakeEmail("cancel"), false)
       const { context, page } = await shopper(browser, locale)
       try {
         await giveOrderLink(context, order)
@@ -119,7 +119,7 @@ for (const locale of LOCALES) {
     test("a wrong e-mail never confirms the order exists (same text as an unknown order)", async ({
       browser,
     }) => {
-      const order = seedOrder(a.store, fakeEmail("wrong"), false)
+      const order = await seedOrder(a.store, fakeEmail("wrong"), false)
       const { context, page } = await shopper(browser, locale)
       try {
         await page.goto(`/${locale}/service/cancel`)
@@ -134,7 +134,7 @@ for (const locale of LOCALES) {
     test("paid order: the customer may ask, the cancel is refused with refund_required", async ({
       browser,
     }) => {
-      const order = seedOrder(a.store, fakeEmail("paid"), true)
+      const order = await seedOrder(a.store, fakeEmail("paid"), true)
       const { context, page } = await shopper(browser, locale)
       try {
         await giveOrderLink(context, order)
@@ -176,7 +176,7 @@ for (const locale of LOCALES) {
     test("whole-order return: customer asks in the browser, admin declines, units are free again", async ({
       browser,
     }) => {
-      const order = seedOrder(a.store, fakeEmail("return"), false)
+      const order = await seedOrder(a.store, fakeEmail("return"), false)
       const { context, page } = await shopper(browser, locale)
       try {
         await giveOrderLink(context, order)
@@ -226,7 +226,7 @@ for (const locale of LOCALES) {
     test("partial return in the browser: pick units per line, axe clean, units are used up", async ({
       browser,
     }) => {
-      const order = seedOrder(a.store, fakeEmail("picker"), false)
+      const order = await seedOrder(a.store, fakeEmail("picker"), false)
       const [first, second] = order.lines
       const { context, page } = await shopper(browser, locale)
       try {
@@ -283,7 +283,7 @@ for (const locale of LOCALES) {
     })
 
     test("partial return: lines and quantities are checked, the admin authorises under governance", async () => {
-      const order = seedOrder(a.store, fakeEmail("partial"), false)
+      const order = await seedOrder(a.store, fakeEmail("partial"), false)
       const [first, second] = order.lines
       const before = await customer.post(LINES, { order: proof(order) })
       expect(before.status).toBe(200)
@@ -336,7 +336,7 @@ for (const locale of LOCALES) {
     test("privacy access request: received in the browser, verified by order proof, admin runs it", async ({
       browser,
     }) => {
-      const order = seedOrder(a.store, fakeEmail("privacy"), false)
+      const order = await seedOrder(a.store, fakeEmail("privacy"), false)
       const { context, page } = await shopper(browser, locale)
       try {
         await giveOrderLink(context, order)
@@ -431,7 +431,7 @@ test.describe("pause switches", () => {
   test("a global pause stops governed decisions and the newsletter mail; requests are still recorded", async ({
     browser,
   }) => {
-    const order = seedOrder(a.store, fakeEmail("pause"), false)
+    const order = await seedOrder(a.store, fakeEmail("pause"), false)
     const pause = (path: string) =>
       adminCall(a.first, a.store, "POST", path, {
         scope: "global",
