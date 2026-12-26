@@ -84,7 +84,7 @@ const COPY: Record<FulfilmentLocale, Copy> = {
     },
     body: {
       shipped:
-        "Gute Nachrichten: Alle Artikel deiner Bestellung sind unterwegs.",
+        "Gute Neuigkeiten: Alle Artikel deiner Bestellung sind unterwegs.",
       partially_shipped:
         "Ein Teil deiner Bestellung ist unterwegs. Der Rest folgt in einer eigenen Sendung; dazu bekommst du eine eigene Nachricht.",
       delayed:

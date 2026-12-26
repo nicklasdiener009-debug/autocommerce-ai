@@ -89,7 +89,7 @@ export function checkRefundAmount(amount_minor: number, capacity: number) {
     throw new PostPurchaseError(
       "refund_exceeds_captured",
       409,
-      "the amount is more than the captured money not yet refunded",
+      "the amount is more than the captured money not yet refunded; reduce it to capacity_minor",
       { capacity_minor: capacity }
     )
 }
@@ -133,6 +133,9 @@ export const refundLedgerKey = (store_id: string, refund_request_id: string) =>
  * ledger source (contract 13, from AG-009-02c on): source `stripe_test`,
  * reference `stripe_test:<re_...>` (the Stripe refund id).
  */
+/** Outcome code of a refund Stripe failed after it was recorded succeeded (B134-09). */
+export const REVERSED_CODE = "provider_refund_failed"
+
 export const REFUND_LEDGER_SOURCE = "stripe_test" as const
 export const refundLedgerSourceRef = (provider_ref: string) =>
   `stripe_test:${provider_ref}`

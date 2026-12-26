@@ -1,6 +1,6 @@
 import type { Metadata } from "next"
 import Link from "next/link"
-import { notFound } from "next/navigation"
+import { notFound, permanentRedirect } from "next/navigation"
 import { Suspense } from "react"
 import { CatalogueImage } from "@/components/CatalogueImage"
 import { ProductPurchase } from "@/components/ProductPurchase"
@@ -16,7 +16,7 @@ import {
   jsonLdString,
   productJsonLd,
 } from "@/lib/seo"
-import { getProductByHandle } from "@/lib/store"
+import { getProductByHandle, getRedirectHandle } from "@/lib/store"
 import { ProductSafety } from "@/components/ProductSafety"
 import styles from "./product.module.css"
 
@@ -33,6 +33,18 @@ async function displayable(
   }
 }
 
+async function redirectTarget(
+  locale: Locale,
+  handle: string
+): Promise<string | null> {
+  try {
+    return await getRedirectHandle(locale, handle)
+  } catch (error) {
+    if (!(error instanceof BackendUnavailableError)) throw error
+    return null
+  }
+}
+
 /** Canonical and hreflang only for locales where the product is displayable. */
 export async function generateMetadata({
   params,
@@ -40,7 +52,13 @@ export async function generateMetadata({
   const locale = await pageLocale()
   const { handle } = await params
   const product = await displayable(locale, handle)
-  if (!product) return {}
+  if (!product) {
+    // B127-07: metadata blocks the response for crawlers, so they get a
+    // real permanent redirect from an old import handle.
+    const next = await redirectTarget(locale, handle)
+    if (next) permanentRedirect(`/${locale}/products/${next}`)
+    return {}
+  }
   const paths: Partial<Record<Locale, string>> = {}
   for (const l of locales) {
     if (l === locale || (await displayable(l, handle))) {
@@ -79,7 +97,12 @@ async function ProductDetail({
       </StatusMessage>
     )
   }
-  if (!product) notFound()
+  if (!product) {
+    // B127-07: an old import handle moves permanently to the new one.
+    const next = await redirectTarget(locale, handle)
+    if (next) permanentRedirect(`/${locale}/products/${next}`)
+    notFound()
+  }
 
   const ld = [
     productJsonLd(product, locale),

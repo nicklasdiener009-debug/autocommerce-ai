@@ -156,7 +156,8 @@
             "risk_review",
             "governance_denied",
             "budget_overrun",
-            "operating_cycle_failed"
+            "operating_cycle_failed",
+            "withdrawal"
           ],
           "mappedType": "enum"
         },

@@ -98,7 +98,7 @@ function copyFor(
             subject: `Deine Bestellung ${ref} wurde versandt`,
             heading: "Deine Bestellung ist unterwegs",
             lines: [
-              `Gute Nachrichten: Bestellung ${ref} wurde versandt${carrier}.`,
+              `Gute Neuigkeiten: Bestellung ${ref} wurde versandt${carrier}.`,
             ],
             action: "Sendung verfolgen",
           }
@@ -109,7 +109,7 @@ function copyFor(
             heading: "Bestelling geannuleerd",
             lines: [
               `Bestelling ${ref} is geannuleerd.`,
-              "Als er al is betaald, ontvang je hiervan apart bericht over de terugbetaling.",
+              "Als er al is betaald, ontvang je daarover een apart bericht over de terugbetaling.",
             ],
           }
         : {
@@ -145,7 +145,7 @@ function copyFor(
             heading: "Retour ontvangen",
             lines: [
               `We hebben de teruggestuurde artikelen van bestelling ${ref} ontvangen en controleren ze.`,
-              "Na de controle betalen we het bedrag voor de teruggestuurde artikelen terug. Daarover ontvang je apart bericht.",
+              "Na de controle betalen we het bedrag voor de teruggestuurde artikelen terug. Daarover ontvang je een apart bericht.",
             ],
           }
         : {
@@ -163,7 +163,7 @@ function copyFor(
             heading: "Retour goedgekeurd",
             lines: [
               `Je retour voor bestelling ${ref} is goedgekeurd.`,
-              "We sturen je apart de stappen voor het terugsturen.",
+              "De stappen voor het terugsturen sturen we je in een apart bericht.",
             ],
           }
         : {
@@ -191,7 +191,7 @@ function copyFor(
             lines: [
               `Wir können deine Rücksendeanfrage zu Bestellung ${ref} leider nicht genehmigen.`,
               ...(d.reason ? [`Grund: ${d.reason}`] : []),
-              "Du meinst, das stimmt nicht? Dann melde dich bei uns.",
+              "Siehst du das anders? Dann melde dich bei uns.",
             ],
           }
     case NEWSLETTER_CONFIRM:

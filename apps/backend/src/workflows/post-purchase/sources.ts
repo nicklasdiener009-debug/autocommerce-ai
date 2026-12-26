@@ -28,7 +28,14 @@ export type OrderPaymentFacts = {
   market: string | null
   /** Latest delivery evidence Medusa holds; null = unknown. */
   delivered_at: string | null
-  lines: { order_line_id: string; quantity: number }[]
+  /** total_minor: the line total the customer paid (VAT, discounts); null = unreadable or not read. */
+  lines: {
+    order_line_id: string
+    quantity: number
+    total_minor?: number | null
+  }[]
+  /** Shipping the customer paid (VAT included); null = unreadable, undefined = not read. */
+  shipping_total_minor?: number | null
   /** Captured payments of the accepted providers (not cancelled). */
   payments: PaymentFacts[]
 }
@@ -115,6 +122,17 @@ function cents(v: unknown): number {
   return toCents(raw as never)
 }
 
+/** Minor units of a Medusa amount, or null when it is missing or unreadable. */
+function optionalCents(v: unknown): number | null {
+  if (v === null || v === undefined) return null
+  try {
+    const n = cents(v)
+    return Number.isSafeInteger(n) && n >= 0 ? n : null
+  } catch {
+    return null
+  }
+}
+
 const iso = (v: unknown): string | null => {
   if (!v) return null
   const d = new Date(v as string)
@@ -185,7 +203,9 @@ export function toOrderPaymentFacts(
     lines: (o.items ?? []).map((i: any) => ({
       order_line_id: String(i.id),
       quantity: Number(i.quantity),
+      total_minor: optionalCents(i.total),
     })),
+    shipping_total_minor: optionalCents(o.shipping_total),
     payments,
   }
 }
@@ -212,6 +232,8 @@ export function medusaOrderPayments(
           "shipping_address.country_code",
           "items.id",
           "items.quantity",
+          "items.total",
+          "shipping_total",
           "fulfillments.delivered_at",
           "payment_collections.payments.id",
           "payment_collections.payments.provider_id",

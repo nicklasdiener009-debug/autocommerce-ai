@@ -30,6 +30,7 @@ Last verified: 33cb9017 (PR 120 head, branch claude/prompt-009-015-wave-2c). Pat
 - Withdrawal button (B162-04a): footer + order page link "Vertrag widerrufen" -> /[locale]/service/withdraw (kind withdraw) -> POST /store/ac/self-service/withdrawal-request; always 202 once the order is proven, ack e-mail withdrawal-received.
 - GPSR (B162-04b): product metadata.ac_safety -> lib/product-safety.ts readSafety -> ProductSafety block; STOREFRONT_GPSR_REQUIRED=1 hides products without it. Store product fields include +metadata: never put secrets in product metadata.
 - Playwright e2e uses fixed locators (B107-01); storefront has its own lint (B105-04).
+- Start 409 price_changed: repriceCart (refreshCartItemsWorkflow force_refresh) already prices in the cart's sales channel (core-flows reads `sales_channel_id` into the pricing context); proven for store price lists by store-checkout-amount case 6 (B175-06). A cart repriced while prices are still moving can get a second 409; it never loops once prices settle.
 
 ## Update rule
 - Whoever changes this module updates this file and bumps Last verified to their head sha.

@@ -33,10 +33,14 @@ import {
   type ProviderLookup,
   type ProviderOutcome,
   type RefundReasonCode,
+  REVERSED_CODE,
 } from "../../lib/post-purchase/refunds"
 import {
+  assertReturnable,
+  LIVE_RETURN_STATUSES,
   RETURN_REASON_CODES,
   returnPolicySchema,
+  returnRefundCap,
   type ReturnEvaluation,
   type ReturnPolicy,
   type ReturnReasonCode,
@@ -196,10 +200,55 @@ const createRefundSchema = z.strictObject({
   currency,
   reason_code: z.enum(REFUND_REASON_CODES),
   return_request_id: id.nullable().optional(),
+  /**
+   * B119-08 D1: the order's paid line and shipping totals, read by the flow
+   * from Medusa. With a return_request_id the amount is capped at the
+   * return's value (lines, plus shipping on the completing return).
+   */
+  return_value: z
+    .strictObject({
+      ordered: z
+        .array(
+          z.strictObject({
+            order_line_id: id,
+            quantity: z.number().int().min(0),
+            total_minor: minor.nullable(),
+          })
+        )
+        .max(500),
+      shipping_total_minor: minor.nullable(),
+      /**
+       * B125-07 + B165-06: units the supplier cancelled per line (the flow
+       * reads them with supplierCancelledQuantities). Counted as returned
+       * only when the order has a committed `order_cancelled` refund.
+       */
+      cancelled: z
+        .array(
+          z.strictObject({
+            order_line_id: id,
+            quantity: z.number().int().min(1),
+          })
+        )
+        .max(500)
+        .optional(),
+    })
+    .optional(),
   idempotency_key: clientKey,
   actor: actorSchema,
 })
 export type CreateRefundInput = z.input<typeof createRefundSchema>
+
+/** B171-11: closing a received return (the flow reads payment and order values). */
+const closeReturnSchema = z.strictObject({
+  return_request_id: id,
+  store_id: id,
+  reason_code: code,
+  evidence_ref: ref.nullable().optional(),
+  payment: createRefundSchema.shape.payment,
+  return_value: createRefundSchema.shape.return_value.unwrap(),
+  actor: actorSchema,
+})
+export type CloseReturnInput = z.input<typeof closeReturnSchema>
 
 const lineSchema = z.strictObject({
   order_line_id: id,
@@ -213,6 +262,16 @@ const createReturnSchema = z.strictObject({
     .regex(/^[a-z]{2}$/)
     .nullable(),
   lines: z.array(lineSchema).min(1).max(100),
+  /** B119-08 D2: the order's line quantities (Medusa); checked against live returns. */
+  ordered: z
+    .array(
+      z.strictObject({
+        order_line_id: id,
+        quantity: z.number().int().min(0),
+      })
+    )
+    .max(500)
+    .optional(),
   reason_code: z.enum(RETURN_REASON_CODES),
   idempotency_key: clientKey,
   policy: returnPolicySchema,
@@ -411,6 +470,24 @@ const PENDING = inList(PENDING_REFUND_STATUSES)
  *   module container): the workflow passes the Authorization and the
  *   provider answer in.
  */
+/**
+ * IR-W2-136 M1: a refund the provider reversed after it was booked keeps its
+ * ledger link until the reversing correction is written; retry and cancel
+ * wait for it, so the correction is never lost (the flows finish it first).
+ */
+function assertNoPendingReversal(r: RefundRow) {
+  if (
+    r.status === "failed" &&
+    r.outcome_code === REVERSED_CODE &&
+    r.ledger_entry_id !== null
+  )
+    throw new PostPurchaseError(
+      "ledger_reversal_pending",
+      409,
+      "the ledger reversal of this refund is not written yet; try again later"
+    )
+}
+
 class PostPurchaseModuleService extends MedusaService({
   RefundRequest,
   ReturnRequest,
@@ -490,6 +567,24 @@ class PostPurchaseModuleService extends MedusaService({
         throw invalidState("a return is refunded only once it is received")
       if (ret[0].refund_request_id)
         throw invalidState("this return already has a refund request")
+      // IR-W2-109 L2: a return-linked refund is always capped; a caller
+      // that does not send the order's values is refused (fail closed).
+      if (!x.return_value)
+        throw new PostPurchaseError(
+          "return_value_required",
+          409,
+          "a refund linked to a return needs the order's line and shipping totals"
+        )
+      {
+        const cap = await this.returnCap(sql, toReturn(ret[0]), x.return_value)
+        if (x.amount_minor > cap.max_minor)
+          throw new PostPurchaseError(
+            "refund_exceeds_return",
+            409,
+            "the amount is more than the returned lines (and, on a full return, the shipping) were paid",
+            cap
+          )
+      }
     }
     const committed = await this.committedMinor(sql, x.order_id, null)
     checkRefundAmount(
@@ -635,7 +730,10 @@ class PostPurchaseModuleService extends MedusaService({
       governance_key: string
       authorization: Authorization
       actor: Actor
-      /** Fresh payment facts; required to resubmit a failed refund (admin only). */
+      /**
+       * Fresh payment facts of the refund's payment: the amount is re-checked
+       * against them (B132-02). Required to resubmit a failed refund.
+       */
       retry_payment?: PaymentFacts | null
     },
     @MedusaContext() sharedContext: Context = {}
@@ -652,7 +750,10 @@ class PostPurchaseModuleService extends MedusaService({
       governance_key: string
       authorization: Authorization
       actor: Actor
-      /** Fresh payment facts; required to resubmit a failed refund (admin only). */
+      /**
+       * Fresh payment facts of the refund's payment: the amount is re-checked
+       * against them (B132-02). Required to resubmit a failed refund.
+       */
       retry_payment?: PaymentFacts | null
     },
     @MedusaContext() sharedContext: Context = {}
@@ -696,20 +797,27 @@ class PostPurchaseModuleService extends MedusaService({
     if (r.status === "failed") {
       // failed -> approved is admin only (frozen machine); checked again here.
       requireAdmin(actor)
+      assertNoPendingReversal(r)
       if (!input.retry_payment)
         throw invalidState("a failed refund is resubmitted with payment facts")
-      const payment = check(paymentSchema, input.retry_payment)
-      if (
-        payment.payment_id !== r.payment_id ||
-        payment.currency !== r.currency
-      )
-        throw invalidState("the payment facts do not belong to this refund")
       if (r.governance_key && !r.governance_confirmed_at)
         throw new PostPurchaseError(
           "governance_unconfirmed",
           409,
           "the previous attempt is not confirmed to governance; reconcile first"
         )
+    }
+    // B132-02: the captured money may have been refunded elsewhere since the
+    // request was created (Medusa admin, Stripe dashboard), so every
+    // submission with fresh payment facts re-checks the amount under the
+    // order lock, before anything is sent to Stripe.
+    if (input.retry_payment) {
+      const payment = check(paymentSchema, input.retry_payment)
+      if (
+        payment.payment_id !== r.payment_id ||
+        payment.currency !== r.currency
+      )
+        throw invalidState("the payment facts do not belong to this refund")
       checkRefundAmount(
         r.amount_minor,
         refundCapacity({
@@ -886,7 +994,13 @@ class PostPurchaseModuleService extends MedusaService({
       input.refund_request_id,
       input.store_id
     )
-    if (r.status !== "succeeded")
+    // IR-W2-136 L1: a booking that lost the race with a provider reversal
+    // is still linked, so the reversal's sweep corrects it (never orphaned).
+    const reversedUnbooked =
+      r.status === "failed" &&
+      r.outcome_code === REVERSED_CODE &&
+      r.ledger_entry_id === null
+    if (r.status !== "succeeded" && !reversedUnbooked)
       throw invalidState("only a succeeded refund is booked")
     const entry = requireId(input.ledger_entry_id, "ledger_entry_id")
     if (r.ledger_entry_id && r.ledger_entry_id !== entry)
@@ -979,6 +1093,161 @@ class PostPurchaseModuleService extends MedusaService({
   }
 
   /**
+   * B134-09: the refund request a Stripe refund belongs to, for a provider
+   * event (no store context). By the stored provider refund id first, else
+   * by the request id Stripe carries in the refund's metadata (an event that
+   * arrives before the create answer was recorded). Null when unknown.
+   */
+  @InjectManager()
+  async findRefundForProvider(
+    input: { provider_refund_id: string; refund_request_id?: string | null },
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<RefundRow | null> {
+    const sql = sharedContext.manager as unknown as Sql
+    const ref = requireId(input.provider_refund_id, "provider_refund_id")
+    const byRef = await sql.execute(
+      `select * from "refund_request" where "provider_refund_id" = ? and "deleted_at" is null order by "created_at" asc limit 2`,
+      [ref]
+    )
+    if (byRef.length > 1)
+      throw invalidState("a provider refund is linked to two requests")
+    if (byRef[0]) return toRefund(byRef[0])
+    if (!input.refund_request_id) return null
+    const rows = await sql.execute(
+      `select * from "refund_request" where "id" = ? and "deleted_at" is null`,
+      [requireId(input.refund_request_id, "refund_request_id")]
+    )
+    return rows[0] ? toRefund(rows[0]) : null
+  }
+
+  /**
+   * B134-09: succeeded -> failed, only on the provider's word (Stripe
+   * `refund.failed`): the refund of the current attempt, recorded succeeded
+   * and booked, failed afterwards at the bank, so the customer got no money.
+   * Outside the generic state machine on purpose (succeeded stays terminal
+   * for every other caller). Idempotent: a repeat for the same provider
+   * refund returns the row unchanged. The ledger entry id is kept until the
+   * caller has written the reversing entry (`markRefundLedgerReversed`).
+   */
+  @InjectManager()
+  async reverseSucceededRefund(
+    input: {
+      refund_request_id: string
+      store_id: string
+      provider_refund_id: string
+      provider_status: "failed" | "canceled"
+      actor: Actor
+    },
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<{ refund: RefundRow; changed: boolean }> {
+    return this.reverseSucceededRefund_(input, sharedContext)
+  }
+
+  @InjectTransactionManager()
+  protected async reverseSucceededRefund_(
+    input: {
+      refund_request_id: string
+      store_id: string
+      provider_refund_id: string
+      provider_status: "failed" | "canceled"
+      actor: Actor
+    },
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<{ refund: RefundRow; changed: boolean }> {
+    const actor = check(actorSchema, input.actor)
+    const sql = sharedContext.transactionManager as unknown as Sql
+    const ref = requireId(input.provider_refund_id, "provider_refund_id")
+    if (
+      input.provider_status !== "failed" &&
+      input.provider_status !== "canceled"
+    )
+      throw invalidState("only a failed provider refund reverses a refund")
+    const r = await this.lockRefund(
+      sql,
+      input.refund_request_id,
+      input.store_id
+    )
+    if (r.provider_refund_id !== ref)
+      throw invalidState("this provider refund is not the refund's current one")
+    if (r.status === "failed" && r.outcome_code === REVERSED_CODE)
+      return { refund: r, changed: false }
+    if (r.status !== "succeeded")
+      throw invalidState("only a succeeded refund is reversed")
+    const rows = await sql.execute(
+      `update "refund_request" set "status" = 'failed', "attempt_state" = 'failed', "outcome_code" = ?, "provider_status" = ?, "updated_at" = now() where "id" = ? and "status" = 'succeeded' returning *`,
+      [REVERSED_CODE, input.provider_status, r.id]
+    )
+    if (!rows[0]) throw invalidState("the refund changed; reload it")
+    await this.addTransition(sql, {
+      subject_type: "refund_request",
+      subject_id: r.id,
+      store_id: r.store_id,
+      from: "succeeded",
+      to: "failed",
+      actor,
+      reason_code: REVERSED_CODE,
+      evidence_ref: ref,
+    })
+    return { refund: toRefund(rows[0]), changed: true }
+  }
+
+  /** B134-09: drops the ledger link once its reversing entry is written (once). */
+  @InjectManager()
+  async markRefundLedgerReversed(
+    input: {
+      refund_request_id: string
+      store_id: string
+      ledger_entry_id: string
+    },
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<RefundRow> {
+    return this.markRefundLedgerReversed_(input, sharedContext)
+  }
+
+  @InjectTransactionManager()
+  protected async markRefundLedgerReversed_(
+    input: {
+      refund_request_id: string
+      store_id: string
+      ledger_entry_id: string
+    },
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<RefundRow> {
+    const sql = sharedContext.transactionManager as unknown as Sql
+    const r = await this.lockRefund(
+      sql,
+      input.refund_request_id,
+      input.store_id
+    )
+    const entry = requireId(input.ledger_entry_id, "ledger_entry_id")
+    if (r.ledger_entry_id === null) return r
+    if (r.status !== "failed" || r.ledger_entry_id !== entry)
+      throw invalidState("the refund changed; reload it")
+    const rows = await sql.execute(
+      `update "refund_request" set "ledger_entry_id" = null, "updated_at" = now() where "id" = ? returning *`,
+      [r.id]
+    )
+    return toRefund(rows[0])
+  }
+
+  /**
+   * B134-09: how often the provider reversed this refund after it was
+   * booked. Each booking after a reversal needs its own ledger key.
+   */
+  @InjectManager()
+  async countProviderReversals(
+    refund_request_id: string,
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<number> {
+    const sql = sharedContext.manager as unknown as Sql
+    const rows = await sql.execute(
+      `select count(*) as "n" from "post_purchase_transition" where "subject_type" = 'refund_request' and "subject_id" = ? and "from_status" = 'succeeded' and "to_status" = 'failed'`,
+      [requireId(refund_request_id, "refund_request_id")]
+    )
+    return int(rows[0]?.n ?? 0)
+  }
+
+  /**
    * Claims the next governance call number of a refund (SEC-0915-57). Every
    * authorize call uses its own key `refundGovernanceKey(id, attempt, seq)`,
    * so a stored allow is never replayed after a refused or lost submission.
@@ -1040,6 +1309,7 @@ class PostPurchaseModuleService extends MedusaService({
       input.refund_request_id,
       input.store_id
     )
+    if (r.status === "failed") assertNoPendingReversal(r)
     if (r.status === "failed" && input.checked_attempt !== r.attempt)
       throw new PostPurchaseError(
         "provider_check_required",
@@ -1083,6 +1353,65 @@ class PostPurchaseModuleService extends MedusaService({
       [requireId(order_id, "order_id")]
     )
     return rows.length > 0
+  }
+
+  /**
+   * B185-03: minor units our own Stripe refunds have paid back for the order
+   * in that currency (status `succeeded`). These refunds never reach Medusa
+   * (the provider's refundPayment stays disabled), so Medusa's
+   * `summary.refunded_total` and payment refunds stay 0: every reader of
+   * "money already refunded" adds this sum to Medusa's refunds.
+   */
+  @InjectManager()
+  async succeededRefundMinor(
+    order_id: string,
+    currency: string,
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<number> {
+    const sql = sharedContext.manager as unknown as Sql
+    const rows = await sql.execute(
+      `select coalesce(sum("amount_minor"), 0) as "total" from "refund_request" where "order_id" = ? and lower("currency") = lower(?) and "status" = 'succeeded' and "deleted_at" is null`,
+      [requireId(order_id, "order_id"), String(currency ?? "")]
+    )
+    return int(rows[0]?.total ?? 0)
+  }
+
+  /**
+   * IR-263: our succeeded refunds of the order in that currency, each with the
+   * lines of the return it belongs to (null without a return), for the
+   * supplier gate to tell which lines a refund covers. Store-agnostic by
+   * order_id like succeededRefundMinor; a read error propagates (fail closed).
+   */
+  @InjectManager()
+  async succeededRefundsForGate(
+    order_id: string,
+    currency: string,
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<
+    {
+      amount_minor: number
+      reason_code: string
+      return_lines: { order_line_id: string; quantity: number }[] | null
+    }[]
+  > {
+    const sql = sharedContext.manager as unknown as Sql
+    const rows = await sql.execute(
+      `select r."amount_minor", r."reason_code", r."return_request_id", rr."lines" as "return_lines" from "refund_request" r left join "return_request" rr on rr."id" = r."return_request_id" and rr."deleted_at" is null where r."order_id" = ? and lower(r."currency") = lower(?) and r."status" = 'succeeded' and r."deleted_at" is null order by r."created_at", r."id"`,
+      [requireId(order_id, "order_id"), String(currency ?? "")]
+    )
+    return rows.map((r: Record<string, unknown>) => {
+      let lines: unknown = r.return_lines ?? null
+      if (typeof lines === "string") lines = JSON.parse(lines)
+      // A refund naming a return we cannot read: not null (that would read as
+      // "no line link"), but a malformed link the gate holds for review.
+      if (r.return_request_id && lines === null) lines = "unreadable"
+      return {
+        amount_minor: int(r.amount_minor),
+        reason_code: String(r.reason_code),
+        return_lines: lines as
+          { order_line_id: string; quantity: number }[] | null,
+      }
+    })
   }
 
   @InjectManager()
@@ -1163,10 +1492,37 @@ class PostPurchaseModuleService extends MedusaService({
          "status" = 'submitted'
          or ("status" in ('succeeded', 'failed') and "governance_confirmed_at" is null)
          or ("status" = 'succeeded' and "ledger_entry_id" is null)
+         or ("status" = 'failed' and "outcome_code" = ? and "ledger_entry_id" is not null)
        ) order by "updated_at" asc, "id" asc limit ?`,
-      [page(limit, 25, 100)]
+      [REVERSED_CODE, page(limit, 25, 100)]
     )
     return rows.map(toRefund)
+  }
+
+  /**
+   * B183-09: the refund request a verified Stripe refund event is about,
+   * across stores: by our id from the refund metadata, else by the Stripe
+   * refund id recorded on the request. Null when none matches. Read errors
+   * propagate (the webhook then answers 500 and Stripe retries).
+   */
+  @InjectManager()
+  async findRefundForProviderEvent(
+    input: { refund_request_id: string | null; provider_refund_id: string },
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<RefundRow | null> {
+    const sql = sharedContext.manager as unknown as Sql
+    const rows =
+      input.refund_request_id !== null
+        ? await sql.execute(
+            `select * from "refund_request" where "id" = ? and "deleted_at" is null limit 1`,
+            [requireId(input.refund_request_id, "refund_request_id")]
+          )
+        : await sql.execute(
+            `select * from "refund_request" where "provider_refund_id" = ? and "deleted_at" is null order by "created_at" asc limit 2`,
+            [requireId(input.provider_refund_id, "provider_refund_id")]
+          )
+    // Two requests naming the same Stripe refund cannot be told apart: no match.
+    return rows.length === 1 ? toRefund(rows[0]) : null
   }
 
   // ===== returns =====================================================================
@@ -1218,6 +1574,29 @@ class PostPurchaseModuleService extends MedusaService({
         }) === hash
       if (!same) throw conflict()
       return { return_request: e, created: false }
+    }
+    // IR-W2-109 L2: the quantity check always runs (fail closed).
+    if (!x.ordered)
+      throw new PostPurchaseError(
+        "ordered_required",
+        409,
+        "a return needs the order's line quantities"
+      )
+    {
+      // One return decision per order at a time: concurrent returns of the
+      // same line cannot both pass the quantity check.
+      await sql.execute(`select pg_advisory_xact_lock(hashtext(?))`, [
+        `pp_return:${x.order_id}`,
+      ])
+      const live = await sql.execute(
+        `select "lines" from "return_request" where "order_id" = ? and "store_id" = ? and "deleted_at" is null and "status" in (${LIVE_RETURN_STATUSES.map(() => "?").join(", ")})`,
+        [x.order_id, x.store_id, ...LIVE_RETURN_STATUSES]
+      )
+      assertReturnable(
+        x.ordered,
+        live.map((r: any) => json(r.lines)),
+        lines
+      )
     }
     const returnId = generateEntityId(undefined, "pprtn")
     await sql.execute(
@@ -1391,6 +1770,20 @@ class PostPurchaseModuleService extends MedusaService({
           "the supplier needs a return authorisation reference first"
         )
     }
+    // B171-11 (DEC return-close-refund): a received return with no linked
+    // refund is closed only through closeReturn, which creates the capped
+    // refund in the same transaction. Closing here would end the return
+    // without the refund it owes (fail closed).
+    if (
+      input.to === "closed" &&
+      r.status === "received" &&
+      !r.refund_request_id
+    )
+      throw new PostPurchaseError(
+        "close_needs_refund",
+        409,
+        "a received return without a refund is closed through closeReturn, which creates its refund"
+      )
     if (input.to === "closed" && r.refund_request_id) {
       const refund = await sql.execute(
         `select "status" from "refund_request" where "id" = ?`,
@@ -1413,6 +1806,118 @@ class PostPurchaseModuleService extends MedusaService({
       [supplierRef, input.to === "received", input.to === "closed", moved.id]
     )
     return toReturn(rows[0])
+  }
+
+  /**
+   * B171-11 (DEC return-close-refund): received -> closed. A return that has
+   * no linked refund gets one here, in the same transaction, through the
+   * capped return refund (createRefundRequest_: the return's lines, the
+   * shipping on the completing return, the order's other refunds, F1 room)
+   * for the full cap, reason `customer_return`, idempotency key
+   * `return_close:<return id>`. Either both the refund and the close commit
+   * or neither does (never partial). A cap of zero (nothing of value came
+   * back: units already refunded or worth nothing) closes refund-free. A
+   * return that already has a refund follows advanceReturn's rule (the
+   * refund must be settled). The order lock is taken before the return
+   * row, as createRefundRequest_ does, so a double or concurrent close runs
+   * one after another and the second finds the return closed (409
+   * invalid_state, no second refund).
+   */
+  @InjectManager()
+  async closeReturn(
+    input: CloseReturnInput,
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<{ return_request: ReturnRow; refund: RefundRow | null }> {
+    return this.closeReturn_(input, sharedContext)
+  }
+
+  @InjectTransactionManager()
+  protected async closeReturn_(
+    input: CloseReturnInput,
+    @MedusaContext() sharedContext: Context = {}
+  ): Promise<{ return_request: ReturnRow; refund: RefundRow | null }> {
+    const x = check(closeReturnSchema, input)
+    const sql = sharedContext.transactionManager as unknown as Sql
+    const head = await sql.execute(
+      `select "order_id" from "return_request" where "id" = ? and "store_id" = ? and "deleted_at" is null`,
+      [x.return_request_id, x.store_id]
+    )
+    if (!head[0]) throw notFound("return")
+    await this.lockOrder(sql, head[0].order_id)
+    let r = await this.lockReturn(sql, x.return_request_id, x.store_id)
+    if (r.status !== "received")
+      throw invalidState("only a received return can be closed")
+    if (r.refund_request_id) {
+      const returnRow = await this.advanceReturn_(
+        {
+          return_request_id: r.id,
+          store_id: r.store_id,
+          to: "closed",
+          reason_code: x.reason_code,
+          evidence_ref: x.evidence_ref ?? null,
+          actor: x.actor,
+        },
+        sharedContext
+      )
+      return { return_request: returnRow, refund: null }
+    }
+    const cap = await this.returnCap(sql, r, x.return_value)
+    let refund: RefundRow | null = null
+    if (cap.max_minor > 0) {
+      refund = (
+        await this.createRefundRequest_(
+          {
+            store_id: r.store_id,
+            order_id: r.order_id,
+            payment: x.payment,
+            amount_minor: cap.max_minor,
+            currency: x.payment.currency,
+            reason_code: "customer_return",
+            return_request_id: r.id,
+            return_value: x.return_value,
+            idempotency_key: `return_close:${r.id}`,
+            actor: x.actor,
+          },
+          sharedContext
+        )
+      ).refund
+      r = await this.lockReturn(sql, r.id, r.store_id)
+    }
+    const moved = await this.moveReturn(
+      sql,
+      r,
+      "closed",
+      x.actor,
+      x.reason_code,
+      x.evidence_ref ?? null
+    )
+    const rows = await sql.execute(
+      `update "return_request" set "closed_at" = now(), "updated_at" = now() where "id" = ? returning *`,
+      [moved.id]
+    )
+    return { return_request: toReturn(rows[0]), refund }
+  }
+
+  /** B119-08 + B165-06 cap of a return-linked refund (see returnRefundCap). */
+  private async returnCap(
+    sql: Sql,
+    r: ReturnRow,
+    value: NonNullable<CreateRefundInput["return_value"]>
+  ) {
+    const earlier = await this.refundedReturnLines(sql, r)
+    const cancelled = value.cancelled?.length
+      ? (await this.hasCancelRefund(sql, r.order_id))
+        ? value.cancelled
+        : []
+      : []
+    return returnRefundCap({
+      cancelled,
+      other_refunds_minor: await this.committedMinor(sql, r.order_id, null),
+      ordered: value.ordered,
+      shipping_total_minor: value.shipping_total_minor,
+      earlier,
+      lines: r.lines,
+    })
   }
 
   @InjectManager()
@@ -1590,6 +2095,19 @@ class PostPurchaseModuleService extends MedusaService({
     ])
   }
 
+  /**
+   * B125-07: the customer was refunded for a supplier cancellation (a
+   * committed `order_cancelled` refund exists), so supplier-cancelled units
+   * count as refunded for the return cap.
+   */
+  private async hasCancelRefund(sql: Sql, order_id: string): Promise<boolean> {
+    const rows = await sql.execute(
+      `select 1 from "refund_request" where "order_id" = ? and "reason_code" = 'order_cancelled' and "status" in (${COMMITTED}) and "deleted_at" is null limit 1`,
+      [order_id]
+    )
+    return rows.length > 0
+  }
+
   private async committedMinor(
     sql: Sql,
     order_id: string,
@@ -1632,6 +2150,28 @@ class PostPurchaseModuleService extends MedusaService({
     )
     if (!rows[0]) throw notFound("refund")
     return toRefund(rows[0])
+  }
+
+  /**
+   * Lines of the order's other returns that already have a linked refund
+   * (B119-08, IR-W2-109 M1/L1). Only those count as "earlier" for the cap:
+   * a linked refund needs the return `received`, so these goods are back,
+   * and the link is never removed, so the set only grows. Refunds are
+   * created one at a time under the order lock, so successive refunds of
+   * a line telescope to its total exactly and exactly one refund (the one
+   * that makes every unit back and refunded) gets the shipping. A return
+   * still pending (requested .. in_transit) can be rejected or cancelled,
+   * so it no longer completes the order or shifts the line base.
+   */
+  private async refundedReturnLines(
+    sql: Sql,
+    r: { id: string; order_id: string; store_id: string }
+  ): Promise<{ order_line_id: string; quantity: number }[][]> {
+    const rows = await sql.execute(
+      `select "lines" from "return_request" where "order_id" = ? and "store_id" = ? and "id" <> ? and "deleted_at" is null and "refund_request_id" is not null order by "created_at", "id"`,
+      [r.order_id, r.store_id, r.id]
+    )
+    return rows.map((x: any) => json(x.lines))
   }
 
   private async lockReturn(

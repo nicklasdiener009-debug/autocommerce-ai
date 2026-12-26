@@ -96,10 +96,12 @@ jobs:
       matrix:
         include:
           - { name: modules, cmd: "test:integration:modules", shard: "" }
-          - { name: http 1/4, cmd: "test:integration:http", shard: "--shard=1/4" }
-          - { name: http 2/4, cmd: "test:integration:http", shard: "--shard=2/4" }
-          - { name: http 3/4, cmd: "test:integration:http", shard: "--shard=3/4" }
-          - { name: http 4/4, cmd: "test:integration:http", shard: "--shard=4/4" }
+          - { name: http 1/6, cmd: "test:integration:http", shard: "--shard=1/6" }
+          - { name: http 2/6, cmd: "test:integration:http", shard: "--shard=2/6" }
+          - { name: http 3/6, cmd: "test:integration:http", shard: "--shard=3/6" }
+          - { name: http 4/6, cmd: "test:integration:http", shard: "--shard=4/6" }
+          - { name: http 5/6, cmd: "test:integration:http", shard: "--shard=5/6" }
+          - { name: http 6/6, cmd: "test:integration:http", shard: "--shard=6/6" }
     runs-on: ubuntu-latest
     timeout-minutes: 25
     services:

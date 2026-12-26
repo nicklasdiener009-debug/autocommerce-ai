@@ -1,0 +1,43 @@
+// Jest Snapshot v1, https://goo.gl/fbAQLP
+
+exports[`outbound subjects de-DE matches the snapshot (reviewed wording) 1`] = `
+{
+  "ack:privacy_request": "[TEST] Wir haben deine Nachricht erhalten (R-1)",
+  "ack:question": "[TEST] Wir haben deine Nachricht erhalten (R-1)",
+  "customer:newsletter-confirm": "[TEST] Bestätige deine Newsletter-Anmeldung",
+  "customer:order-cancelled": "[TEST] Deine Bestellung #7 wurde storniert",
+  "customer:order-shipped": "[TEST] Deine Bestellung #7 wurde versandt",
+  "customer:privacy-completed": "[TEST] Deine Datenschutzanfrage wurde bearbeitet (REF1)",
+  "customer:refund-issued": "[TEST] Erstattung für Bestellung #7",
+  "customer:return-approved": "[TEST] Deine Rücksendung wurde genehmigt (#7)",
+  "customer:return-received": "[TEST] Deine Rücksendung ist bei uns eingegangen (#7)",
+  "customer:return-rejected": "[TEST] Zu deiner Rücksendeanfrage (#7)",
+  "customer:withdrawal-received": "[TEST] Eingangsbestätigung deines Widerrufs (#7)",
+  "fulfilment:delayed": "[TEST] Verzögerung bei deiner Bestellung #7",
+  "fulfilment:delivered": "[TEST] Deine Bestellung #7 wurde zugestellt",
+  "fulfilment:partially_shipped": "[TEST] Ein Teil deiner Bestellung #7 wurde versandt",
+  "fulfilment:shipped": "[TEST] Deine Bestellung #7 wurde versandt",
+  "order-confirmation": "[TEST] Bestätigung deiner Bestellung #42",
+}
+`;
+
+exports[`outbound subjects nl-NL matches the snapshot (reviewed wording) 1`] = `
+{
+  "ack:privacy_request": "[TEST] We hebben je bericht ontvangen (R-1)",
+  "ack:question": "[TEST] We hebben je bericht ontvangen (R-1)",
+  "customer:newsletter-confirm": "[TEST] Bevestig je inschrijving voor de nieuwsbrief",
+  "customer:order-cancelled": "[TEST] Je bestelling #7 is geannuleerd",
+  "customer:order-shipped": "[TEST] Je bestelling #7 is verzonden",
+  "customer:privacy-completed": "[TEST] Je privacyverzoek is afgehandeld (REF1)",
+  "customer:refund-issued": "[TEST] Terugbetaling voor bestelling #7",
+  "customer:return-approved": "[TEST] Je retour is goedgekeurd (#7)",
+  "customer:return-received": "[TEST] We hebben je retour ontvangen (#7)",
+  "customer:return-rejected": "[TEST] Over je retouraanvraag (#7)",
+  "customer:withdrawal-received": "[TEST] Ontvangstbevestiging van je herroeping (#7)",
+  "fulfilment:delayed": "[TEST] Vertraging bij je bestelling #7",
+  "fulfilment:delivered": "[TEST] Je bestelling #7 is bezorgd",
+  "fulfilment:partially_shipped": "[TEST] Een deel van je bestelling #7 is verzonden",
+  "fulfilment:shipped": "[TEST] Je bestelling #7 is verzonden",
+  "order-confirmation": "[TEST] Bevestiging van je bestelling #42",
+}
+`;

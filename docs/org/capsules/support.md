@@ -3,7 +3,7 @@ name: support
 description: Support cases, inbound intake, internal notes, redaction, erasure, send security.
 ---
 # Capsule: support
-Last verified: 33cb9017 (PR 120 head, branch claude/prompt-009-015-wave-2c). Paths are under apps/backend/ unless they start with apps/.
+Last verified: B159-02 branch head (classify.ts topic cues).
 
 ## Entry points and key files
 - src/modules/support/service.ts (createCase, addInboundMessage, addInternalNote, redactInbound, eraseRequester)

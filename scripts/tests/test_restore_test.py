@@ -39,6 +39,8 @@ class FakePg:
         self.delete_blocked = True
         self.restore_fails = False
         self.server_addr = "127.0.0.1"
+        self.ledger_out = f"EUR{S}confirmed{S}3{S}1500\n"
+        self.after_restore_ledger = None
         self.pauses_out = '["supplier_orders",null]\n'
         self.reactivate_out = "BEGIN\nINSERT 0 1\nglobal\nROLLBACK\n"
         self.probe_stderr = "ERROR:  finance_ledger_insert_only: DELETE on financial_entry is not allowed"
@@ -58,6 +60,8 @@ class FakePg:
             if self.restore_fails:
                 return proc(1, err="error: could not execute query")
             self.exists = True
+            if self.after_restore_ledger is not None:
+                self.ledger_out = self.after_restore_ledger
             if self.after_restore_tables is not None:
                 self.tables = self.after_restore_tables
             if self.after_restore_triggers is not None:
@@ -81,6 +85,8 @@ class FakePg:
                 return proc(3, err=self.probe_stderr) if self.delete_blocked else proc(0)
             if sql == rt.ACTIVE_PAUSES_SQL:
                 return proc(out=self.pauses_out)
+            if sql == rt.LEDGER_BALANCE_SQL:
+                return proc(out=self.ledger_out)
             if sql == rt.PAUSE_REACTIVATE_SQL:
                 return proc(out=self.reactivate_out)
             if sql == rt.SERVER_ADDR_SQL:
@@ -253,7 +259,7 @@ class DrillTests(unittest.TestCase):
         self.assertEqual(
             [n for n, _ in self.names(report)],
             ["sandbox_guard", "server_is_local", "fingerprint_before", "pg_dump", "dropdb", "confirm_dropped",
-             "createdb", "pg_restore", "fingerprint_after", "compare", "append_only_probe", "pause_state"],
+             "createdb", "pg_restore", "fingerprint_after", "compare", "ledger_balance", "append_only_probe", "pause_state"],
         )
         self.assertEqual(report.dump_entries, 2)
         self.assertEqual(report.probes, [
@@ -264,6 +270,14 @@ class DrillTests(unittest.TestCase):
         restore_cmd = [c for c in fake.calls if c[0] == "pg_restore" and "--list" not in c][0]
         self.assertIn("--exit-on-error", restore_cmd)
         self.assertIn("RESTORE DRILL OK", rt.render(report))
+
+    def test_ledger_balance_difference_fails_the_drill(self):
+        fake = FakePg()
+        restore_same(fake)
+        fake.after_restore_ledger = f"EUR{S}confirmed{S}3{S}1499\n"
+        report = rt.drill("ac_restore_t", {"PGHOST": "localhost"}, None, self.work, fake)
+        self.assertFalse(report.ok)
+        self.assertEqual(self.names(report)[-1], ("ledger_balance", False))
 
     def test_seed_step_runs_first_when_given(self):
         fake = FakePg()

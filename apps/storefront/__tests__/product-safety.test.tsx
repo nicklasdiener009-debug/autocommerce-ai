@@ -96,3 +96,14 @@ describe("GPSR gate on products", () => {
       expect(html).toContain(t)
   })
 })
+
+describe("gpsrRequired in production (B170-04)", () => {
+  it("ignores =0 when NODE_ENV is production", () => {
+    expect(
+      gpsrRequired({ NODE_ENV: "production", STOREFRONT_GPSR_REQUIRED: "0" })
+    ).toBe(true)
+    expect(
+      gpsrRequired({ NODE_ENV: "test", STOREFRONT_GPSR_REQUIRED: "0" })
+    ).toBe(false)
+  })
+})

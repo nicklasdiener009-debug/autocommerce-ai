@@ -12,7 +12,8 @@ import { evaluateFeed, renderReport } from "../lib/catalogue/launch-dryrun"
 export default async function catalogueDryrun({ args }: ExecArgs) {
   const file = (args ?? []).find((a) => /\.csv$/i.test(a))
   const out = (args ?? []).find((a) => a.startsWith("report-out="))?.slice(11)
-  if (!file) throw new Error("usage: catalogue:dryrun <feed.csv> [report-out=<path.md>]")
+  if (!file)
+    throw new Error("usage: catalogue:dryrun <feed.csv> [report-out=<path.md>]")
   const report = evaluateFeed(readFileSync(file, "utf8"))
   const md = renderReport(report)
   if (out) writeFileSync(out, md, { mode: 0o600 })

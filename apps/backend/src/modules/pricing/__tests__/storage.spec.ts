@@ -43,6 +43,21 @@ const proposal = (over: Partial<NewProposal> = {}): NewProposal => ({
   ...over,
 })
 
+const DESIGN = {
+  hypothesis: "A slightly higher price keeps conversion and lifts margin.",
+  target_population: "all_visitors" as const,
+  period: {
+    starts_at: "2027-01-10T00:00:00Z",
+    ends_at: "2027-02-10T00:00:00Z",
+  },
+  guardrails: { min_margin_bp: 2000, max_arm_deviation_bp: 1000 },
+  min_evidence: { min_orders_per_arm: 100, min_days: 14 },
+  stopping_conditions: ["margin_below_guardrail", "period_end"] as (
+    "margin_below_guardrail" | "period_end"
+  )[],
+  outcome_analysis: "two_proportion_z" as const,
+}
+
 moduleIntegrationTestRunner<PricingModuleService>({
   moduleName: "ac_pricing",
   resolve: "./src/modules/pricing",
@@ -336,6 +351,45 @@ moduleIntegrationTestRunner<PricingModuleService>({
           seen_at,
         })
 
+      it("FINAL-03: open margin or cost alerts hold the variant in their store only", async () => {
+        const key = {
+          store_id: "acstore_a",
+          variant_id: "variant_1",
+          region_id: null,
+        }
+        expect(await service.heldVariants("acstore_a", ["variant_1"])).toEqual(
+          []
+        )
+        // a stale exchange rate warns only
+        await raise("exchange_rate_stale")
+        expect(await service.heldVariants("acstore_a", ["variant_1"])).toEqual(
+          []
+        )
+        await raise("cost_data_missing")
+        expect(
+          await service.heldVariants("acstore_a", ["variant_1", "variant_2"])
+        ).toEqual(["variant_1"])
+        await raise("margin_below_minimum")
+        // another store and another variant are not held
+        expect(await service.heldVariants("acstore_b", ["variant_1"])).toEqual(
+          []
+        )
+        expect(await service.heldVariants("acstore_a", ["variant_2"])).toEqual(
+          []
+        )
+        // the cost data came back: the margin alert still holds
+        await service.resolveAlerts(key, ["margin_below_minimum"], T)
+        expect(await service.heldVariants("acstore_a", ["variant_1"])).toEqual([
+          "variant_1",
+        ])
+        // a compliant price: nothing open, the hold ends
+        await service.resolveAlerts(key, [], T)
+        expect(await service.heldVariants("acstore_a", ["variant_1"])).toEqual(
+          []
+        )
+        expect(await service.heldVariants("acstore_a", [])).toEqual([])
+      })
+
       it("one open alert per dedupe key; resolve; a new one after resolution", async () => {
         const a = await raise()
         const later = new Date(T.getTime() + 60_000)
@@ -470,6 +524,7 @@ moduleIntegrationTestRunner<PricingModuleService>({
           variant_id: "variant_1",
           name: "Test",
           metric: "conversion_rate",
+          design: DESIGN,
           arms: [
             { label: "control", price_minor: 2500 },
             { label: "higher", price_minor: 2700 },
@@ -479,6 +534,10 @@ moduleIntegrationTestRunner<PricingModuleService>({
         expect(e).toMatchObject({
           status: "design",
           arms: [{ label: "control" }, { label: "higher" }],
+          design: {
+            hypothesis: DESIGN.hypothesis,
+            outcome_analysis: "two_proportion_z",
+          },
         })
         expect(
           await failure(service.getExperiment("acstore_b", e.id))

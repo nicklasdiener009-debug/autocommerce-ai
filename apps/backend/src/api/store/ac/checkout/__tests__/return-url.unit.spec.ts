@@ -4,6 +4,7 @@ import { resolveReturnBase, StoreReturnUrlError } from "../return-url"
 import { bindingHash } from "../../../../../lib/checkout/cart-binding"
 import { ORDER_ACCESS_MODULE } from "../../../../../modules/order-access"
 import { STORE_LAUNCH_MODULE } from "../../../../../modules/store-launch/setup"
+import { PRICING_MODULE } from "../../../../../modules/pricing"
 import { verifyReturnBase } from "../../../../../modules/stripe-checkout/return-url"
 import { closeRateLimitRedis } from "../../../../../lib/rate-limit/redis"
 
@@ -17,6 +18,10 @@ const KEY = "sk_test_unit_start_return"
 const mockEnv = {
   apiKey: KEY as string | undefined,
   returnSecret: undefined as string | undefined,
+  /** Real stripeOptionsFromEnv throws LiveStripeKeyError for a refused key. */
+  throwLive: false,
+  /** Any other failure while reading the Stripe options. */
+  throwOther: false,
 }
 // The paused/archived store check (AG-014-02) has its own unit test
 // (lib/checkout/__tests__/store-active.unit.spec.ts); here every store is open.
@@ -24,10 +29,18 @@ jest.mock("../../../../../lib/checkout/store-active", () => ({
   assertStoreActive: jest.fn(async () => undefined),
 }))
 jest.mock("../../../../../modules/stripe-checkout/client", () => ({
-  stripeOptionsFromEnv: () => ({
-    apiKey: mockEnv.apiKey,
-    returnSecret: mockEnv.returnSecret,
-  }),
+  stripeOptionsFromEnv: () => {
+    if (mockEnv.throwOther) {
+      throw new Error("env unreadable")
+    }
+    if (mockEnv.throwLive) {
+      const { LiveStripeKeyError } = jest.requireActual(
+        "../../../../../modules/stripe-checkout/guard"
+      )
+      throw new LiveStripeKeyError("STRIPE_TEST_SECRET_KEY", ["flag_not_true"])
+    }
+    return { apiKey: mockEnv.apiKey, returnSecret: mockEnv.returnSecret }
+  },
   createStripeClient: () => ({
     checkout: { sessions: { retrieve: async () => mockOpenSession() } },
   }),
@@ -126,6 +139,8 @@ let theCart: any
 let record: any
 let profile: any
 
+let heldNow = false
+const heldCalls: string[] = []
 const stores = {
   findStoreByChannel: jest.fn(async () => profile),
 }
@@ -160,6 +175,13 @@ function scope(withStores = true) {
       rotateToken: async () => "token_1",
     },
     ...(withStores ? { [STORE_LAUNCH_MODULE]: stores } : {}),
+    // FINAL-03: no variant is held by a margin or cost alert here.
+    [PRICING_MODULE]: {
+      heldVariants: async (store_id: string, ids: string[]) => {
+        heldCalls.push(store_id)
+        return heldNow ? ids : []
+      },
+    },
   }
   return {
     resolve: (k: string, opts?: { allowUnregistered?: boolean }) => {
@@ -302,6 +324,106 @@ describe("resolveReturnBase", () => {
   })
 })
 
+describe("resolveReturnBase with a live key (B115-02)", () => {
+  // Fake live key, built by concatenation so no scanner sees a literal.
+  const LIVE = "sk_" + "live_" + "unit_fake"
+  const POLICY = {
+    AC_ALLOW_LIVE_PAYMENTS: "true",
+    AC_LIVE_PAYMENT_STORES: "acstore_1",
+    NODE_ENV: "production",
+    AC_ENVIRONMENT: "production",
+  }
+  const saved: Record<string, string | undefined> = {}
+  const setEnv = (vars: Record<string, string | undefined>) => {
+    for (const [k, v] of Object.entries(vars)) {
+      if (!(k in saved)) saved[k] = process.env[k]
+      if (v === undefined) delete process.env[k]
+      else process.env[k] = v
+    }
+  }
+  afterEach(() => {
+    for (const [k, v] of Object.entries(saved)) {
+      if (v === undefined) delete process.env[k]
+      else process.env[k] = v
+      delete saved[k]
+    }
+  })
+
+  afterEach(() => {
+    mockEnv.throwLive = false
+    mockEnv.throwOther = false
+  })
+
+  it("B121-06: any other error is rethrown unchanged, never turned into a 409", async () => {
+    mockEnv.throwOther = true
+    await expect(
+      resolveReturnBase(scope(), { id: CART, sales_channel_id: "sc_1" }, log)
+    ).rejects.toThrow("env unreadable")
+    const line = log.warn.mock.calls.flat().join("\n")
+    expect(line).not.toContain("start.live_payments_refused")
+  })
+
+  it("B119-10: even a listed store with the full policy is refused while payment paths are TEST-only", async () => {
+    mockEnv.apiKey = LIVE
+    setEnv(POLICY)
+    await expect(
+      resolveReturnBase(scope(), { id: CART, sales_channel_id: "sc_1" }, log)
+    ).rejects.toBeInstanceOf(StoreReturnUrlError)
+    const line = log.warn.mock.calls.flat().join("\n")
+    expect(line).toContain("start.live_payments_refused")
+  })
+
+  it("IR-W2-101 L1: a key refused by stripeOptionsFromEnv is a 409 with the log line, not a 500", async () => {
+    mockEnv.throwLive = true
+    await expect(
+      resolveReturnBase(scope(), { id: CART, sales_channel_id: "sc_1" }, log)
+    ).rejects.toBeInstanceOf(StoreReturnUrlError)
+    const line = log.warn.mock.calls.flat().join("\n")
+    expect(line).toContain("start.live_payments_refused")
+    expect(line).not.toContain("unit_fake")
+  })
+
+  it.each([
+    ["store not listed", { AC_LIVE_PAYMENT_STORES: "acstore_other" }],
+    ["flag off", { AC_ALLOW_LIVE_PAYMENTS: undefined }],
+    ["staging", { AC_ENVIRONMENT: "staging" }],
+  ])(
+    "refuses checkout start: %s (409, IDs only in the log)",
+    async (_n, over) => {
+      mockEnv.apiKey = LIVE
+      setEnv({ ...POLICY, ...over })
+      await expect(
+        resolveReturnBase(scope(), { id: CART, sales_channel_id: "sc_1" }, log)
+      ).rejects.toBeInstanceOf(StoreReturnUrlError)
+      const line = log.warn.mock.calls.flat().join("\n")
+      expect(line).toContain("start.live_payments_refused")
+      expect(line).not.toContain("unit_fake")
+    }
+  )
+
+  it("the demo store (no profile) never pays live", async () => {
+    mockEnv.apiKey = LIVE
+    setEnv(POLICY)
+    await expect(
+      resolveReturnBase(scope(), { id: CART, sales_channel_id: null }, log)
+    ).rejects.toBeInstanceOf(StoreReturnUrlError)
+    profile = null
+    await expect(
+      resolveReturnBase(scope(), { id: CART, sales_channel_id: "sc_1" }, log)
+    ).rejects.toBeInstanceOf(StoreReturnUrlError)
+  })
+
+  it("a test key ignores the store list", async () => {
+    setEnv({ AC_LIVE_PAYMENT_STORES: undefined })
+    const out = (await resolveReturnBase(
+      scope(),
+      { id: CART, sales_channel_id: "sc_1" },
+      log
+    )) as any
+    expect(out.return_base).toBe(STORE_URL)
+  })
+})
+
 describe("start route", () => {
   it("passes the signed store URL to the new payment session", async () => {
     const r = await start()
@@ -311,6 +433,20 @@ describe("start route", () => {
     expect(verifyReturnBase(KEY, CART, data.return_base, data.return_sig)).toBe(
       true
     )
+  })
+
+  it("FINAL-03: a held variant (open margin or cost alert) stops checkout start", async () => {
+    heldNow = true
+    try {
+      const r = await start()
+      // the same answer as any unavailable item (CheckoutError default 400)
+      expect(r.code).toBe(400)
+      expect(r.body.code).toBe("item_unavailable")
+      expect(mockFlows.createSessions).not.toHaveBeenCalled()
+      expect(heldCalls[heldCalls.length - 1]).toBe(profile.id)
+    } finally {
+      heldNow = false
+    }
   })
 
   it("an invalid store URL: 409 store_misconfigured, no session", async () => {

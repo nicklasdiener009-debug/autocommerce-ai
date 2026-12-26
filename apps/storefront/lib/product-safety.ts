@@ -98,6 +98,8 @@ export function readSafety(
 export function gpsrRequired(
   env: Record<string, string | undefined> = process.env
 ): boolean {
+  // B170-04: never off in production, whatever the switch.
+  if (env.NODE_ENV === "production") return true
   return env.STOREFRONT_GPSR_REQUIRED !== "0"
 }
 

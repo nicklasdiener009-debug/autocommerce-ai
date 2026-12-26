@@ -146,6 +146,8 @@ export const de: Dictionary = {
         "Anfrage erhalten. Wir prüfen deine Rücksendung und schicken dir den nächsten Schritt per E-Mail.",
       withdrawReceived:
         "Dein Widerruf ist bei uns eingegangen. Wir haben dir eine Eingangsbestätigung mit Datum und Uhrzeit per E-Mail geschickt.",
+      withdrawReceivedPending:
+        "Dein Widerruf ist bei uns eingegangen. Die Eingangsbestätigung mit Datum und Uhrzeit folgt per E-Mail; sie kann einen Moment dauern.",
       privacyReceived:
         "Anfrage erhalten. Wir melden uns per E-Mail, sobald wir sie bearbeitet haben.",
       notFound:
@@ -352,6 +354,7 @@ export const de: Dictionary = {
     carrier: "Versanddienstleister",
     trackingNumber: "Sendungsnummer",
     trackParcel: "Sendung verfolgen",
+    opensInNewTab: "öffnet in einem neuen Tab",
     expectedDelivery: "Voraussichtliche Zustellung",
     deliveredOn: "Zugestellt am",
     shipmentStatus: {
@@ -362,6 +365,27 @@ export const de: Dictionary = {
       exception: "Problem bei der Zustellung",
       lost: "Paket verloren",
       returned_to_sender: "Zurück an den Absender",
+    },
+    returnsTitle: "Deine Rücksendung",
+    returnNumber: "Rücksendung {n}",
+    returnRequestedOn: "Beantragt am",
+    returnReceivedOn: "Eingegangen am",
+    returnClosedOn: "Abgeschlossen am",
+    returnProgress: "Fortschritt deiner Rücksendung",
+    returnCurrentStep: "aktueller Schritt",
+    returnRefund: {
+      processing: "Deine Erstattung wird bearbeitet",
+      refunded: "Deine Erstattung wurde ausgeführt",
+    },
+    returnSteps: {
+      in_review: "Wird geprüft",
+      approved:
+        "Genehmigt: Sende das Paket wie in den Versandinformationen beschrieben zurück",
+      on_the_way: "Unterwegs zu uns",
+      received: "Eingegangen: Wir bearbeiten deine Rücksendung",
+      completed: "Abgeschlossen",
+      rejected: "Nicht akzeptiert: Melde dich bei uns",
+      cancelled: "Storniert",
     },
     requestsTitle: "Etwas ändern?",
     cancelCta: "Stornierung beantragen",

@@ -108,7 +108,8 @@ export function SelfServiceFormView({
   }
 
   const reasons = kind === "cancel" ? CANCEL_REASONS : RETURN_REASONS
-  const received = state.outcome === "received"
+  const received =
+    state.outcome === "received" || state.outcome === "received_ack_pending"
   // The picker disappears after a sent request; asking again shows it again.
   const lines = received ? null : linesState.lines
   const linesOutcome = lines ? null : linesState.outcome
